@@ -76,21 +76,16 @@ impl Page {
     }
 
     pub fn pixmap(&self, matrix: [f32; 6]) -> Result<Gray8> {
-        let ctm = Matrix::new(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
-        let pixmap = self
-            .inner
-            .to_pixmap(&ctm, &Colorspace::device_gray(), false, false)?;
-
+        let pixmap = self.render(matrix)?;
         let width = pixmap.width();
         let height = pixmap.height();
         let stride = pixmap.stride() as usize;
-        let row_bytes = width as usize;
         let samples = pixmap.samples();
 
-        let mut data = Vec::with_capacity(row_bytes * height as usize);
+        let mut data = Vec::with_capacity(width as usize * height as usize);
         for row in 0..height as usize {
             let start = row * stride;
-            data.extend_from_slice(&samples[start..start + row_bytes]);
+            data.extend_from_slice(&samples[start..start + width as usize]);
         }
 
         Ok(Gray8 {
@@ -98,6 +93,41 @@ impl Page {
             height,
             data,
         })
+    }
+
+    /// Renders `matrix` and keeps only the top-left `width` x `height` pixels,
+    /// which is where a translated region lands. MuPDF always rasterises the
+    /// whole page bounding box, so cropping is the caller's job.
+    pub fn pixmap_region(&self, matrix: [f32; 6], width: u32, height: u32) -> Result<Gray8> {
+        let pixmap = self.render(matrix)?;
+        let (origin_x, origin_y) = pixmap.origin();
+        let left = (-origin_x).max(0) as u32;
+        let top = (-origin_y).max(0) as u32;
+
+        let width = width.min(pixmap.width().saturating_sub(left)).max(1);
+        let height = height.min(pixmap.height().saturating_sub(top)).max(1);
+
+        let stride = pixmap.stride() as usize;
+        let samples = pixmap.samples();
+
+        let mut data = Vec::with_capacity(width as usize * height as usize);
+        for row in 0..height as usize {
+            let start = (top as usize + row) * stride + left as usize;
+            data.extend_from_slice(&samples[start..start + width as usize]);
+        }
+
+        Ok(Gray8 {
+            width,
+            height,
+            data,
+        })
+    }
+
+    fn render(&self, matrix: [f32; 6]) -> Result<mupdf::Pixmap> {
+        let ctm = Matrix::new(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
+        Ok(self
+            .inner
+            .to_pixmap(&ctm, &Colorspace::device_gray(), false, false)?)
     }
 
     /// Largest image on the page as a fraction of the page area, clamped to 1.

@@ -1,0 +1,75 @@
+//! Rendering a region to an 8-bit grayscale crop.
+
+use anyhow::{Context, Result};
+use image::{GrayImage, ImageFormat};
+
+use crate::model::Rect;
+use crate::pdf::{Gray8, PdfDoc};
+
+/// Vector pages render at 300 dpi at most.
+const NATIVE_DPI: f32 = 300.0;
+/// No upscaling beyond this factor on top of native.
+const MAX_UPSCALE: f32 = 1.5;
+
+pub fn render_region(
+    pdf: &PdfDoc,
+    page: usize,
+    rect: Rect,
+    angle_deg: f32,
+    target_width_px: u32,
+) -> Result<Gray8> {
+    let native_width = rect.width() * NATIVE_DPI / 72.0;
+    let wanted = (target_width_px as f32).min(native_width * MAX_UPSCALE);
+    let scale = (wanted / rect.width()).max(0.01);
+
+    let width_pt = rect.width();
+    let height_pt = rect.height();
+    let centre = (width_pt / 2.0, height_pt / 2.0);
+
+    // Translate the region to the origin, rotate about its centre, then scale.
+    let mut matrix = translate(-rect.x0, -rect.y0);
+    matrix = compose(matrix, translate(centre.0, centre.1));
+    matrix = compose(matrix, rotate(angle_deg));
+    matrix = compose(matrix, translate(-centre.0, -centre.1));
+    matrix = compose(matrix, scale_matrix(scale));
+
+    let width_px = (width_pt * scale).round().max(1.0) as u32;
+    let height_px = (height_pt * scale).round().max(1.0) as u32;
+
+    pdf.page(page)?.pixmap_region(matrix, width_px, height_px)
+}
+
+pub fn encode_png(img: &Gray8) -> Result<Vec<u8>> {
+    let buffer = GrayImage::from_raw(img.width, img.height, img.data.clone())
+        .context("crop dimensions do not match its pixel data")?;
+    let mut out = Vec::new();
+    buffer.write_to(&mut std::io::Cursor::new(&mut out), ImageFormat::Png)?;
+    Ok(out)
+}
+
+type Matrix = [f32; 6];
+
+fn translate(tx: f32, ty: f32) -> Matrix {
+    [1.0, 0.0, 0.0, 1.0, tx, ty]
+}
+
+fn scale_matrix(s: f32) -> Matrix {
+    [s, 0.0, 0.0, s, 0.0, 0.0]
+}
+
+fn rotate(degrees: f32) -> Matrix {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    [cos, sin, -sin, cos, 0.0, 0.0]
+}
+
+/// `b ∘ a`: apply `a` first, then `b`.
+fn compose(a: Matrix, b: Matrix) -> Matrix {
+    [
+        b[0] * a[0] + b[2] * a[1],
+        b[1] * a[0] + b[3] * a[1],
+        b[0] * a[2] + b[2] * a[3],
+        b[1] * a[2] + b[3] * a[3],
+        b[0] * a[4] + b[2] * a[5] + b[4],
+        b[1] * a[4] + b[3] * a[5] + b[5],
+    ]
+}

@@ -5,5 +5,6 @@ pub mod pdf;
 pub mod project;
 pub mod raster;
 pub mod regions;
+pub mod render;
 pub mod staves;
 pub mod systems;
