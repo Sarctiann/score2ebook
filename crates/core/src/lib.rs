@@ -4,5 +4,6 @@ pub mod model;
 pub mod pdf;
 pub mod project;
 pub mod raster;
+pub mod regions;
 pub mod staves;
 pub mod systems;

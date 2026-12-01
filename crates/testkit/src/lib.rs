@@ -36,6 +36,14 @@ pub enum FixtureKind {
     PianoSystem,
     /// Two-column page with one staff running across the gutter.
     GutterStaff,
+    /// One staff with a "G-7" chord symbol 14 pt above the top line.
+    WithChords,
+    /// One staff with a lyric line 12 pt below the bottom line.
+    WithLyrics,
+    /// Chord symbol plus prose well above the system.
+    WithChordsAndProse,
+    /// Chord symbol plus an "Ejemplo 3-31" caption above the cap.
+    WithCaption,
 }
 
 /// Writes the fixture to a temporary file that is deleted when dropped.
@@ -96,6 +104,28 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             rule(&mut content, COLUMN_LEFT, 285.0, 640.0);
             rule(&mut content, 310.0, COLUMN_RIGHT, 640.0);
             staff(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 500.0);
+        }
+        FixtureKind::WithChords => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 320.0);
+            text(&mut content, &font, 40.0, 306.0, "G-7");
+        }
+        FixtureKind::WithLyrics => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            text(&mut content, &font, 40.0, 340.0, "la la la");
+        }
+        FixtureKind::WithChordsAndProse => {
+            text(&mut content, &font, COLUMN_LEFT, 200.0, FILLER);
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 320.0);
+            text(&mut content, &font, 40.0, 306.0, "G-7");
+        }
+        FixtureKind::WithCaption => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 320.0);
+            text(&mut content, &font, 40.0, 306.0, "G-7");
+            text(&mut content, &font, 40.0, 268.0, "Ejemplo 3-31");
         }
     }
 
