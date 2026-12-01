@@ -1,0 +1,229 @@
+//! EPUB 3 writer. Minimal, e-ink oriented: serif, generous line height, images
+//! at full width.
+
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
+
+use anyhow::Result;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
+
+pub struct EpubBook {
+    pub title: String,
+    pub author: Option<String>,
+    pub chapters: Vec<Chapter>,
+}
+
+pub struct Chapter {
+    pub title: String,
+    pub items: Vec<ChapterItem>,
+}
+
+pub enum ChapterItem {
+    Paragraph(String),
+    Heading(String),
+    Caption(String),
+    Image {
+        id: String,
+        png: Vec<u8>,
+        alt: String,
+    },
+}
+
+pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
+    let file = File::create(out)?;
+    let mut zip = ZipWriter::new(file);
+
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+    // The mimetype entry must be first and uncompressed.
+    zip.start_file("mimetype", stored)?;
+    zip.write_all(b"application/epub+zip")?;
+
+    zip.start_file("META-INF/container.xml", deflated)?;
+    zip.write_all(container_xml().as_bytes())?;
+
+    zip.start_file("OEBPS/content.opf", deflated)?;
+    zip.write_all(content_opf(book).as_bytes())?;
+
+    zip.start_file("OEBPS/nav.xhtml", deflated)?;
+    zip.write_all(nav_xhtml(book).as_bytes())?;
+
+    zip.start_file("OEBPS/style.css", deflated)?;
+    zip.write_all(STYLE.as_bytes())?;
+
+    for (index, chapter) in book.chapters.iter().enumerate() {
+        zip.start_file(format!("OEBPS/text/ch{}.xhtml", index + 1), deflated)?;
+        zip.write_all(chapter_xhtml(chapter).as_bytes())?;
+
+        for item in &chapter.items {
+            if let ChapterItem::Image { id, png, .. } = item {
+                zip.start_file(format!("OEBPS/img/{id}.png"), stored)?;
+                zip.write_all(png)?;
+            }
+        }
+    }
+
+    zip.finish()?;
+    Ok(())
+}
+
+const STYLE: &str = r#"body { font-family: serif; line-height: 1.35; margin: 0 4%; }
+h1 { font-size: 1.2em; }
+p { margin: 0.4em 0; text-align: justify; }
+p.caption { font-style: italic; font-size: 90%; }
+img { width: 100%; height: auto; }
+"#;
+
+fn container_xml() -> String {
+    r#"<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>
+"#
+    .to_owned()
+}
+
+fn content_opf(book: &EpubBook) -> String {
+    let mut manifest = String::new();
+    let mut spine = String::new();
+
+    manifest.push_str("    <item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n");
+    manifest.push_str("    <item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n");
+
+    for (index, chapter) in book.chapters.iter().enumerate() {
+        manifest.push_str(&format!(
+            "    <item id=\"ch{}\" href=\"text/ch{}.xhtml\" media-type=\"application/xhtml+xml\"/>\n",
+            index + 1,
+            index + 1
+        ));
+        spine.push_str(&format!("    <itemref idref=\"ch{}\"/>\n", index + 1));
+
+        for item in &chapter.items {
+            if let ChapterItem::Image { id, .. } = item {
+                manifest.push_str(&format!(
+                    "    <item id=\"img-{id}\" href=\"img/{id}.png\" media-type=\"image/png\"/>\n"
+                ));
+            }
+        }
+    }
+
+    let creator = book
+        .author
+        .as_ref()
+        .map(|author| format!("    <dc:creator>{}</dc:creator>\n", escape(author)))
+        .unwrap_or_default();
+
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="bookid">urn:score2ebook:{}</dc:identifier>
+    <dc:title>{}</dc:title>
+    <dc:language>es</dc:language>
+{}  </metadata>
+  <manifest>
+{}  </manifest>
+  <spine>
+{}  </spine>
+</package>
+"#,
+        escape(&book.title),
+        escape(&book.title),
+        creator,
+        manifest,
+        spine
+    )
+}
+
+fn nav_xhtml(book: &EpubBook) -> String {
+    let mut items = String::new();
+    for (index, chapter) in book.chapters.iter().enumerate() {
+        items.push_str(&format!(
+            "      <li><a href=\"text/ch{}.xhtml\">{}</a></li>\n",
+            index + 1,
+            escape(&chapter.title)
+        ));
+    }
+
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="es">
+  <head><title>{}</title></head>
+  <body>
+    <nav epub:type="toc" id="toc">
+      <h1>{}</h1>
+      <ol>
+{}      </ol>
+    </nav>
+  </body>
+</html>
+"#,
+        escape(&book.title),
+        escape(&book.title),
+        items
+    )
+}
+
+fn chapter_xhtml(chapter: &Chapter) -> String {
+    let mut body = String::new();
+
+    for item in &chapter.items {
+        match item {
+            ChapterItem::Heading(text) => {
+                body.push_str(&format!("    <h2>{}</h2>\n", escape(text)));
+            }
+            ChapterItem::Paragraph(text) => {
+                body.push_str(&format!("    <p>{}</p>\n", escape(text)));
+            }
+            ChapterItem::Caption(text) => {
+                body.push_str(&format!("    <p class=\"caption\">{}</p>\n", escape(text)));
+            }
+            ChapterItem::Image { id, alt, .. } => {
+                body.push_str(&format!(
+                    "    <p><img src=\"../img/{id}.png\" alt=\"{}\"/></p>\n",
+                    escape(alt)
+                ));
+            }
+        }
+    }
+
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="es">
+  <head>
+    <title>{}</title>
+    <link rel="stylesheet" type="text/css" href="../style.css"/>
+  </head>
+  <body>
+{}  </body>
+</html>
+"#,
+        escape(&chapter.title),
+        body
+    )
+}
+
+/// Escapes for XML and drops private-use glyphs: notation must never travel as
+/// text.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ('\u{E000}'..='\u{F8FF}').contains(&ch) {
+            continue;
+        }
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}

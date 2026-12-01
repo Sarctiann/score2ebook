@@ -1,5 +1,6 @@
 pub mod classify;
 pub mod columns;
+pub mod epub;
 pub mod model;
 pub mod pdf;
 pub mod project;
