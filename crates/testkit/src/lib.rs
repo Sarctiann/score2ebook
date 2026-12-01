@@ -44,6 +44,8 @@ pub enum FixtureKind {
     WithChordsAndProse,
     /// Chord symbol plus an "Ejemplo 3-31" caption above the cap.
     WithCaption,
+    /// Body prose that cites "ejemplo 3-31", with that captioned system below.
+    ExampleCiting,
 }
 
 /// Writes the fixture to a temporary file that is deleted when dropped.
@@ -125,6 +127,18 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
             staff(&mut content, 40.0, 440.0, 320.0);
             text(&mut content, &font, 40.0, 306.0, "G-7");
+            text(&mut content, &font, 40.0, 268.0, "Ejemplo 3-31");
+        }
+        FixtureKind::ExampleCiting => {
+            text(
+                &mut content,
+                &font,
+                COLUMN_LEFT,
+                150.0,
+                "vease el ejemplo 3-31 para mas detalle",
+            );
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 320.0);
             text(&mut content, &font, 40.0, 268.0, "Ejemplo 3-31");
         }
     }
