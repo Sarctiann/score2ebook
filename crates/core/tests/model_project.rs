@@ -1,0 +1,98 @@
+use std::path::Path;
+
+use score2ebook_core::model::*;
+use score2ebook_core::project::{Project, PROJECT_VERSION};
+
+fn sample_document() -> Document {
+    Document {
+        source: "fixture.pdf".to_owned(),
+        meta: Meta {
+            title: "Synthetic".to_owned(),
+            author: Some("Test".to_owned()),
+        },
+        pages: vec![Page {
+            index: 0,
+            size: (595.0, 842.0),
+            kind: PageKind::Vector,
+            columns: vec![Rect::new(40.0, 40.0, 555.0, 800.0)],
+            text: vec![TextBlock {
+                rect: Rect::new(40.0, 60.0, 200.0, 72.0),
+                text: "Prose".to_owned(),
+                kind: BlockKind::Prose,
+            }],
+            systems: vec![System {
+                rect: Rect::new(40.0, 300.0, 440.0, 328.0),
+                staves: vec![Staff {
+                    ys: [300.0, 307.0, 314.0, 321.0, 328.0],
+                    x0: 40.0,
+                    x1: 440.0,
+                }],
+                angle_deg: 0.0,
+            }],
+            regions: vec![
+                Region {
+                    id: 1,
+                    rect: Rect::new(40.0, 290.0, 440.0, 340.0),
+                    system_ids: vec![0],
+                    caption: None,
+                    source: RegionSource::Auto,
+                },
+                Region {
+                    id: 2,
+                    rect: Rect::new(40.0, 400.0, 440.0, 450.0),
+                    system_ids: vec![],
+                    caption: Some("Ejemplo 3-31".to_owned()),
+                    source: RegionSource::Edited,
+                },
+            ],
+        }],
+    }
+}
+
+fn project_path(dir: &Path) -> std::path::PathBuf {
+    dir.join("book.score2ebook.json")
+}
+
+#[test]
+fn round_trips_project_through_json() {
+    let doc = sample_document();
+    let dir = tempfile::tempdir().unwrap();
+    let path = project_path(dir.path());
+    Project {
+        version: PROJECT_VERSION,
+        doc,
+    }
+    .save(&path)
+    .unwrap();
+    let back = Project::load(&path).unwrap();
+    assert_eq!(back.version, 1);
+    assert_eq!(back.doc.pages[0].regions.len(), 2);
+    assert_eq!(
+        back.doc.pages[0].regions[1].caption.as_deref(),
+        Some("Ejemplo 3-31")
+    );
+}
+
+#[test]
+fn rejects_unknown_project_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.json");
+    std::fs::write(&path, r#"{"version": 99, "doc": {}}"#).unwrap();
+    assert!(Project::load(&path).is_err());
+}
+
+#[test]
+fn rect_union_and_intersection_are_inclusive() {
+    let a = Rect::new(0.0, 0.0, 10.0, 10.0);
+    let b = Rect::new(5.0, 5.0, 20.0, 20.0);
+    assert_eq!(a.union(&b), Rect::new(0.0, 0.0, 20.0, 20.0));
+    assert!(a.intersects(&b));
+}
+
+#[test]
+fn rect_centre_expand_and_area() {
+    let r = Rect::new(10.0, 20.0, 30.0, 60.0);
+    assert_eq!(r.centre(), (20.0, 40.0));
+    assert_eq!(r.area(), 800.0);
+    assert_eq!(r.expand(5.0, 2.0), Rect::new(5.0, 18.0, 35.0, 62.0));
+}

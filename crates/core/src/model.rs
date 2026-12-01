@@ -1,5 +1,10 @@
-/// Geometry in PDF points, origin top-left, y growing downward.
-#[derive(Debug, Clone, Copy, PartialEq)]
+//! Document model shared by every stage of the pipeline.
+//!
+//! Geometry is in PDF points, origin top-left, y growing downward.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rect {
     pub x0: f32,
     pub y0: f32,
@@ -19,4 +24,111 @@ impl Rect {
     pub fn height(&self) -> f32 {
         self.y1 - self.y0
     }
+
+    pub fn centre(&self) -> (f32, f32) {
+        (self.x0 + self.width() / 2.0, self.y0 + self.height() / 2.0)
+    }
+
+    pub fn area(&self) -> f32 {
+        self.width() * self.height()
+    }
+
+    /// Edges count as intersection: a shared border is not a gap.
+    pub fn intersects(&self, other: &Rect) -> bool {
+        self.x0 <= other.x1
+            && other.x0 <= self.x1
+            && self.y0 <= other.y1
+            && other.y0 <= self.y1
+    }
+
+    pub fn union(&self, other: &Rect) -> Rect {
+        Rect::new(
+            self.x0.min(other.x0),
+            self.y0.min(other.y0),
+            self.x1.max(other.x1),
+            self.y1.max(other.y1),
+        )
+    }
+
+    pub fn expand(&self, dx: f32, dy: f32) -> Rect {
+        Rect::new(self.x0 - dx, self.y0 - dy, self.x1 + dx, self.y1 + dy)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageKind {
+    Vector,
+    Scanned,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockKind {
+    Prose,
+    Heading,
+    Caption,
+    Footnote,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextBlock {
+    pub rect: Rect,
+    pub text: String,
+    pub kind: BlockKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Staff {
+    pub ys: [f32; 5],
+    pub x0: f32,
+    pub x1: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct System {
+    pub rect: Rect,
+    pub staves: Vec<Staff>,
+    pub angle_deg: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionSource {
+    Auto,
+    Edited,
+    Manual,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Region {
+    pub id: u32,
+    pub rect: Rect,
+    pub system_ids: Vec<u32>,
+    pub caption: Option<String>,
+    pub source: RegionSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Page {
+    pub index: u32,
+    pub size: (f32, f32),
+    pub kind: PageKind,
+    pub columns: Vec<Rect>,
+    pub text: Vec<TextBlock>,
+    pub systems: Vec<System>,
+    pub regions: Vec<Region>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Document {
+    pub source: String,
+    pub meta: Meta,
+    pub pages: Vec<Page>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Meta {
+    pub title: String,
+    pub author: Option<String>,
 }
