@@ -1,0 +1,49 @@
+mod common;
+
+use std::path::Path;
+
+use score2ebook_core::columns::detect_columns;
+use score2ebook_core::model::Staff;
+use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::raster::{page_raster, Raster};
+use score2ebook_core::staves::{find_staves, staff_angle};
+
+fn raster_and_staves(path: &Path) -> (Raster, Vec<Staff>) {
+    let doc = PdfDoc::open(path).unwrap();
+    let (width, height) = doc.page(0).unwrap().size();
+    let raster = page_raster(&doc, 0, 200.0).unwrap();
+    let columns = detect_columns(&raster, (width, height));
+    let staves = columns
+        .iter()
+        .flat_map(|column| find_staves(&raster, *column))
+        .collect();
+    (raster, staves)
+}
+
+fn staves_of(path: &Path) -> Vec<Staff> {
+    raster_and_staves(path).1
+}
+
+#[test]
+fn finds_both_staves_in_fixture() {
+    let f = common::build_fixture(common::FixtureKind::TwoStaves);
+    let staves = staves_of(f.path());
+    assert_eq!(staves.len(), 2);
+    let gaps: Vec<f32> = staves[0].ys.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!(gaps.iter().all(|g| (g - 7.0).abs() < 0.5), "gaps: {gaps:?}");
+    assert!(staves[1].ys[0] > staves[0].ys[4] + 50.0);
+}
+
+#[test]
+fn ignores_a_single_page_wide_rule() {
+    let f = common::build_fixture(common::FixtureKind::Rule);
+    assert!(staves_of(f.path()).is_empty());
+}
+
+#[test]
+fn reports_zero_angle_for_a_straight_staff() {
+    let f = common::build_fixture(common::FixtureKind::TwoStaves);
+    let (raster, staves) = raster_and_staves(f.path());
+    let angle = staff_angle(&raster, &staves[0]);
+    assert!(angle.abs() < 0.15, "angle: {angle}");
+}
