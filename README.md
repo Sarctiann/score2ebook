@@ -12,8 +12,11 @@ EPUB 3 and CBZ writers, CLI. `cargo test --workspace` passes; the gated
 real-corpus test passes against *the born-digital book*.
 
 ```bash
-cargo run -p score2ebook-cli -- convert book.pdf --out book.epub --format both --report report.json
+cargo run --release -p score2ebook-cli -- convert book.pdf --out book.epub --format both --report report.json
 ```
+
+Always convert with `--release`: the pixel loops are ~20× slower in a debug
+build (22 minutes instead of ~5 for a 537-page book).
 
 - Design: `docs/superpowers/specs/2026-12-01-score2ebook-design.md`
 - Phase 1 plan: `docs/superpowers/plans/2026-12-01-score2ebook-phase1.md`

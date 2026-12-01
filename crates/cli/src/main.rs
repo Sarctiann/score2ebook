@@ -103,12 +103,17 @@ fn convert(
     let crops = render_all(&doc, &document, &options)?;
 
     if matches!(format, Format::Epub | Format::Both) {
-        let book = build_epub(&document, &crops);
-        write_epub(&book, &out).context("writing EPUB")?;
+        let book = build_epub(&document, &crops)?;
+        let epub_path = if format == Format::Both {
+            out.with_extension("epub")
+        } else {
+            out.clone()
+        };
+        write_epub(&book, &epub_path).context("writing EPUB")?;
     }
 
     if matches!(format, Format::Cbz | Format::Both) {
-        let images = cbz_pages(&document, &crops);
+        let images = cbz_pages(&document, &crops)?;
         let cbz_path = if format == Format::Both {
             out.with_extension("cbz")
         } else {

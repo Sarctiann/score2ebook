@@ -17,6 +17,10 @@ const GAP_TOLERANCE: f32 = 0.25;
 const FRAGMENT_RUN: f32 = 0.15;
 const FRAGMENT_OVERLAP: f32 = 0.95;
 const FRAGMENT_MIN_X: f32 = 0.10;
+/// A fragment narrower than this fraction of its column is a fragment.
+const MIN_WIDTH_FRACTION: f32 = 0.60;
+/// Least-squares residual above this (raster px) means the "line" was noise.
+const MAX_FIT_ERROR_PX: f32 = 1.2;
 
 pub fn binarize(raster: &Raster) -> Vec<bool> {
     raster
@@ -27,11 +31,42 @@ pub fn binarize(raster: &Raster) -> Vec<bool> {
 }
 
 pub fn find_staves(raster: &Raster, column: Rect) -> Vec<Staff> {
-    let strict = detect(raster, column, 0.50, 0.80, 0.0);
-    if !strict.is_empty() {
-        return strict;
+    let mut staves = detect(raster, column, 0.50, 0.80, 0.0);
+
+    // Fragments (pickups) live in the same column as ordinary staves, so this
+    // pass always runs; results already found by the strict pass are dropped,
+    // and so is anything wide or stacked enough to be a false positive.
+    for fragment in detect(raster, column, FRAGMENT_RUN, FRAGMENT_OVERLAP, FRAGMENT_MIN_X) {
+        let width = fragment.x1 - fragment.x0;
+        if width >= column.width() * MIN_WIDTH_FRACTION {
+            continue;
+        }
+        if staves.iter().any(|existing| {
+            same_staff(existing, &fragment) || vertical_overlap_pt(existing, &fragment) > 0.0
+        }) {
+            continue;
+        }
+        staves.push(fragment);
     }
-    detect(raster, column, FRAGMENT_RUN, FRAGMENT_OVERLAP, FRAGMENT_MIN_X)
+
+    staves.sort_by(|a, b| {
+        a.ys[0]
+            .partial_cmp(&b.ys[0])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    staves
+}
+
+fn vertical_overlap_pt(a: &Staff, b: &Staff) -> f32 {
+    a.ys[4].min(b.ys[4]) - a.ys[0].max(b.ys[0])
+}
+
+/// Same five lines, found by both passes with slightly different x bounds.
+fn same_staff(a: &Staff, b: &Staff) -> bool {
+    let centre_gap = (a.ys[2] - b.ys[2]).abs();
+    let spacing = (a.ys[4] - a.ys[0]).max(1.0);
+    let overlap = a.x1.min(b.x1) - a.x0.max(b.x0);
+    centre_gap < spacing * 0.5 && overlap > 0.0
 }
 
 /// Average angle of the staff's middle line, in degrees, positive when the
@@ -90,8 +125,23 @@ pub fn staff_angle(raster: &Raster, staff: &Staff) -> f32 {
         return 0.0;
     }
 
+    let slope = numerator / denominator;
+    let intercept = mean_y - slope * mean_x;
+
+    // Reject a poor fit: tracking can wander onto noteheads and glyphs, and a
+    // bogus angle would rotate a crop that was perfectly straight.
+    let mut squared_error = 0.0;
+    for (x, y) in &samples {
+        let predicted = slope * x + intercept;
+        squared_error += (y - predicted) * (y - predicted);
+    }
+    let rmse = (squared_error / n).sqrt();
+    if rmse > MAX_FIT_ERROR_PX {
+        return 0.0;
+    }
+
     // y grows downward, so a staff that rises to the right has a negative slope.
-    -((numerator / denominator).atan()).to_degrees()
+    -slope.atan().to_degrees()
 }
 
 #[derive(Debug, Clone, Copy)]

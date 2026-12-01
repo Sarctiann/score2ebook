@@ -42,10 +42,14 @@ pub enum FixtureKind {
     WithLyrics,
     /// Chord symbol plus prose well above the system.
     WithChordsAndProse,
-    /// Chord symbol plus an "Ejemplo 3-31" caption above the cap.
+    /// Chord symbol plus an "Ejemplo 3-31" caption 20 pt above the top line.
     WithCaption,
     /// Body prose that cites "ejemplo 3-31", with that captioned system below.
     ExampleCiting,
+    /// Two staves with a prose paragraph between them.
+    StavesWithProseBetween,
+    /// A full-width staff and a 140 pt pickup in the same column.
+    PickupAndStaff,
 }
 
 /// Writes the fixture to a temporary file that is deleted when dropped.
@@ -127,7 +131,7 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
             staff(&mut content, 40.0, 440.0, 320.0);
             text(&mut content, &font, 40.0, 306.0, "G-7");
-            text(&mut content, &font, 40.0, 268.0, "Ejemplo 3-31");
+            text(&mut content, &font, 40.0, 290.0, "Ejemplo 3-31");
         }
         FixtureKind::ExampleCiting => {
             text(
@@ -140,6 +144,18 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
             staff(&mut content, 40.0, 440.0, 320.0);
             text(&mut content, &font, 40.0, 268.0, "Ejemplo 3-31");
+        }
+        FixtureKind::StavesWithProseBetween => {
+            text(&mut content, &font, COLUMN_LEFT, 370.0, SHORT_FILLER);
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 660.0);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            staff(&mut content, 40.0, 440.0, 420.0);
+        }
+        FixtureKind::PickupAndStaff => {
+            text(&mut content, &font, COLUMN_LEFT, 150.0, FILLER);
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 660.0);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            staff(&mut content, 40.0, 180.0, 500.0);
         }
     }
 

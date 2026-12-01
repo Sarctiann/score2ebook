@@ -28,6 +28,31 @@ fn convert_writes_an_epub_file() {
 }
 
 #[test]
+fn both_formats_write_distinct_files() {
+    let (dir, pdf) = write_fixture_to_dir();
+    let out = dir.path().join("book.epub");
+
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_score2ebook"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--format",
+            "both",
+        ])
+        .status()
+        .unwrap();
+
+    assert!(status.success());
+    let epub = std::fs::read(&out).unwrap();
+    let cbz = std::fs::read(dir.path().join("book.cbz")).unwrap();
+    assert_ne!(epub, cbz, "the CBZ overwrote the EPUB");
+    assert_eq!(&epub[..2], b"PK");
+    assert_eq!(&cbz[..2], b"PK");
+}
+
+#[test]
 fn convert_writes_a_cbz_and_a_project_file() {
     let (dir, pdf) = write_fixture_to_dir();
     let out = dir.path().join("book.cbz");

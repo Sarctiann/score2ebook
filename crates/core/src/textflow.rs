@@ -14,30 +14,51 @@ pub enum FlowItem {
 /// Words to lines to blocks. No absorption here: `regions::build_regions` needs
 /// the raw blocks to see obstructions.
 pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
-    let mut lines: Vec<TextBlock> = Vec::new();
+    let mut lines: Vec<(Rect, Vec<Word>)> = Vec::new();
 
     for word in words {
-        let joins = lines.last().is_some_and(|line| same_line(&line.rect, &word.rect));
+        let joins = lines
+            .last()
+            .is_some_and(|(rect, _)| same_line(rect, &word.rect));
         if joins {
-            let line = lines.last_mut().expect("checked above");
-            line.rect = line.rect.union(&word.rect);
-            line.text.push(' ');
-            line.text.push_str(&word.text);
+            let (rect, collected) = lines.last_mut().expect("checked above");
+            *rect = rect.union(&word.rect);
+            collected.push(word);
         } else {
-            lines.push(TextBlock {
-                rect: word.rect,
-                text: word.text,
-                kind: BlockKind::Prose,
-            });
+            lines.push((word.rect, vec![word]));
         }
     }
+
+    // Content-stream order is not reading order: words of one line may arrive
+    // right-to-left, so sort them before joining.
+    let lines: Vec<TextBlock> = lines
+        .into_iter()
+        .map(|(rect, mut collected)| {
+            collected.sort_by(|a, b| {
+                a.rect
+                    .x0
+                    .partial_cmp(&b.rect.x0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let text = collected
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            TextBlock {
+                rect,
+                text,
+                kind: BlockKind::Prose,
+            }
+        })
+        .collect();
 
     let mut blocks: Vec<TextBlock> = Vec::new();
     for line in lines {
         let continues = blocks.last().is_some_and(|block| {
             let gap = line.rect.y0 - block.rect.y1;
-            // A negative gap means the next line sits *above* this block: content
-            // stream order is not reading order, so never merge upwards.
+            // A negative gap means the next line sits *above* this block: never
+            // merge upwards.
             (0.0..=line.rect.height() * 0.75).contains(&gap)
                 && (line.rect.x0 - block.rect.x0).abs() <= line.rect.height()
         });
@@ -54,21 +75,74 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
     for block in &mut blocks {
         block.kind = classify(block, page_size);
     }
-    blocks
+
+    dedupe(blocks)
 }
 
-/// Drops the blocks whose centre fell inside a score region: those are chord
-/// symbols, lyrics, dynamics, not prose.
+/// Some books carry a duplicated text layer: the same words twice, a few points
+/// apart. Left alone they produce two captions or two paragraphs in the EPUB.
+fn dedupe(blocks: Vec<TextBlock>) -> Vec<TextBlock> {
+    let mut kept: Vec<TextBlock> = Vec::new();
+    for block in blocks {
+        let text = normalise(&block.text);
+        let duplicate = !text.is_empty()
+            && kept.iter().any(|other| {
+                normalise(&other.text) == text && overlap_ratio(&other.rect, &block.rect) > 0.5
+            });
+        if !duplicate {
+            kept.push(block);
+        }
+    }
+    kept
+}
+
+fn normalise(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn overlap_ratio(a: &Rect, b: &Rect) -> f32 {
+    let width = a.x1.min(b.x1) - a.x0.max(b.x0);
+    let height = a.y1.min(b.y1) - a.y0.max(b.y0);
+    if width <= 0.0 || height <= 0.0 {
+        return 0.0;
+    }
+    let intersection = width * height;
+    intersection / a.area().min(b.area()).max(f32::EPSILON)
+}
+
+/// Drops the blocks that belong to a score: the ones whose centre fell inside a
+/// region, and the notation labels that straddle a crop edge (`4a justa` sits a
+/// few points inside the staff crop). Captions never go: they are text by
+/// definition.
 pub fn absorb(blocks: Vec<TextBlock>, regions: &[Region]) -> Vec<TextBlock> {
     blocks
         .into_iter()
         .filter(|block| {
+            if block.kind == BlockKind::Caption {
+                return true;
+            }
             let (cx, cy) = block.rect.centre();
+
             !regions.iter().any(|region| {
-                cx >= region.rect.x0
+                let centre_inside = cx >= region.rect.x0
                     && cx <= region.rect.x1
                     && cy >= region.rect.y0
-                    && cy <= region.rect.y1
+                    && cy <= region.rect.y1;
+                if centre_inside {
+                    return true;
+                }
+
+                let horizontal = block.rect.x1.min(region.rect.x1)
+                    - block.rect.x0.max(region.rect.x0);
+                let vertical =
+                    block.rect.y1.min(region.rect.y1) - block.rect.y0.max(region.rect.y0);
+                let mostly_horizontal = horizontal / block.rect.width().max(f32::EPSILON) > 0.5;
+                let straddles = vertical / block.rect.height().max(f32::EPSILON) >= 0.25;
+
+                mostly_horizontal && straddles
             })
         })
         .collect()
@@ -117,36 +191,75 @@ pub fn anchor_figures(
     regions: &[Region],
 ) -> Vec<FlowItem> {
     let mut placed = vec![false; regions.len()];
+    let mut consumed = vec![false; blocks.len()];
     let mut flow = Vec::new();
 
     for &index in order {
+        if consumed[index] {
+            continue;
+        }
         flow.push(FlowItem::Text { block: index });
 
         let Some(reference) = parse_example(&blocks[index].text) else {
             continue;
         };
-        if let Some(region_index) = regions.iter().position(|region| {
+        let Some(region_index) = regions.iter().position(|region| {
             region
                 .caption
                 .as_deref()
                 .and_then(parse_example)
                 .is_some_and(|caption| caption == reference)
+        }) else {
+            continue;
+        };
+        if placed[region_index] {
+            continue;
+        }
+
+        // The caption belongs to the example, not to its reading position above
+        // the staff: emit it right before the image, and only once.
+        if let Some(caption_index) = blocks.iter().position(|block| {
+            block.kind == BlockKind::Caption
+                && parse_example(&block.text).is_some_and(|caption| caption == reference)
         }) {
-            if !placed[region_index] {
-                flow.push(FlowItem::Figure {
-                    region: region_index,
+            if !consumed[caption_index] {
+                flow.push(FlowItem::Text {
+                    block: caption_index,
                 });
-                placed[region_index] = true;
+                consumed[caption_index] = true;
             }
         }
+
+        flow.push(FlowItem::Figure {
+            region: region_index,
+        });
+        placed[region_index] = true;
     }
 
-    for (region_index, _) in regions.iter().enumerate() {
-        if !placed[region_index] {
-            flow.push(FlowItem::Figure {
-                region: region_index,
-            });
+    // Uncited figures land after the last paragraph above them, not at the end
+    // of the page.
+    for (region_index, region) in regions.iter().enumerate() {
+        if placed[region_index] {
+            continue;
         }
+        let insert_at = flow
+            .iter()
+            .position(|item| match item {
+                FlowItem::Text { block } => {
+                    let block = &blocks[*block];
+                    block.rect.y0 > region.rect.y1
+                        && block.rect.x1 > region.rect.x0
+                        && block.rect.x0 < region.rect.x1
+                }
+                FlowItem::Figure { .. } => false,
+            })
+            .unwrap_or(flow.len());
+        flow.insert(
+            insert_at,
+            FlowItem::Figure {
+                region: region_index,
+            },
+        );
     }
 
     flow
@@ -157,8 +270,11 @@ fn same_line(line: &Rect, word: &Rect) -> bool {
     let shortest = line.height().min(word.height()).max(f32::EPSILON);
     let same_baseline = overlap / shortest >= 0.5;
     // A wide horizontal gap is a column gutter, not a space: never merge across.
+    // A large negative gap means the word is far to the *left* (the stream came
+    // from the right column first), so it is not a continuation either.
     let gap = word.x0 - line.x1;
-    let contiguous = gap <= 2.0 * line.height().max(6.0);
+    let tolerance = line.height().max(6.0);
+    let contiguous = gap >= -0.5 * tolerance && gap <= 2.0 * tolerance;
     same_baseline && contiguous
 }
 

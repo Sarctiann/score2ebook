@@ -1,6 +1,6 @@
 //! Grouping staves into systems and merging short ones for a 6" screen.
 
-use crate::model::{Rect, Staff, System};
+use crate::model::{Rect, Staff, System, TextBlock};
 use crate::raster::Raster;
 use crate::staves::staff_angle;
 
@@ -14,6 +14,8 @@ const MERGE_GAP_STAFF_HEIGHTS: f32 = 4.0;
 const SCREEN_BUDGET: f32 = 0.55;
 /// Systems narrower than this fraction of their column are widened (pickups).
 const MIN_WIDTH_FRACTION: f32 = 0.60;
+/// Two halves of one system are at most this far apart across a gutter.
+const GUTTER_MAX_PT: f32 = 40.0;
 
 pub fn group_systems(staves: Vec<Staff>, column: Rect, raster: &Raster) -> Vec<System> {
     let mut groups: Vec<Vec<Staff>> = Vec::new();
@@ -44,6 +46,7 @@ pub fn merge_short_systems(
     systems: Vec<System>,
     screen_px_height: u32,
     px_per_pt: f32,
+    text: &[TextBlock],
 ) -> Vec<System> {
     let mut merged: Vec<System> = Vec::new();
 
@@ -53,8 +56,13 @@ pub fn merge_short_systems(
                 let gap = system.rect.y0 - last.rect.y1;
                 let union = last.rect.union(&system.rect);
                 let fits = union.height() * px_per_pt <= SCREEN_BUDGET * screen_px_height as f32;
+                // Prose and captions between two systems belong to the page, not
+                // to the image: never merge across them.
+                let clear = !text.iter().any(|block| {
+                    block.rect.y0 >= last.rect.y1 && block.rect.y1 <= system.rect.y0
+                });
 
-                if gap <= MERGE_GAP_STAFF_HEIGHTS * system_height(last) && fits {
+                if gap <= MERGE_GAP_STAFF_HEIGHTS * system_height(last) && fits && clear {
                     last.rect = union;
                     last.staves.extend(system.staves);
                     last.angle_deg = (last.angle_deg + system.angle_deg) / 2.0;
@@ -67,6 +75,50 @@ pub fn merge_short_systems(
     }
 
     merged
+}
+
+/// Systems that straddle a gutter arrive as two halves, one per column band.
+/// Join them back when the geometry is unambiguous, so a full-width example is
+/// never cut in two images.
+pub fn merge_across_gutter(systems: Vec<System>) -> Vec<System> {
+    let mut merged: Vec<System> = Vec::new();
+
+    'outer: for system in systems {
+        for existing in merged.iter_mut() {
+            if stitches(existing, &system) {
+                existing.rect = existing.rect.union(&system.rect);
+                existing.staves.extend(system.staves.clone());
+                existing.angle_deg = (existing.angle_deg + system.angle_deg) / 2.0;
+                continue 'outer;
+            }
+        }
+        merged.push(system);
+    }
+
+    merged.sort_by(|a, b| {
+        a.rect
+            .y0
+            .partial_cmp(&b.rect.y0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    merged
+}
+
+fn stitches(a: &System, b: &System) -> bool {
+    let overlap = (a.rect.y1.min(b.rect.y1) - a.rect.y0.max(b.rect.y0)).max(0.0);
+    let shortest = a.rect.height().min(b.rect.height()).max(f32::EPSILON);
+    if overlap / shortest < 0.60 || a.staves.len() != b.staves.len() {
+        return false;
+    }
+
+    let gap = (a.rect.x0 - b.rect.x1).max(b.rect.x0 - a.rect.x1);
+    if gap > GUTTER_MAX_PT {
+        return false;
+    }
+
+    a.staves.iter().zip(&b.staves).all(|(left, right)| {
+        (left.ys[0] - right.ys[0]).abs() <= (left.ys[4] - left.ys[0]).max(1.0) / 4.0
+    })
 }
 
 fn build_system(group: Vec<Staff>, column: Rect, raster: &Raster) -> System {

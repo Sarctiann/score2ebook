@@ -6,7 +6,7 @@ use score2ebook_core::pdf::PdfDoc;
 fn opens_fixture_and_reports_one_page() {
     let f = common::build_fixture(common::FixtureKind::TwoStaves);
     let doc = PdfDoc::open(f.path()).unwrap();
-    assert_eq!(doc.page_count(), 1);
+    assert_eq!(doc.page_count().unwrap(), 1);
     let page = doc.page(0).unwrap();
     let (w, h) = page.size();
     assert!((w - 595.0).abs() < 1.0 && (h - 842.0).abs() < 1.0);

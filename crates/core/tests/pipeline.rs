@@ -47,6 +47,69 @@ fn caption_is_attached_and_kept_as_text() {
 }
 
 #[test]
+fn repeated_headings_do_not_become_chapters() {
+    use score2ebook_core::epub::ChapterItem;
+    use score2ebook_core::model::{BlockKind, Document, Meta, Page, Rect, TextBlock};
+
+    let heading = |text: &str, y: f32| TextBlock {
+        rect: Rect::new(40.0, y, 300.0, y + 10.0),
+        text: text.to_owned(),
+        kind: BlockKind::Heading,
+    };
+    let paragraph = |text: &str, y: f32| TextBlock {
+        rect: Rect::new(40.0, y, 300.0, y + 10.0),
+        text: text.to_owned(),
+        kind: BlockKind::Prose,
+    };
+    let page = |index: u32, blocks: Vec<TextBlock>| Page {
+        index,
+        size: (595.0, 842.0),
+        kind: score2ebook_core::model::PageKind::Vector,
+        columns: vec![Rect::new(40.0, 0.0, 555.0, 842.0)],
+        text: blocks,
+        systems: vec![],
+        regions: vec![],
+        absorbed_blocks: 0,
+    };
+
+    let doc = Document {
+        source: String::new(),
+        meta: Meta {
+            title: "Book".to_owned(),
+            author: None,
+        },
+        pages: vec![
+            page(0, vec![heading("chapter one", 30.0), paragraph("a", 60.0)]),
+            page(
+                1,
+                vec![heading("running header", 30.0), paragraph("b", 60.0)],
+            ),
+            page(
+                2,
+                vec![heading("running header", 30.0), paragraph("c", 60.0)],
+            ),
+            page(
+                3,
+                vec![heading("running header", 30.0), paragraph("d", 60.0)],
+            ),
+            page(4, vec![heading("chapter two", 30.0), paragraph("e", 60.0)]),
+        ],
+    };
+
+    let book = score2ebook_core::pipeline::build_epub(&doc, &[]).unwrap();
+    let titles: Vec<_> = book.chapters.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(titles, vec!["chapter one", "chapter two"], "{titles:?}");
+
+    let images = book
+        .chapters
+        .iter()
+        .flat_map(|c| &c.items)
+        .filter(|item| matches!(item, ChapterItem::Image { .. }))
+        .count();
+    assert_eq!(images, 0);
+}
+
+#[test]
 fn render_all_yields_one_crop_per_region() {
     let f = common::build_fixture(common::FixtureKind::WithChords);
     let pdf = PdfDoc::open(f.path()).unwrap();

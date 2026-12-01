@@ -44,8 +44,8 @@ impl PdfDoc {
         })
     }
 
-    pub fn page_count(&self) -> usize {
-        self.doc.page_count().unwrap_or(0).max(0) as usize
+    pub fn page_count(&self) -> Result<usize> {
+        Ok(self.doc.page_count()?.max(0) as usize)
     }
 
     pub fn page(&self, index: usize) -> Result<Page> {
@@ -117,8 +117,16 @@ impl Page {
         let left = (-origin_x).max(0) as u32;
         let top = (-origin_y).max(0) as u32;
 
-        let width = width.min(pixmap.width().saturating_sub(left)).max(1);
-        let height = height.min(pixmap.height().saturating_sub(top)).max(1);
+        if left >= pixmap.width() || top >= pixmap.height() || width == 0 || height == 0 {
+            anyhow::bail!(
+                "crop starts outside the rendered page (origin {origin_x},{origin_y}, page {}x{})",
+                pixmap.width(),
+                pixmap.height()
+            );
+        }
+
+        let width = width.min(pixmap.width() - left);
+        let height = height.min(pixmap.height() - top);
 
         let stride = pixmap.stride() as usize;
         let samples = pixmap.samples();

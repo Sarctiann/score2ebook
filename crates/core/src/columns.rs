@@ -13,6 +13,10 @@ const MIN_BAND: f32 = 0.30;
 /// Gutters are only looked for inside this horizontal window.
 const GUTTER_WINDOW: (f32, f32) = (0.10, 0.90);
 
+/// Rows whose longest dark run spans this much of the page are rules, staffs or
+/// full-width figures: they say nothing about the column layout.
+const FULL_WIDTH_RUN: f32 = 0.80;
+
 pub fn detect_columns(raster: &Raster, page_size: (f32, f32)) -> Vec<Rect> {
     let (page_width, page_height) = page_size;
     let band = Rect::new(
@@ -22,7 +26,13 @@ pub fn detect_columns(raster: &Raster, page_size: (f32, f32)) -> Vec<Rect> {
         page_height * (1.0 - IGNORED_BAND),
     );
 
-    let profile = raster.ink_columns(band);
+    let profile = text_profile(raster, band, page_width);
+    // A page of nothing but rules has no text rows; fall back to raw ink.
+    let profile = if profile.iter().all(|&count| count == 0) {
+        raster.ink_columns(band)
+    } else {
+        profile
+    };
     if profile.is_empty() {
         return Vec::new();
     }
@@ -54,6 +64,40 @@ pub fn detect_columns(raster: &Raster, page_size: (f32, f32)) -> Vec<Rect> {
         to_points(last),
         page_height,
     )]
+}
+
+/// Ink per column, ignoring rows that belong to a rule, a staff or a
+/// full-width figure. Without this a single full-width element erases the
+/// gutter and two-column prose is read in interleaved rows.
+fn text_profile(raster: &Raster, band: Rect, page_width: f32) -> Vec<u32> {
+    let (x0, y0, x1, y1) = raster.pixel_bounds(band);
+    let mut profile = vec![0u32; (x1 - x0) as usize];
+    let full_width = page_width * raster.scale * FULL_WIDTH_RUN;
+
+    for y in y0..y1 {
+        let mut run = 0u32;
+        let mut longest = 0u32;
+        for x in x0..x1 {
+            if raster.is_ink(x, y) {
+                run += 1;
+                longest = longest.max(run);
+            } else {
+                run = 0;
+            }
+        }
+
+        if longest as f32 >= full_width {
+            continue;
+        }
+
+        for x in x0..x1 {
+            if raster.is_ink(x, y) {
+                profile[(x - x0) as usize] += 1;
+            }
+        }
+    }
+
+    profile
 }
 
 /// Widest run of empty columns between `first` and `last` whose centre sits

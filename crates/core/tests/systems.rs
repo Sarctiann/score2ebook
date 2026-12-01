@@ -7,7 +7,7 @@ use score2ebook_core::model::System;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::raster::{page_raster, Raster};
 use score2ebook_core::staves::find_staves;
-use score2ebook_core::systems::{group_systems, merge_short_systems};
+use score2ebook_core::systems::{group_systems, merge_across_gutter, merge_short_systems};
 
 fn page_raster_and_columns(path: &Path) -> (Raster, Vec<score2ebook_core::model::Rect>) {
     let doc = PdfDoc::open(path).unwrap();
@@ -24,13 +24,13 @@ fn systems_of(path: &Path) -> Vec<System> {
         let staves = find_staves(&raster, *column);
         systems.extend(group_systems(staves, *column, &raster));
     }
-    systems
+    merge_across_gutter(systems)
 }
 
 fn merged_systems_of(path: &Path, screen_px_height: u32) -> Vec<System> {
     let (_, columns) = page_raster_and_columns(path);
     let px_per_pt = 1400.0 / columns[0].width();
-    merge_short_systems(systems_of(path), screen_px_height, px_per_pt)
+    merge_short_systems(systems_of(path), screen_px_height, px_per_pt, &[])
 }
 
 #[test]
@@ -75,10 +75,10 @@ fn system_angle_is_taken_from_its_staves() {
 
 #[test]
 fn gutter_spanning_staff_is_one_system() {
-    // Two-column page with one staff running across the gutter, x in 40..555.
+    // Two-column prose plus one staff running across the gutter, x in 40..555.
     let f = common::build_fixture(common::FixtureKind::GutterStaff);
-    let (_, columns) = page_raster_and_columns(f.path());
-    assert_eq!(columns.len(), 1, "a full-width staff fills the gutter");
+    let (raster, columns) = page_raster_and_columns(f.path());
+    assert_eq!(columns.len(), 2, "prose columns: {columns:?}");
 
     let systems = systems_of(f.path());
     assert_eq!(systems.len(), 1);
@@ -86,5 +86,40 @@ fn gutter_spanning_staff_is_one_system() {
         systems[0].rect.width() > 480.0,
         "width {}",
         systems[0].rect.width()
+    );
+
+    let column = columns
+        .iter()
+        .find(|column| {
+            let (cx, _) = systems[0].rect.centre();
+            cx >= column.x0 && cx <= column.x1
+        })
+        .copied()
+        .unwrap_or(columns[0]);
+    let regions =
+        score2ebook_core::regions::build_regions(&systems, &[], column, &raster);
+    assert_eq!(regions.len(), 1);
+    assert!(
+        regions[0].rect.width() > 480.0,
+        "the crop was cut at the gutter: {}",
+        regions[0].rect.width()
+    );
+}
+
+#[test]
+fn prose_between_systems_blocks_the_merge() {
+    let f = common::build_fixture(common::FixtureKind::StavesWithProseBetween);
+    let (raster, columns) = page_raster_and_columns(f.path());
+    let staves = find_staves(&raster, columns[0]);
+    let systems = group_systems(staves, columns[0], &raster);
+    let blocks = score2ebook_core::textflow::build_blocks(
+        PdfDoc::open(f.path()).unwrap().page(0).unwrap().words().unwrap(),
+        (612.0, 792.0),
+    );
+    let merged = merge_short_systems(systems, 1872, 2.7, &blocks);
+    assert_eq!(
+        merged.len(),
+        2,
+        "prose between the staves must keep them apart"
     );
 }

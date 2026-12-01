@@ -35,6 +35,18 @@ fn finds_both_staves_in_fixture() {
 }
 
 #[test]
+fn pickup_survives_next_to_a_full_staff() {
+    let f = common::build_fixture(common::FixtureKind::PickupAndStaff);
+    let staves = staves_of(f.path());
+    assert_eq!(staves.len(), 2, "staves: {staves:?}");
+    let pickup = staves
+        .iter()
+        .find(|staff| staff.x1 - staff.x0 < 200.0)
+        .expect("the pickup fragment");
+    assert!(pickup.x1 - pickup.x0 > 100.0);
+}
+
+#[test]
 fn ignores_a_single_page_wide_rule() {
     let f = common::build_fixture(common::FixtureKind::Rule);
     assert!(staves_of(f.path()).is_empty());

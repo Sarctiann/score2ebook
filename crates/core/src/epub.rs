@@ -125,6 +125,7 @@ fn content_opf(book: &EpubBook) -> String {
     <dc:identifier id="bookid">urn:score2ebook:{}</dc:identifier>
     <dc:title>{}</dc:title>
     <dc:language>es</dc:language>
+    <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>
 {}  </metadata>
   <manifest>
 {}  </manifest>

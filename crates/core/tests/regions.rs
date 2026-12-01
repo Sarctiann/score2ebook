@@ -158,8 +158,22 @@ fn horizontal_bounds_are_trimmed_to_ink_with_margin() {
 fn caption_above_the_system_is_recorded_on_its_region() {
     let f = common::build_fixture(common::FixtureKind::WithCaption);
     let (mut regions, text) = regions_and_text(f.path());
+    let caption = text
+        .iter()
+        .find(|t| t.kind == BlockKind::Caption)
+        .expect("caption block");
     attach_captions(&mut regions, &text);
     assert_eq!(regions[0].caption.as_deref(), Some("Ejemplo 3-31"));
-    assert!(text.iter().any(|t| t.kind == BlockKind::Caption
-        && !regions[0].rect.intersects(&t.rect)));
+
+    // The crop stops under the caption and the caption survives absorption.
+    assert!(
+        regions[0].rect.y0 >= caption.rect.y1,
+        "region {:?} swallows the caption {:?}",
+        regions[0].rect,
+        caption.rect
+    );
+    let kept = score2ebook_core::textflow::absorb(text, &regions);
+    assert!(kept
+        .iter()
+        .any(|b| b.kind == BlockKind::Caption && b.text.trim() == "Ejemplo 3-31"));
 }

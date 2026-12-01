@@ -105,6 +105,13 @@ fn images_are_referenced_from_xhtml_and_present() {
 }
 
 #[test]
+fn opf_declares_dcterms_modified() {
+    let (_dir, path) = write_sample_epub();
+    let opf = read_entry(&path, "OEBPS/content.opf");
+    assert!(opf.contains("dcterms:modified"), "{opf}");
+}
+
+#[test]
 fn no_private_use_characters_leak_into_text() {
     let (_dir, path) = write_sample_epub();
     for name in entry_names(&path)

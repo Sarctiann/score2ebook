@@ -97,6 +97,38 @@ fn figure_is_placed_after_the_paragraph_that_cites_it() {
 }
 
 #[test]
+fn cited_figure_carries_its_caption() {
+    let page = page_citing_example();
+    let order = order(&page.blocks, &page.columns);
+    let flow = anchor_figures(&page.blocks, &order, &page.regions);
+
+    let caption_at = flow
+        .iter()
+        .position(|item| match item {
+            FlowItem::Text { block } => page.blocks[*block].kind == BlockKind::Caption,
+            FlowItem::Figure { .. } => false,
+        })
+        .expect("the caption");
+    let figure_at = flow
+        .iter()
+        .position(|item| matches!(item, FlowItem::Figure { .. }))
+        .expect("the figure");
+
+    assert_eq!(
+        figure_at,
+        caption_at + 1,
+        "caption must sit immediately before its image: {flow:?}"
+    );
+    assert_eq!(
+        flow.iter()
+            .filter(|item| matches!(item, FlowItem::Text { block } if page.blocks[*block].kind == BlockKind::Caption))
+            .count(),
+        1,
+        "the caption must appear exactly once"
+    );
+}
+
+#[test]
 fn caption_is_classified_and_not_duplicated() {
     let page = page_citing_example();
     let captions: Vec<_> = page

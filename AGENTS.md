@@ -8,7 +8,9 @@
 ## Read before changing anything
 
 - `docs/superpowers/specs/2026-12-01-score2ebook-design.md` — the design.
-- `docs/superpowers/plans/2026-12-01-score2ebook-phase1.md` — the current plan.
+- `docs/superpowers/plans/2026-12-01-score2ebook-phase1.md` — Phase 1 (done;
+  kept for its decisions and its "Spec divergences" section).
+- `docs/TODO.md` — what is still pending.
 
 Execute the plan task by task. If a task's assumption turns out wrong, fix the
 plan first, then the code.
@@ -23,6 +25,16 @@ plan first, then the code.
   different branches, decided per page.
 - Coordinates are PDF points, origin top-left, y growing downward.
 - Output images are 8-bit grayscale PNG, 1400 px target width.
+
+## Documentation
+
+- `docs/TODO.md` is a **live backlog, not a history**. It lists only work that
+  is still pending: no dates, no "done" entries, no changelog. When every item
+  in a section is complete, delete the whole section.
+- Specifications belong in `docs/superpowers/specs/`. Anything describing how a
+  component behaves, its invariants or its interfaces goes there; the TODO keeps
+  at most a one-line pointer to it.
+- Plans belong in `docs/superpowers/plans/`.
 
 ## Engineering rules
 
