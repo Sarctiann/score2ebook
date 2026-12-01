@@ -32,6 +32,10 @@ pub enum FixtureKind {
     TwoColumn,
     /// Prose column plus a 140 pt five-line staff fragment.
     Pickup,
+    /// Treble + bass, 32 pt apart: one bracketed piano system.
+    PianoSystem,
+    /// Two-column page with one staff running across the gutter.
+    GutterStaff,
 }
 
 /// Writes the fixture to a temporary file that is deleted when dropped.
@@ -77,6 +81,21 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             text(&mut content, &font, COLUMN_LEFT, 180.0, SHORT_FILLER);
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
             staff(&mut content, 40.0, 180.0, 500.0);
+        }
+        FixtureKind::PianoSystem => {
+            text(&mut content, &font, COLUMN_LEFT, 150.0, FILLER);
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            staff(&mut content, 40.0, 440.0, 332.0);
+        }
+        FixtureKind::GutterStaff => {
+            for y in [150.0, 180.0, 210.0] {
+                text(&mut content, &font, COLUMN_LEFT, y, SHORT_FILLER);
+                text(&mut content, &font, 310.0, y, SHORT_FILLER);
+            }
+            rule(&mut content, COLUMN_LEFT, 285.0, 640.0);
+            rule(&mut content, 310.0, COLUMN_RIGHT, 640.0);
+            staff(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 500.0);
         }
     }
 
