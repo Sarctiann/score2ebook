@@ -1,21 +1,24 @@
 //! MuPDF wrapper. The only place in the workspace that knows about `mupdf`.
 //!
-//! Every rect leaving this module is in PDF points with a top-left origin and
-//! `y` growing downward; the flip happens here and nowhere else.
+//! mupdf 0.8 reports page bounds and text boxes in top-left space already
+//! (verified with the `ProseOnly` fixture: a line 60 pt below the top edge comes
+//! back with `y0 ~ 51.5`), so no coordinate flip happens here or anywhere else.
+//! If a future mupdf version changes that, this module is the only place to fix.
 
 use std::path::Path;
 
 use anyhow::Result;
-use mupdf::{Colorspace, Document, Matrix, TextExtractOptions};
+use mupdf::pdf::{PdfDocument, PdfPage};
+use mupdf::{Colorspace, Matrix, TextExtractOptions};
 
 use crate::model::Rect;
 
 pub struct PdfDoc {
-    doc: Document,
+    doc: PdfDocument,
 }
 
 pub struct Page {
-    inner: mupdf::Page,
+    inner: PdfPage,
     width: f32,
     height: f32,
 }
@@ -36,7 +39,7 @@ pub struct Gray8 {
 impl PdfDoc {
     pub fn open(path: &Path) -> Result<Self> {
         Ok(Self {
-            doc: Document::open(path)?,
+            doc: PdfDocument::open(path)?,
         })
     }
 
@@ -45,7 +48,8 @@ impl PdfDoc {
     }
 
     pub fn page(&self, index: usize) -> Result<Page> {
-        let inner = self.doc.load_page(index as i32)?;
+        let fz_page = self.doc.load_page(index as i32)?;
+        let inner = PdfPage::try_from(fz_page)?;
         let bounds = inner.bounds()?;
         Ok(Page {
             width: bounds.x1 - bounds.x0,
@@ -95,9 +99,21 @@ impl Page {
             data,
         })
     }
-}
 
-// mupdf 0.8 reports text boxes in top-left device space already (verified with
-// the `ProseOnly` fixture: a line 60 pt below the top edge comes back with
-// y0 ~ 51.5), so no coordinate flip is applied here or anywhere else. If a
-// future mupdf version changes that, this module is the only place to fix.
+    /// Largest image on the page as a fraction of the page area, clamped to 1.
+    ///
+    /// Approximation: image *pixels* are treated as points (72 dpi) because the
+    /// wrapper has no access to where the image is placed. Enough to tell a
+    /// scanned page (~190 dpi of image on an A4 page) from a page with a small
+    /// photo; Phase 2 replaces it with real placement geometry.
+    pub fn image_cover(&self) -> Result<f32> {
+        let page_area = (self.width * self.height).max(1.0);
+        let largest = self
+            .inner
+            .images()?
+            .iter()
+            .map(|image| image.width as f32 * image.height as f32)
+            .fold(0.0_f32, f32::max);
+        Ok((largest / page_area).min(1.0))
+    }
+}
