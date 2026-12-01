@@ -1,0 +1,57 @@
+use std::path::PathBuf;
+
+use score2ebook_testkit::{build_fixture, FixtureKind};
+
+fn write_fixture_to_dir() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(FixtureKind::WithChords);
+    let pdf = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf).unwrap();
+    (dir, pdf)
+}
+
+#[test]
+fn convert_writes_an_epub_file() {
+    let (dir, pdf) = write_fixture_to_dir();
+    let out = dir.path().join("book.epub");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_score2ebook"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(out.metadata().unwrap().len() > 1000);
+}
+
+#[test]
+fn convert_writes_a_cbz_and_a_project_file() {
+    let (dir, pdf) = write_fixture_to_dir();
+    let out = dir.path().join("book.cbz");
+    let project = dir.path().join("book.score2ebook.json");
+    let report = dir.path().join("report.json");
+
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_score2ebook"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--format",
+            "cbz",
+            "--project",
+            project.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+
+    assert!(status.success());
+    assert!(out.exists());
+    assert!(project.exists());
+    assert!(report.exists());
+}

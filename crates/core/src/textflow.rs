@@ -36,7 +36,9 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
     for line in lines {
         let continues = blocks.last().is_some_and(|block| {
             let gap = line.rect.y0 - block.rect.y1;
-            gap <= line.rect.height() * 0.75
+            // A negative gap means the next line sits *above* this block: content
+            // stream order is not reading order, so never merge upwards.
+            (0.0..=line.rect.height() * 0.75).contains(&gap)
                 && (line.rect.x0 - block.rect.x0).abs() <= line.rect.height()
         });
         if continues {

@@ -118,6 +118,8 @@ pub struct Page {
     pub text: Vec<TextBlock>,
     pub systems: Vec<System>,
     pub regions: Vec<Region>,
+    /// Blocks that were part of a score (chords, lyrics) and left the text flow.
+    pub absorbed_blocks: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

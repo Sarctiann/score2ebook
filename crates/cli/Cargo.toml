@@ -11,6 +11,7 @@ path = "src/main.rs"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 score2ebook-core = { path = "../core" }
+serde_json = "1"
 
 [dev-dependencies]
 score2ebook-testkit = { path = "../testkit" }

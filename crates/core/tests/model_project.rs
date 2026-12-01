@@ -45,6 +45,7 @@ fn sample_document() -> Document {
                     source: RegionSource::Edited,
                 },
             ],
+            absorbed_blocks: 0,
         }],
     }
 }
