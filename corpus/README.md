@@ -1,15 +1,13 @@
 # Real corpus (not in the repository)
 
-The acceptance test in `crates/core/tests/corpus.rs` runs only when the
-`SCORE2EBOOK_CORPUS` environment variable points at a directory containing:
-
-- `born-digital.pdf` — born-digital, two-column, notation in the Petrucci
-  font. Phase 1 target.
-- `scanned.pdf` — scanned, bilevel, bad OCR layer.
-  Phase 2 target.
-
-Neither file is copied into this repository, and no test quotes their text.
+The acceptance tests in `crates/core/tests/corpus.rs` run only when
+`SCORE2EBOOK_CORPUS` points at a **born-digital** music-theory PDF:
 
 ```bash
-SCORE2EBOOK_CORPUS=~/music-library cargo test -p score2ebook-core --test corpus
+SCORE2EBOOK_CORPUS=/path/to/your/book.pdf cargo test -p score2ebook-core --test corpus
 ```
+
+Any book works as long as its notation is vector text/drawings rather than a
+scanned image. Phase 2 will add the scanned branch.
+
+Book files are never copied into this repository, and no test quotes their text.

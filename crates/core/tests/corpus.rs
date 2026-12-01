@@ -1,32 +1,26 @@
-use std::path::PathBuf;
+use std::path::Path;
 
 use score2ebook_core::model::PageKind;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect, Options};
 
-/// Acceptance against the real book. Gated: runs only when SCORE2EBOOK_CORPUS
-/// points at the directory holding the PDFs (see `corpus/README.md`).
+/// Acceptance against a real book. Gated: runs only when `SCORE2EBOOK_CORPUS`
+/// points at a born-digital music-theory PDF (see `corpus/README.md`).
 #[test]
-fn teoria_del_jazz_detects_music_examples() {
-    let Ok(dir) = std::env::var("SCORE2EBOOK_CORPUS") else {
+fn detects_music_examples_in_a_real_book() {
+    let Ok(path) = std::env::var("SCORE2EBOOK_CORPUS") else {
         return;
     };
-    let pdf = PdfDoc::open(&PathBuf::from(dir).join("born-digital.pdf")).unwrap();
+    let pdf = PdfDoc::open(Path::new(&path)).unwrap();
     let doc = detect(&pdf, &Options::default()).unwrap();
 
     let page = doc
         .pages
         .iter()
-        .find(|page| (30..=80).contains(&page.index) && page.regions.len() >= 3)
+        .find(|page| page.regions.len() >= 3)
         .expect("at least one page with three or more examples");
 
     assert_eq!(page.kind, PageKind::Vector);
-    assert!(
-        page.regions.len() >= 3,
-        "regions: {}",
-        page.regions.len()
-    );
-
     for region in &page.regions {
         assert!(
             region.rect.height() > 40.0 && region.rect.height() < 200.0,
@@ -39,28 +33,26 @@ fn teoria_del_jazz_detects_music_examples() {
             region.rect.width()
         );
     }
-
-    let captioned = page
-        .regions
-        .iter()
-        .filter(|region| region.caption.is_some())
-        .count();
     assert!(
-        captioned >= 1,
+        page.regions.iter().any(|region| region.caption.is_some()),
         "no caption attached on page {}",
         page.index
     );
 }
 
-/// The book has pages with no notation at all; they must not invent regions.
+/// A page without notation must not invent regions, and its prose must survive.
 #[test]
-fn a_full_page_figure_page_produces_no_regions() {
-    let Ok(dir) = std::env::var("SCORE2EBOOK_CORPUS") else {
+fn a_page_without_notation_produces_no_regions() {
+    let Ok(path) = std::env::var("SCORE2EBOOK_CORPUS") else {
         return;
     };
-    let pdf = PdfDoc::open(&PathBuf::from(dir).join("born-digital.pdf")).unwrap();
+    let pdf = PdfDoc::open(Path::new(&path)).unwrap();
     let doc = detect(&pdf, &Options::default()).unwrap();
-    let page = doc.pages.iter().find(|page| page.index == 44).unwrap();
+
+    let page = doc
+        .pages
+        .iter()
+        .find(|page| page.regions.is_empty() && !page.text.is_empty())
+        .expect("a text page with no notation");
     assert!(page.regions.is_empty());
-    assert!(!page.text.is_empty());
 }

@@ -3,56 +3,93 @@
 Convert music-theory PDFs into reflowable EPUB 3 where body text stays text and
 every musical system becomes a grayscale image.
 
-Target: 6" Android e-ink (Bigme) reading with Moon+ Reader.
+Built for a 6" Android e-ink reader (Bigme, Moon+ Reader), where a fixed-layout
+PDF means panning and zooming on every page.
 
-## Status
+## Why
 
-Phase 1 executed and green: workspace, MuPDF wrapper, detection pipeline,
-EPUB 3 and CBZ writers, CLI. `cargo test --workspace` passes; the gated
-real-corpus test passes against *the born-digital book*.
-
-```bash
-cargo run --release -p score2ebook-cli -- convert book.pdf --out book.epub --format both --report report.json
-```
-
-Always convert with `--release`: the pixel loops are ~20× slower in a debug
-build (22 minutes instead of ~5 for a 537-page book).
-
-- Design: `docs/superpowers/specs/2026-12-01-score2ebook-design.md`
-- Phase 1 plan: `docs/superpowers/plans/2026-12-01-score2ebook-phase1.md`
-- Phase 2 (scanned books) and Phase 3 (review UI + Tauri) get their own plans.
+Music-theory books ship as PDFs whose notation cannot survive text extraction:
+born-digital books draw notation with a music font, so the text layer is
+private-use garbage; scanned books carry notation as pixels behind a bad OCR
+layer. Existing converters either give you a fixed-layout PDF again or drop the
+music.
 
 ## The rule this project is built around
 
-Content belongs to the image by context, not by type. Chord symbols, lyrics,
+**Content belongs to the image by context, not by type.** Chord symbols, lyrics,
 dynamics, rehearsal marks, fingerings and note names live inside the staff crop.
 Only surrounding prose (and the "Ejemplo 3-31" caption) stays as text.
 
+## Status
+
+Phase 1 works end to end on born-digital books: page classification, column
+bands, staff and system detection, per-system crops, text in reading order,
+EPUB 3 and CBZ. A 537-page book converts in about 40 seconds.
+
+```bash
+cargo run --release -p score2ebook-cli -- convert book.pdf \
+  --out book.epub --format both --report report.json
+```
+
+Always convert with `--release`: the pixel loops are roughly 20× slower in a
+debug build (22 minutes instead of 40 seconds for that book).
+
+Options: `--format epub|cbz|both`, `--dpi N` (native render dpi for crops),
+`--project <json>` (save or reuse the detection decisions), `--reuse`,
+`--report <json>` (pages, regions, absorbed blocks, flags).
+
+## How it works
+
+1. Each page is classified as vector or scanned from its image coverage.
+2. Column bands come from an ink profile that ignores full-width rules and staves.
+3. Staff lines are found by horizontal run-lengths, grouped into five-line
+   staves, then into systems; short systems merge when they fit one screen.
+4. A region is the system plus the notation hanging off it, capped at one and a
+   half staff heights and never crossing prose.
+5. Text is clustered into lines and blocks, absorbed into regions where it is
+   notation, ordered column by column, and anchored to the examples that cite it.
+6. Each region is cropped from a single page render, resized to 1400 px wide,
+   and written as an 8-bit grayscale PNG.
+
+Everything is deterministic geometry: no ML, no OCR, no network at runtime.
+
 ## Decisions already made
 
-- Rust, single Cargo workspace; MuPDF behind a wrapper (AGPL is acceptable while
-  this stays personal; swap to pdfium if it is ever distributed).
+- Rust, single Cargo workspace; MuPDF behind a wrapper in
+  `crates/core/src/pdf.rs`.
 - Per-system crops, merging short systems that fit one screen.
-- Deterministic geometry only: staff lines, column bands, text boxes. No ML.
-- Automatic detection, human review later (Phase 3).
 - Outputs: EPUB 3 (primary) and CBZ, grayscale PNG, 1400 px target width.
-- JSON project file keeps the decisions, so re-export never re-detects.
+- A JSON project file keeps the decisions, so re-export never re-detects.
+- Automatic detection now, human review in a later phase.
 
-## Reference material
+## Limitations
 
-- `~/music-library/born-digital.pdf` — born-digital, two-column pages,
-  music in the Petrucci font. Phase 1 target.
-- `~/music-library/scanned.pdf` — scanned,
-  1624×2308 bilevel pages with a bad OCR layer. Phase 2 target.
-
-Neither file is copied into this repository, and tests must not quote their text.
+- Scanned books are detected and skipped; OCR and deskew are not implemented yet.
+- Detection assumes straight staves. Skewed scans need a deskew pass first.
+- No OMR, MusicXML, playback or transposition: the crops are pictures.
 
 ## Prerequisites
 
-- Rust (stable), Node (for the Phase 3 frontend).
-- Ghostscript and Tesseract are installed on the dev machine; Tesseract is
-  missing the Spanish traineddata (`spa`), needed in Phase 2.
+- Rust (stable). MuPDF is built from source by the `mupdf` crate; the first build
+  takes a few minutes.
+- Phase 2 will need Tesseract with the Spanish traineddata.
 
-## Start here
+## Tests
 
-Open a session in this directory and execute the Phase 1 plan task by task.
+```bash
+cargo test --workspace
+```
+
+The real-corpus acceptance tests are gated behind an environment variable so the
+repository carries no book files:
+
+```bash
+SCORE2EBOOK_CORPUS=/path/to/a/born-digital-book.pdf \
+  cargo test -p score2ebook-core --test corpus
+```
+
+Test fixtures are synthetic PDFs generated by `crates/testkit`.
+
+## License
+
+AGPL-3.0. The project links MuPDF, so the published source has to be AGPL too.

@@ -10,13 +10,13 @@ still missing and where it is specified.
 - [ ] Render pages at the largest scale the page's crops need instead of a flat
       300 dpi, if conversions still feel slow. Do not touch PNG compression: it
       is 0.5 s of the total and it is an output invariant.
-      Measured on *the born-digital book* (537 pages, release): detect 12 s,
+      Measured on a 537-page born-digital book (release): detect 12 s,
       `render_all` 15 s, EPUB assembly 0.5 s. A debug build is ~20× slower, so
       the README insists on `--release`.
 
 ## Column detection on the real book
 
-- [ ] Confirm whether *the born-digital book* actually has two-column text pages.
+- [ ] Confirm whether the target born-digital book actually has two-column text pages.
       Current output never detects more than one band.
 - [ ] If it does, calibrate `MIN_BAND` and the gutter window against real
       pages, and add a corpus assertion with a known two-column page.
@@ -48,7 +48,7 @@ still missing and where it is specified.
 - [ ] Write `docs/superpowers/plans/YYYY-MM-DD-score2ebook-phase2-scans.md`.
 - [ ] OCR module with Tesseract `spa`, page-kind branch in the pipeline, margin
       masking for spiral holes, real deskew before staff detection.
-- [ ] Acceptance against *the scanned book*.
+- [ ] Acceptance against a scanned book.
 
 ## Phase 3 — review UI and Tauri
 
