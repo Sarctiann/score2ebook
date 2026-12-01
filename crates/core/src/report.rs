@@ -83,7 +83,7 @@ pub fn summary(doc: &Document) -> Report {
             } else {
                 0.0
             };
-            if !(0.05..=0.40).contains(&ratio) {
+            if !(0.03..=0.90).contains(&ratio) {
                 flags.push(Flag {
                     page: page.index,
                     kind: FlagKind::RegionAspectOutlier,

@@ -34,16 +34,16 @@ pub fn detect_columns(raster: &Raster, page_size: (f32, f32)) -> Vec<Rect> {
 
     let to_points = |px: usize| px as f32 / raster.scale;
 
-    if let Some((gutter_start, gutter_end)) = widest_gutter(&profile[first..last], raster, page_width) {
-        let left_end = first + gutter_start;
-        let right_start = first + gutter_end;
-        let left_width = to_points(left_end) - to_points(first);
-        let right_width = to_points(last) - to_points(right_start);
+    if let Some((gutter_start, gutter_end)) =
+        widest_gutter(&profile, first, last, raster, page_width)
+    {
+        let left_width = to_points(gutter_start) - to_points(first);
+        let right_width = to_points(last) - to_points(gutter_end);
 
         if left_width >= page_width * MIN_BAND && right_width >= page_width * MIN_BAND {
             return vec![
-                Rect::new(to_points(first), 0.0, to_points(left_end), page_height),
-                Rect::new(to_points(right_start), 0.0, to_points(last), page_height),
+                Rect::new(to_points(first), 0.0, to_points(gutter_start), page_height),
+                Rect::new(to_points(gutter_end), 0.0, to_points(last), page_height),
             ];
         }
     }
@@ -56,8 +56,15 @@ pub fn detect_columns(raster: &Raster, page_size: (f32, f32)) -> Vec<Rect> {
     )]
 }
 
-/// Widest run of empty columns whose centre sits inside the gutter window.
-fn widest_gutter(profile: &[u32], raster: &Raster, page_width: f32) -> Option<(usize, usize)> {
+/// Widest run of empty columns between `first` and `last` whose centre sits
+/// inside the gutter window. Indices are absolute page pixels.
+fn widest_gutter(
+    profile: &[u32],
+    first: usize,
+    last: usize,
+    raster: &Raster,
+    page_width: f32,
+) -> Option<(usize, usize)> {
     let min_width_px = (MIN_GUTTER_PT * raster.scale).ceil() as usize;
     let window = (
         page_width * GUTTER_WINDOW.0 * raster.scale,
@@ -65,10 +72,10 @@ fn widest_gutter(profile: &[u32], raster: &Raster, page_width: f32) -> Option<(u
     );
 
     let mut best: Option<(usize, usize)> = None;
-    let mut start = None;
+    let mut start: Option<usize> = None;
 
-    for (index, &ink) in profile.iter().enumerate() {
-        match (ink, start) {
+    for index in first..last {
+        match (profile[index], start) {
             (0, None) => start = Some(index),
             (0, Some(_)) => {}
             (_, Some(begin)) => {
@@ -86,11 +93,10 @@ fn widest_gutter(profile: &[u32], raster: &Raster, page_width: f32) -> Option<(u
     }
 
     if let Some(begin) = start {
-        let end = profile.len();
-        let centre = (begin + end) as f32 / 2.0;
-        if end - begin >= min_width_px && centre >= window.0 && centre <= window.1 {
-            if best.is_none_or(|(b0, b1)| end - begin > b1 - b0) {
-                best = Some((begin, end));
+        let centre = (begin + last) as f32 / 2.0;
+        if last - begin >= min_width_px && centre >= window.0 && centre <= window.1 {
+            if best.is_none_or(|(b0, b1)| last - begin > b1 - b0) {
+                best = Some((begin, last));
             }
         }
     }

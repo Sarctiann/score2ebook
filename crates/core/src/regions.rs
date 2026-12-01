@@ -28,7 +28,8 @@ pub fn build_regions(
         let y0 = vertical_bound(system.rect.y0, -cap, text, systems, index, Direction::Up);
         let y1 = vertical_bound(system.rect.y1, cap, text, systems, index, Direction::Down);
 
-        let rect = Rect::new(column.x0, y0, column.x1, y1);
+        let mut rect = Rect::new(column.x0, y0, column.x1, y1);
+        grow_over_edge_labels(&mut rect, text);
         let trimmed = trim_to_ink(raster, rect, 6);
 
         regions.push(Region {
@@ -68,6 +69,31 @@ pub fn attach_captions(regions: &mut [Region], text: &[TextBlock]) {
 
         if let Some(caption) = caption {
             region.caption = Some(caption.text.trim().to_owned());
+        }
+    }
+}
+
+/// Interval labels ("4a justa", "trítono") sit a point or two above the staff
+/// and fall just outside the vertical cap. If a block hugs an edge, the block
+/// is notation: grow the region to take it whole, so `absorb` can claim it.
+fn grow_over_edge_labels(rect: &mut Rect, text: &[TextBlock]) {
+    /// How close a block has to sit to count as hugging.
+    const HUG_PT: f32 = 3.0;
+    /// Horizontal overlap needed, as a fraction of the narrower box.
+    const MIN_OVERLAP: f32 = 0.60;
+
+    for block in text {
+        let overlap = rect.x1.min(block.rect.x1) - rect.x0.max(block.rect.x0);
+        let narrower = rect.width().min(block.rect.width());
+        if narrower <= 0.0 || overlap / narrower < MIN_OVERLAP {
+            continue;
+        }
+
+        if block.rect.y1 >= rect.y0 - HUG_PT && block.rect.y0 < rect.y0 {
+            rect.y0 = block.rect.y0 - 1.0;
+        }
+        if block.rect.y0 <= rect.y1 + HUG_PT && block.rect.y1 > rect.y1 {
+            rect.y1 = block.rect.y1 + 1.0;
         }
     }
 }

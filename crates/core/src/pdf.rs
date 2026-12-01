@@ -19,6 +19,7 @@ pub struct PdfDoc {
 
 pub struct Page {
     inner: PdfPage,
+    origin: (f32, f32),
     width: f32,
     height: f32,
 }
@@ -52,6 +53,7 @@ impl PdfDoc {
         let inner = PdfPage::try_from(fz_page)?;
         let bounds = inner.bounds()?;
         Ok(Page {
+            origin: (bounds.x0, bounds.y0),
             width: bounds.x1 - bounds.x0,
             height: bounds.y1 - bounds.y0,
             inner,
@@ -62,6 +64,17 @@ impl PdfDoc {
 impl Page {
     pub fn size(&self) -> (f32, f32) {
         (self.width, self.height)
+    }
+
+    /// Origin of the page box. Some PDFs do not start at (0, 0); the render
+    /// matrix has to subtract it, otherwise half the page lands outside.
+    pub fn origin(&self) -> (f32, f32) {
+        self.origin
+    }
+
+    /// Page rotation in degrees, as declared by the PDF.
+    pub fn rotation(&self) -> i32 {
+        self.inner.rotation().unwrap_or(0)
     }
 
     pub fn words(&self) -> Result<Vec<Word>> {
@@ -124,7 +137,17 @@ impl Page {
     }
 
     fn render(&self, matrix: [f32; 6]) -> Result<mupdf::Pixmap> {
-        let ctm = Matrix::new(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
+        // The page box may not start at the origin. The translation has to be
+        // scaled by the matrix's linear part, or a scaled page renders offset.
+        let (ox, oy) = self.origin;
+        let ctm = Matrix::new(
+            matrix[0],
+            matrix[1],
+            matrix[2],
+            matrix[3],
+            matrix[4] - (matrix[0] * ox + matrix[2] * oy),
+            matrix[5] - (matrix[1] * ox + matrix[3] * oy),
+        );
         Ok(self
             .inner
             .to_pixmap(&ctm, &Colorspace::device_gray(), false, false)?)
