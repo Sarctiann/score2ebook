@@ -1,0 +1,17 @@
+[package]
+name = "score2ebook-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "score2ebook"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+score2ebook-core = { path = "../core" }
+
+[dev-dependencies]
+score2ebook-testkit = { path = "../testkit" }
+tempfile = "3"

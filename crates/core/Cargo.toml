@@ -1,0 +1,16 @@
+[package]
+name = "score2ebook-core"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "score2ebook_core"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+mupdf = { version = "0.8", default-features = false, features = ["base14-fonts", "system-fonts"] }
+
+[dev-dependencies]
+score2ebook-testkit = { path = "../testkit" }
+tempfile = "3"

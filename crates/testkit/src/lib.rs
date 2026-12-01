@@ -1,0 +1,117 @@
+//! Synthetic PDF fixtures shared by every crate's tests.
+//!
+//! Tests must never quote the user's books, so every fixture is generated here
+//! from deterministic geometry: A4 pages, a base-14 font and 1 pt rules.
+
+use anyhow::{Context, Result};
+use mupdf::pdf::{InsertFontOptions, PdfDocument};
+use mupdf::Size;
+use tempfile::NamedTempFile;
+
+const PAGE_HEIGHT: f32 = 842.0;
+/// Realistic staff line spacing. At 200 dpi this is ~19 px, inside the
+/// detector's accepted window.
+const STAFF_SPACE: f32 = 7.0;
+
+const COLUMN_LEFT: f32 = 40.0;
+const COLUMN_RIGHT: f32 = 555.0;
+
+const FILLER: &str =
+    "musica teoria armonia escalas acordes intervalos cadencia modulacion ritmo compas";
+const SHORT_FILLER: &str = "musica teoria armonia escalas acordes";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixtureKind {
+    /// Three prose lines, one of them a caption, plus the column rule.
+    ProseOnly,
+    /// Two staves 120 pt apart: too far to merge, close enough to share a column.
+    TwoStaves,
+    /// A single page-wide horizontal rule and nothing else.
+    Rule,
+    /// Two columns split by a 25 pt gutter.
+    TwoColumn,
+    /// Prose column plus a 140 pt five-line staff fragment.
+    Pickup,
+}
+
+/// Writes the fixture to a temporary file that is deleted when dropped.
+pub fn build_fixture(kind: FixtureKind) -> NamedTempFile {
+    build(kind).expect("synthetic fixture should build")
+}
+
+fn build(kind: FixtureKind) -> Result<NamedTempFile> {
+    let mut doc = PdfDocument::new();
+    let mut page = doc.new_page(Size::A4)?;
+    let (font, _, _) = page.insert_font(&mut doc, &InsertFontOptions::new("helv"))?;
+
+    let mut content = String::new();
+
+    match kind {
+        FixtureKind::ProseOnly => {
+            text(&mut content, &font, COLUMN_LEFT, 60.0, "Ejemplo 3-31");
+            text(&mut content, &font, COLUMN_LEFT, 150.0, FILLER);
+            text(&mut content, &font, COLUMN_LEFT, 180.0, SHORT_FILLER);
+            text(&mut content, &font, COLUMN_LEFT, 210.0, FILLER);
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+        }
+        FixtureKind::TwoStaves => {
+            text(&mut content, &font, COLUMN_LEFT, 150.0, FILLER);
+            text(&mut content, &font, COLUMN_LEFT, 180.0, SHORT_FILLER);
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            staff(&mut content, 40.0, 440.0, 420.0);
+        }
+        FixtureKind::Rule => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+        }
+        FixtureKind::TwoColumn => {
+            for y in [150.0, 180.0, 210.0] {
+                text(&mut content, &font, COLUMN_LEFT, y, SHORT_FILLER);
+                text(&mut content, &font, 310.0, y, SHORT_FILLER);
+            }
+            rule(&mut content, COLUMN_LEFT, 285.0, 640.0);
+            rule(&mut content, 310.0, COLUMN_RIGHT, 640.0);
+        }
+        FixtureKind::Pickup => {
+            text(&mut content, &font, COLUMN_LEFT, 150.0, FILLER);
+            text(&mut content, &font, COLUMN_LEFT, 180.0, SHORT_FILLER);
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 180.0, 500.0);
+        }
+    }
+
+    page.insert_contents(&mut doc, content.as_bytes(), true)?;
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    doc.save(path)?;
+    Ok(file)
+}
+
+/// Places `label` with its baseline `y_top` points below the top edge.
+fn text(content: &mut String, font: &str, x: f32, y_top: f32, label: &str) {
+    let y = PAGE_HEIGHT - y_top;
+    content.push_str(&format!(
+        "BT {font} 11 Tf 1 0 0 1 {x} {y} Tm ({}) Tj ET\n",
+        escape(label)
+    ));
+}
+
+/// A 1 pt filled rule whose top edge sits `y_top` points below the page top.
+fn rule(content: &mut String, x0: f32, x1: f32, y_top: f32) {
+    let y = PAGE_HEIGHT - y_top - 1.0;
+    content.push_str(&format!("{x0} {y} {} 1 re f\n", x1 - x0));
+}
+
+fn staff(content: &mut String, x0: f32, x1: f32, y_top: f32) {
+    for line in 0..5 {
+        rule(content, x0, x1, y_top + line as f32 * STAFF_SPACE);
+    }
+}
+
+fn escape(label: &str) -> String {
+    label
+        .replace('\\', "\\\\")
+        .replace('(', "\\(")
+        .replace(')', "\\)")
+}
