@@ -7,8 +7,13 @@ Target: 6" Android e-ink (Bigme) reading with Moon+ Reader.
 
 ## Status
 
-Phase 1, Task 1 done: workspace, MuPDF wrapper (`crates/core/src/pdf.rs`) and
-synthetic fixtures (`crates/testkit`). `cargo test --workspace` green.
+Phase 1 executed and green: workspace, MuPDF wrapper, detection pipeline,
+EPUB 3 and CBZ writers, CLI. `cargo test --workspace` passes; the gated
+real-corpus test passes against *the born-digital book*.
+
+```bash
+cargo run -p score2ebook-cli -- convert book.pdf --out book.epub --format both --report report.json
+```
 
 - Design: `docs/superpowers/specs/2026-12-01-score2ebook-design.md`
 - Phase 1 plan: `docs/superpowers/plans/2026-12-01-score2ebook-phase1.md`
