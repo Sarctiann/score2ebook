@@ -135,8 +135,8 @@ pub fn detect_pages(
             title: String::new(),
             author: None,
         },
+        chapters: crate::chapters::marks(&pages),
         pages,
-        chapters: Vec::new(),
     })
 }
 

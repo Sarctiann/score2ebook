@@ -1,4 +1,5 @@
 pub mod cbz;
+pub mod chapters;
 pub mod classify;
 pub mod columns;
 pub mod epub;

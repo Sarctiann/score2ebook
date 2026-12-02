@@ -111,6 +111,14 @@ fn repeated_headings_do_not_become_chapters() {
 }
 
 #[test]
+fn a_real_page_yields_one_clean_chapter_mark() {
+    let f = common::build_fixture(common::FixtureKind::ChapterPage);
+    let doc = detect(&PdfDoc::open(f.path()).unwrap(), &Options::default()).unwrap();
+    assert_eq!(doc.chapters.len(), 1);
+    assert_eq!(doc.chapters[0].title, "CAPITULO UNO");
+}
+
+#[test]
 fn detect_pages_keeps_only_the_selection_and_original_indices() {
     let f = common::build_pages(5);
     let pdf = PdfDoc::open(f.path()).unwrap();

@@ -50,6 +50,9 @@ pub enum FixtureKind {
     StavesWithProseBetween,
     /// A full-width staff and a 140 pt pickup in the same column.
     PickupAndStaff,
+    /// A letter-spaced running header, a larger letter-spaced chapter title and
+    /// body prose.
+    ChapterPage,
 }
 
 /// Writes the fixture to a temporary file that is deleted when dropped.
@@ -89,6 +92,8 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
     let mut doc = PdfDocument::new();
     let mut page = doc.new_page(Size::A4)?;
     let (font, _, _) = page.insert_font(&mut doc, &InsertFontOptions::new("helv"))?;
+    // Monospaced, so the synthetic letter gaps stay uniform.
+    let (title_font, _, _) = page.insert_font(&mut doc, &InsertFontOptions::new("cour"))?;
 
     let mut content = String::new();
 
@@ -185,6 +190,14 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             staff(&mut content, 40.0, 440.0, 300.0);
             staff(&mut content, 40.0, 180.0, 500.0);
         }
+        FixtureKind::ChapterPage => {
+            spaced_text(&mut content, &title_font, 40.0, 20.0, 9.0, "CAPITULO");
+            // Right-aligned, like the real chapter titles, so the running
+            // header and the title do not merge into one block.
+            spaced_text(&mut content, &title_font, 300.0, 40.0, 20.0, "CAPITULO UNO");
+            text_sized(&mut content, &font, 40.0, 100.0, 11.0, FILLER);
+            text_sized(&mut content, &font, 40.0, 120.0, 11.0, SHORT_FILLER);
+        }
     }
 
     page.insert_contents(&mut doc, content.as_bytes(), true)?;
@@ -197,11 +210,38 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
 
 /// Places `label` with its baseline `y_top` points below the top edge.
 fn text(content: &mut String, font: &str, x: f32, y_top: f32, label: &str) {
+    text_sized(content, font, x, y_top, 11.0, label);
+}
+
+fn text_sized(
+    content: &mut String,
+    font: &str,
+    x: f32,
+    y_top: f32,
+    size: f32,
+    label: &str,
+) {
     let y = PAGE_HEIGHT - y_top;
     content.push_str(&format!(
-        "BT {font} 11 Tf 1 0 0 1 {x} {y} Tm ({}) Tj ET\n",
+        "BT {font} {size} Tf 1 0 0 1 {x} {y} Tm ({}) Tj ET\n",
         escape(label)
     ));
+}
+
+/// Places one character at a time, with a small letter gap and a larger gap at
+/// real spaces, the way the target books typeset chapter titles.
+fn spaced_text(content: &mut String, font: &str, x: f32, y_top: f32, size: f32, label: &str) {
+    let mut x = x;
+    // Courier is 0.6 em wide; the extra 1.2 is the letter gap.
+    let advance = size * 0.6 + 1.2;
+    for ch in label.chars() {
+        if ch == ' ' {
+            x += 6.0;
+            continue;
+        }
+        text_sized(content, font, x, y_top, size, &ch.to_string());
+        x += advance;
+    }
 }
 
 /// A 1 pt filled rule whose top edge sits `y_top` points below the page top.
