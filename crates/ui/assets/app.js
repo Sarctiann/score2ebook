@@ -27,10 +27,39 @@ async function api(method, url, body) {
 function setStatus(text, isError = false) {
   const status = $("status");
   status.textContent = text;
-  status.style.color = isError ? "#a00" : "";
+  status.style.color = isError ? "var(--danger)" : "";
+}
+
+function readThemeChoice() {
+  const match = document.cookie.match(/(?:^|; )s2e-theme=(auto|light|dark)/);
+  return match ? match[1] : "auto";
+}
+
+function writeThemeChoice(choice) {
+  document.cookie = `s2e-theme=${choice}; path=/; max-age=31536000; SameSite=Lax`;
+}
+
+function applyTheme(choice, persist) {
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const resolved = choice === "auto" ? (systemDark ? "dark" : "light") : choice;
+  document.documentElement.dataset.theme = resolved;
+  document.querySelectorAll("#theme button").forEach((button) => {
+    button.classList.toggle("active", button.dataset.themeChoice === choice);
+  });
+  if (persist) writeThemeChoice(choice);
 }
 
 async function boot() {
+  applyTheme(readThemeChoice(), false);
+  $("theme").querySelectorAll("button").forEach((button) => {
+    button.onclick = () => applyTheme(button.dataset.themeChoice, true);
+  });
+  window
+    .matchMedia("(prefers-color-scheme: dark)")
+    .addEventListener("change", () => {
+      if (readThemeChoice() === "auto") applyTheme("auto", false);
+    });
+
   state.meta = await api("GET", "/api/meta");
   document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
   state.preset = state.meta.presets[0].id;

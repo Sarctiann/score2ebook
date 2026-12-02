@@ -51,7 +51,9 @@ buttons switch between 6", 7" and 10" viewports, portrait or landscape.
 cargo run --release -p s2e -- preview book.pdf --pages 100-125
 ```
 
-It prints the URL and waits; the browser is not opened for you.
+It prints the URL and waits; the browser is not opened for you. Both preview
+and edit have a theme switch: **Auto** follows the system by default, and the
+choice is remembered across preview, edit and `s2eUI`.
 
 ## Editor
 

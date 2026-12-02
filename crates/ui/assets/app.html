@@ -4,6 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>s2e</title>
+  <script>
+    (function () {
+      var match = document.cookie.match(/(?:^|; )s2e-theme=(auto|light|dark)/);
+      var choice = match ? match[1] : "auto";
+      var dark = choice === "dark" ||
+        (choice === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+  </script>
   <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
@@ -24,6 +33,11 @@
     <div class="group" id="orient">
       <button data-orient="portrait" class="active">Portrait</button>
       <button data-orient="landscape">Landscape</button>
+    </div>
+    <div class="group" id="theme" title="Theme">
+      <button data-theme-choice="auto" class="active" title="Follow the system">Auto</button>
+      <button data-theme-choice="light" title="Light">&#9728;</button>
+      <button data-theme-choice="dark" title="Dark">&#9790;</button>
     </div>
     <button id="inspector" class="edit-only">Inspector</button>
     <button id="export" class="edit-only">Export</button>
