@@ -59,12 +59,14 @@ use it for the checks above instead of loading the EPUB on the device.
 - [ ] The pre-existing OCR layer is ignored. Keep it as a layout hint only if
       Tesseract's boxes prove insufficient.
 
-## Phase 3 — review UI and Tauri
+## App — left for later
 
-- [ ] Write the Phase 3 plan.
-- [ ] `crates/ui`: axum server plus the page viewer and box editor.
-- [ ] Exposed parameters and presets (crop width, render dpi, merge budget,
-      PNG compression) with specs in the design doc.
-- [ ] Tauri wrapper and `.app` packaging.
+- [ ] Tauri wrapper and `.app` packaging. `cargo-tauri` is not installed; the
+      editor runs in the browser through `s2e edit`.
+- [ ] Region split/merge and manual system assignment in the editor.
+- [ ] Side text: move absorbed notation blocks back into the text flow and vice
+      versa; edit chords, lyrics and instrument names.
+- [ ] Text formatting and EPUB style controls.
+- [ ] Capture/scanning UX (the way the user wants to tune it later).
 
 

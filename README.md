@@ -53,6 +53,22 @@ cargo run --release -p s2e -- preview book.pdf --pages 100-125
 
 It prints the URL and waits; the browser is not opened for you.
 
+## Editor
+
+`s2e edit` serves the review editor: the page list, the PDF page with draggable
+and resizable region boxes, the surviving text and the absorbed notation blocks,
+a crop inspector for the current page, settings, and export.
+
+```bash
+cargo run --release -p s2e -- edit book.pdf --pages 100-110
+```
+
+The first run detects the book and writes `book.score2ebook.json`; every box
+edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`
+regions are kept apart in the project. Settings (target width, crop dpi, screen
+height) live in the project; `Re-detect` discards manual edits with a warning.
+Tauri packaging is still pending; the editor runs in the browser.
+
 ## How it works
 
 1. Each page is classified as vector or scanned from its image coverage.
