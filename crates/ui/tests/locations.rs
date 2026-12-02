@@ -1,0 +1,105 @@
+use score2ebook_core::epub::{Chapter, ChapterItem, EpubBook};
+use score2ebook_core::model::{Document, Meta, Page, PageKind};
+use score2ebook_ui::{meta_json, page_locations};
+
+fn page(index: u32, kind: PageKind) -> Page {
+    Page {
+        index,
+        size: (595.0, 842.0),
+        kind,
+        columns: vec![],
+        text: vec![],
+        systems: vec![],
+        regions: vec![],
+        absorbed_blocks: 0,
+    }
+}
+
+fn doc(pages: Vec<Page>) -> Document {
+    Document {
+        source: String::new(),
+        meta: Meta {
+            title: "Book".to_owned(),
+            author: None,
+        },
+        pages,
+    }
+}
+
+fn book(chapters: Vec<Vec<ChapterItem>>) -> EpubBook {
+    EpubBook {
+        title: "Book".to_owned(),
+        author: None,
+        chapters: chapters
+            .into_iter()
+            .map(|items| Chapter {
+                title: "C".to_owned(),
+                items,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn pages_without_items_inherit_the_previous_chapter_and_anchor() {
+    let doc = doc(vec![
+        page(0, PageKind::Vector),
+        page(1, PageKind::Vector),
+        page(2, PageKind::Vector),
+    ]);
+    let book = book(vec![
+        vec![ChapterItem::Paragraph {
+            text: "a".to_owned(),
+            page: 0,
+        }],
+        vec![ChapterItem::Paragraph {
+            text: "b".to_owned(),
+            page: 2,
+        }],
+    ]);
+
+    let locations = page_locations(&doc, &book);
+    assert_eq!(locations[0].chapter, 1);
+    assert_eq!(locations[0].anchor, "p0");
+    assert!(locations[0].has_content);
+
+    assert_eq!(locations[1].chapter, 1);
+    assert_eq!(locations[1].anchor, "p0");
+    assert!(!locations[1].has_content);
+
+    assert_eq!(locations[2].chapter, 2);
+    assert_eq!(locations[2].anchor, "p2");
+}
+
+#[test]
+fn a_scanned_page_has_no_anchor() {
+    let doc = doc(vec![page(0, PageKind::Scanned)]);
+    let book = book(vec![vec![ChapterItem::Paragraph {
+        text: "a".to_owned(),
+        page: 0,
+    }]]);
+    let locations = page_locations(&doc, &book);
+    assert_eq!(locations[0].kind, PageKind::Scanned);
+    assert_eq!(locations[0].anchor, "");
+    assert!(!locations[0].has_content);
+}
+
+#[test]
+fn meta_lists_pages_and_the_three_presets() {
+    let doc = doc(vec![page(0, PageKind::Vector), page(1, PageKind::Scanned)]);
+    let book = book(vec![vec![ChapterItem::Paragraph {
+        text: "a".to_owned(),
+        page: 0,
+    }]]);
+    let meta = meta_json(&doc, &book);
+    assert_eq!(meta["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(meta["pages"][0]["chapter"], 1);
+    assert_eq!(meta["pages"][0]["anchor"], "p0");
+    let presets: Vec<_> = meta["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|preset| preset["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(presets, vec!["6", "7", "10"]);
+}

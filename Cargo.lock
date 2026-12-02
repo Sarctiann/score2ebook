@@ -1643,6 +1643,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "score2ebook-ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "score2ebook-core",
+ "score2ebook-testkit",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
