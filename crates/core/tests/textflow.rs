@@ -4,7 +4,7 @@ use std::path::Path;
 
 use score2ebook_core::columns::detect_columns;
 use score2ebook_core::model::{BlockKind, Rect, Region, TextBlock};
-use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::pdf::{PdfDoc, Word};
 use score2ebook_core::raster::page_raster;
 use score2ebook_core::regions::{attach_captions, build_regions};
 use score2ebook_core::staves::find_staves;
@@ -40,6 +40,97 @@ fn page_of(path: &Path) -> Page {
         regions,
         columns,
     }
+}
+
+fn word(text: &str, x0: f32, x1: f32, y0: f32, y1: f32) -> Word {
+    Word {
+        text: text.to_owned(),
+        rect: Rect::new(x0, y0, x1, y1),
+    }
+}
+
+fn body(y0: f32) -> Vec<Word> {
+    vec![
+        word("musica", 40.0, 70.0, y0, y0 + 9.0),
+        word("teoria", 72.0, 102.0, y0, y0 + 9.0),
+        word("armonia", 104.0, 140.0, y0, y0 + 9.0),
+    ]
+}
+
+fn spaced(text: &str, x: f32, y0: f32, height: f32) -> Vec<Word> {
+    let mut words = Vec::new();
+    let mut x = x;
+    for ch in text.chars() {
+        if ch == ' ' {
+            x += 6.0;
+            continue;
+        }
+        words.push(word(&ch.to_string(), x, x + 4.0, y0, y0 + height));
+        x += 5.2;
+    }
+    words
+}
+
+#[test]
+fn a_large_letter_spaced_heading_is_one_heading_with_words() {
+    let mut words = spaced("CAPITULO UNO", 40.0, 40.0, 22.0);
+    words.extend(body(100.0));
+    words.extend(body(120.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    let headings: Vec<_> = blocks
+        .iter()
+        .filter(|block| block.kind == BlockKind::Heading)
+        .collect();
+    assert_eq!(headings.len(), 1);
+    assert_eq!(headings[0].text, "CAPITULO UNO");
+}
+
+#[test]
+fn a_small_page_top_caps_line_is_a_running_header() {
+    let mut words = spaced("CAPITULO", 40.0, 20.0, 9.0);
+    words.extend(body(100.0));
+    words.extend(body(120.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    let header = blocks
+        .iter()
+        .find(|block| block.kind == BlockKind::RunningHeader)
+        .expect("a running header");
+    assert_eq!(header.text, "C A P I T U L O");
+    assert!(blocks.iter().all(|block| block.kind != BlockKind::Heading));
+}
+
+#[test]
+fn a_title_wrapped_to_two_large_lines_is_still_a_heading() {
+    let mut words = spaced("CAPITULO", 40.0, 40.0, 22.0);
+    words.extend(spaced("UNO", 40.0, 66.0, 22.0));
+    words.extend(body(110.0));
+    words.extend(body(130.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(blocks.iter().any(|block| block.kind == BlockKind::Heading));
+}
+
+#[test]
+fn a_merged_paragraph_with_one_large_line_is_not_a_heading() {
+    let mut words = spaced("CAPITULO", 40.0, 40.0, 22.0);
+    words.extend(body(66.0));
+    words.extend(body(86.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(blocks.iter().all(|block| block.kind != BlockKind::Heading));
+}
+
+#[test]
+fn caps_body_below_the_header_band_stays_prose() {
+    let mut words = vec![word("IMPORTANTE", 40.0, 90.0, 60.0, 69.0)];
+    words.extend(body(100.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(blocks
+        .iter()
+        .any(|block| block.text == "IMPORTANTE" && block.kind == BlockKind::Prose));
 }
 
 fn page_citing_example() -> Page {

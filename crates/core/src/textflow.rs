@@ -11,6 +11,13 @@ pub enum FlowItem {
     Figure { region: usize },
 }
 
+/// A heading line is at least this much taller than the page's body text.
+const HEADING_RATIO: f32 = 1.5;
+/// Chapter and part titles live in the top 15% of the page.
+const HEADING_BAND: f32 = 0.15;
+/// Running headers sit tighter to the edge than any body text.
+const RUNNING_HEADER_BAND: f32 = 0.06;
+
 /// Words to lines to blocks. No absorption here: `regions::build_regions` needs
 /// the raw blocks to see obstructions.
 pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
@@ -29,6 +36,15 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
         }
     }
 
+    let mut heights: Vec<f32> = lines.iter().map(|(rect, _)| rect.height()).collect();
+    heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    // Lower median: a page with two title lines and two body lines still sees
+    // the body size, not the title.
+    let body_height = heights
+        .get((heights.len().saturating_sub(1)) / 2)
+        .copied()
+        .unwrap_or(0.0);
+
     // Content-stream order is not reading order: words of one line may arrive
     // right-to-left, so sort them before joining.
     let lines: Vec<TextBlock> = lines
@@ -40,20 +56,19 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                     .partial_cmp(&b.rect.x0)
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
-            let text = collected
-                .iter()
-                .map(|word| word.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" ");
+            let large = body_height > 0.0 && rect.height() >= body_height * HEADING_RATIO;
             TextBlock {
                 rect,
-                text,
+                text: line_text(&collected, large),
                 kind: BlockKind::Prose,
             }
         })
         .collect();
 
     let mut blocks: Vec<TextBlock> = Vec::new();
+    let mut min_heights: Vec<f32> = Vec::new();
+    let mut line_counts: Vec<usize> = Vec::new();
+
     for line in lines {
         let continues = blocks.last().is_some_and(|block| {
             let gap = line.rect.y0 - block.rect.y1;
@@ -67,16 +82,60 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
             block.rect = block.rect.union(&line.rect);
             block.text.push(' ');
             block.text.push_str(&line.text);
+
+            let min = min_heights.last_mut().expect("checked above");
+            *min = min.min(line.rect.height());
+            *line_counts.last_mut().expect("checked above") += 1;
         } else {
+            min_heights.push(line.rect.height());
+            line_counts.push(1);
             blocks.push(line);
         }
     }
 
-    for block in &mut blocks {
-        block.kind = classify(block, page_size);
+    for ((block, count), min_height) in blocks
+        .iter_mut()
+        .zip(line_counts)
+        .zip(min_heights)
+    {
+        block.kind = classify(block, page_size, count, min_height, body_height);
     }
 
     dedupe(blocks)
+}
+
+/// A page-top title is typeset as spaced-out capitals: one word per character
+/// with real word gaps ~2.5× the letter gaps. Rebuild the words from those gaps
+/// only for large lines; prose keeps a single space.
+fn line_text(words: &[Word], large: bool) -> String {
+    let spaced = large
+        && words.len() >= 4
+        && words.iter().all(|word| word.text.chars().count() == 1);
+
+    if !spaced {
+        return words
+            .iter()
+            .map(|word| word.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+
+    let gaps: Vec<f32> = words
+        .windows(2)
+        .map(|pair| pair[1].rect.x0 - pair[0].rect.x1)
+        .collect();
+    let mut sorted = gaps.clone();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let threshold = sorted[sorted.len() / 2] * 2.0;
+
+    let mut text = String::new();
+    for (index, word) in words.iter().enumerate() {
+        if index > 0 && gaps[index - 1] > threshold {
+            text.push(' ');
+        }
+        text.push_str(&word.text);
+    }
+    text
 }
 
 /// Some books carry a duplicated text layer: the same words twice, a few points
@@ -278,16 +337,29 @@ fn same_line(line: &Rect, word: &Rect) -> bool {
     same_baseline && contiguous
 }
 
-fn classify(block: &TextBlock, page_size: (f32, f32)) -> BlockKind {
+fn classify(
+    block: &TextBlock,
+    page_size: (f32, f32),
+    line_count: usize,
+    min_line_height: f32,
+    body_height: f32,
+) -> BlockKind {
     let text = block.text.trim();
     if is_caption(text) {
         return BlockKind::Caption;
     }
-    let (_, page_height) = page_size;
-    if block.rect.y0 < page_height * 0.15 && is_all_caps(text) {
+
+    let (page_width, page_height) = page_size;
+    let all_caps = is_all_caps(text);
+    let large = body_height > 0.0 && min_line_height >= body_height * HEADING_RATIO;
+
+    if all_caps && large && block.rect.y0 < page_height * HEADING_BAND {
         return BlockKind::Heading;
     }
-    if block.rect.y0 > page_height * 0.88 && block.rect.x0 < page_size.0 * 0.20 {
+    if all_caps && line_count == 1 && block.rect.y0 < page_height * RUNNING_HEADER_BAND {
+        return BlockKind::RunningHeader;
+    }
+    if block.rect.y0 > page_height * 0.88 && block.rect.x0 < page_width * 0.20 {
         return BlockKind::Footnote;
     }
     BlockKind::Prose
