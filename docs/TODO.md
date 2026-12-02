@@ -61,8 +61,6 @@ use it for the checks above instead of loading the EPUB on the device.
 
 ## App — left for later
 
-- [ ] Tauri wrapper and `.app` packaging. `cargo-tauri` is not installed; the
-      editor runs in the browser through `s2e edit`.
 - [ ] Region split/merge and manual system assignment in the editor.
 - [ ] Side text: move absorbed notation blocks back into the text flow and vice
       versa; edit chords, lyrics and instrument names.

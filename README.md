@@ -67,7 +67,17 @@ The first run detects the book and writes `book.score2ebook.json`; every box
 edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`
 regions are kept apart in the project. Settings (target width, crop dpi, screen
 height) live in the project; `Re-detect` discards manual edits with a warning.
-Tauri packaging is still pending; the editor runs in the browser.
+The editor also runs as a desktop app through Tauri:
+
+```bash
+bun install
+bunx tauri build
+```
+
+The build prints the `.app` path. The app asks for a PDF (or accepts a path as
+the first argument), detects the book, writes the project next to it, and opens
+the editor in a native window. The first launch on a 500-page book waits for
+detection before the window appears.
 
 ## How it works
 
@@ -115,6 +125,8 @@ local Tesseract.
 
 - Rust (stable). MuPDF is built from source by the `mupdf` crate; the first build
   takes a few minutes.
+- Bun and the Tauri prerequisites (Xcode command line tools on macOS) for the
+  desktop app; run `bun install` once.
 - Tesseract with Spanish traineddata for scanned books:
 
   ```bash
