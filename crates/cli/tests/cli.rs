@@ -173,6 +173,34 @@ fn pages_is_ignored_and_reported_when_reusing_a_project() {
 }
 
 #[test]
+fn target_width_flag_changes_the_project_settings() {
+    let (dir, pdf) = write_pages_fixture_to_dir(2);
+    let project = dir.path().join("book.json");
+    let out = dir.path().join("book.epub");
+
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--target-width",
+            "800",
+            "--screen-height",
+            "1200",
+            "--project",
+            project.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let loaded = score2ebook_core::project::Project::load(&project).unwrap();
+    assert_eq!(loaded.settings.target_width_px, 800);
+    assert_eq!(loaded.settings.screen_px_height, 1200);
+}
+
+#[test]
 fn pages_flag_rejects_a_page_past_the_end() {
     let (dir, pdf) = write_pages_fixture_to_dir(5);
     let out = dir.path().join("book.epub");

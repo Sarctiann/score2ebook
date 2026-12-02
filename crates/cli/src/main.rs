@@ -8,7 +8,7 @@ use score2ebook_core::epub::write_epub;
 use score2ebook_core::model::Document;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, detect_pages, render_all, Options};
-use score2ebook_core::project::{Project, PROJECT_VERSION};
+use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
 use score2ebook_core::report;
 use score2ebook_core::selection::PageSelection;
 
@@ -28,8 +28,15 @@ enum Command {
         out: PathBuf,
         #[arg(long, value_enum, default_value_t = Format::Epub)]
         format: Format,
-        #[arg(long, default_value_t = 300.0)]
-        dpi: f32,
+        /// Render dpi for crops; defaults to the project's setting or 300.
+        #[arg(long)]
+        dpi: Option<f32>,
+        /// Target crop width in pixels; defaults to 1400.
+        #[arg(long)]
+        target_width: Option<u32>,
+        /// Screen height that drives the system merge budget; defaults to 1872.
+        #[arg(long)]
+        screen_height: Option<u32>,
         #[arg(long)]
         project: Option<PathBuf>,
         /// Reuse the decisions saved in --project instead of detecting again.
@@ -79,11 +86,24 @@ fn run() -> Result<()> {
             out,
             format,
             dpi,
+            target_width,
+            screen_height,
             project,
             reuse,
             pages,
             report: report_path,
-        } => convert(pdf, out, format, dpi, project, reuse, pages, report_path),
+        } => convert(
+            pdf,
+            out,
+            format,
+            dpi,
+            target_width,
+            screen_height,
+            project,
+            reuse,
+            pages,
+            report_path,
+        ),
         Command::Preview {
             pdf,
             pages,
@@ -93,21 +113,20 @@ fn run() -> Result<()> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn convert(
     pdf_path: PathBuf,
     out: PathBuf,
     format: Format,
-    dpi: f32,
+    dpi: Option<f32>,
+    target_width: Option<u32>,
+    screen_height: Option<u32>,
     project_path: Option<PathBuf>,
     reuse: bool,
     pages: Option<String>,
     report_path: Option<PathBuf>,
 ) -> Result<()> {
     let doc = PdfDoc::open(&pdf_path)?;
-    let options = Options {
-        dpi,
-        ..Options::default()
-    };
     let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
 
     let reusing = matches!(
@@ -118,9 +137,29 @@ fn convert(
         eprintln!("note: --pages is ignored with --reuse");
     }
 
-    let mut document = if reusing {
-        let path = project_path.as_ref().expect("checked above");
-        Project::load(path)?.doc
+    let reused = if reusing {
+        Some(Project::load(
+            project_path.as_ref().expect("checked above"),
+        )?)
+    } else {
+        None
+    };
+    let mut settings = reused
+        .as_ref()
+        .map_or_else(Settings::default, |project: &Project| project.settings);
+    if let Some(value) = dpi {
+        settings.dpi = value;
+    }
+    if let Some(value) = target_width {
+        settings.target_width_px = value;
+    }
+    if let Some(value) = screen_height {
+        settings.screen_px_height = value;
+    }
+    let options = settings.to_options();
+
+    let mut document = if let Some(project) = reused {
+        project.doc
     } else {
         detect_pages(&doc, &options, selection.as_ref())?
     };
@@ -153,6 +192,7 @@ fn convert(
         Project {
             version: PROJECT_VERSION,
             doc: document.clone(),
+            settings,
         }
         .save(&path)?;
     }

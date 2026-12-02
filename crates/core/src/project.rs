@@ -7,13 +7,46 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Document;
+use crate::pipeline::Options;
 
 pub const PROJECT_VERSION: u32 = 1;
+
+/// Render and detection knobs that survive in the project and are exposed by
+/// the review app. PNG compression is deliberately absent: it is an invariant.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub target_width_px: u32,
+    pub dpi: f32,
+    pub screen_px_height: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            target_width_px: 1400,
+            dpi: 300.0,
+            screen_px_height: 1872,
+        }
+    }
+}
+
+impl Settings {
+    pub fn to_options(&self) -> Options {
+        Options {
+            dpi: self.dpi,
+            target_width_px: self.target_width_px,
+            screen_px_height: self.screen_px_height,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub version: u32,
     pub doc: Document,
+    #[serde(default)]
+    pub settings: Settings,
 }
 
 impl Project {

@@ -68,6 +68,7 @@ fn round_trips_project_through_json() {
     Project {
         version: PROJECT_VERSION,
         doc,
+        settings: Default::default(),
     }
     .save(&path)
     .unwrap();
@@ -137,6 +138,27 @@ fn a_project_without_skew_loads_with_zero() {
     let project = Project::load(&path).unwrap();
     assert_eq!(project.doc.pages[0].skew_deg, 0.0);
     assert!(project.doc.pages[0].absorbed.is_empty());
+}
+
+#[test]
+fn settings_default_and_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.json");
+    let mut project = Project {
+        version: PROJECT_VERSION,
+        doc: sample_document(),
+        settings: Default::default(),
+    };
+    project.settings.target_width_px = 800;
+    project.settings.dpi = 200.0;
+    project.settings.screen_px_height = 1200;
+    project.save(&path).unwrap();
+
+    let back = Project::load(&path).unwrap();
+    assert_eq!(back.settings.target_width_px, 800);
+    assert_eq!(back.settings.dpi, 200.0);
+    assert_eq!(back.settings.screen_px_height, 1200);
+    assert_eq!(back.settings.to_options().target_width_px, 800);
 }
 
 #[test]
