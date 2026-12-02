@@ -199,7 +199,12 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Gray8)]) -> Result<EpubBook> {
         );
     }
 
-    let running_headers = running_headers(doc);
+    let mut marks = if doc.chapters.is_empty() {
+        crate::chapters::legacy_marks(doc)
+    } else {
+        doc.chapters.clone()
+    };
+    marks.sort_by_key(|mark| mark.page);
 
     let mut chapters: Vec<Chapter> = Vec::new();
     let mut current = Chapter {
@@ -207,31 +212,39 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Gray8)]) -> Result<EpubBook> {
         items: Vec::new(),
     };
     let mut base = 0usize;
+    let mut next_mark = 0usize;
 
     for page in &doc.pages {
+        while marks
+            .get(next_mark)
+            .is_some_and(|mark| mark.page == page.index)
+        {
+            let mark = &marks[next_mark];
+            next_mark += 1;
+            if current.items.is_empty() {
+                current.title = mark.title.clone();
+            } else {
+                chapters.push(std::mem::replace(
+                    &mut current,
+                    Chapter {
+                        title: mark.title.clone(),
+                        items: Vec::new(),
+                    },
+                ));
+            }
+        }
+
         let order: Vec<usize> = (0..page.text.len()).collect();
         for item in anchor_figures(&page.text, &order, &page.regions) {
             match item {
                 FlowItem::Text { block } => {
                     let block = &page.text[block];
                     match block.kind {
-                        BlockKind::Heading if running_headers.contains(&normalise(&block.text)) => {
-                            // A heading repeated across pages is a running
-                            // header, not a chapter: it would make one chapter
-                            // per page and a useless table of contents.
-                        }
-                        BlockKind::Heading => {
-                            if !current.items.is_empty() {
-                                chapters.push(current);
-                            }
-                            current = Chapter {
-                                title: block.text.clone(),
-                                items: vec![ChapterItem::Heading {
-                                    text: block.text.clone(),
-                                    page: page.index,
-                                }],
-                            };
-                        }
+                        BlockKind::RunningHeader => {}
+                        BlockKind::Heading => current.items.push(ChapterItem::Heading {
+                            text: block.text.clone(),
+                            page: page.index,
+                        }),
                         BlockKind::Caption => current.items.push(ChapterItem::Caption {
                             text: block.text.clone(),
                             page: page.index,
@@ -270,32 +283,6 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Gray8)]) -> Result<EpubBook> {
         author: doc.meta.author.clone(),
         chapters,
     })
-}
-
-/// Normalised heading text of every heading that appears on three or more
-/// pages: a running header, never a chapter start.
-fn running_headers(doc: &Document) -> std::collections::HashSet<String> {
-    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for page in &doc.pages {
-        for block in &page.text {
-            if block.kind == BlockKind::Heading {
-                *counts.entry(normalise(&block.text)).or_default() += 1;
-            }
-        }
-    }
-
-    counts
-        .into_iter()
-        .filter(|(_, count)| *count >= 3)
-        .map(|(text, _)| text)
-        .collect()
-}
-
-fn normalise(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
 }
 
 pub fn cbz_pages(doc: &Document, crops: &[(u32, Gray8)]) -> Result<Vec<(String, Vec<u8>)>> {

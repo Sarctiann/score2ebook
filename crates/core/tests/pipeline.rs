@@ -2,7 +2,7 @@ mod common;
 
 use score2ebook_core::model::PageKind;
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::{detect, Options};
+use score2ebook_core::pipeline::{build_epub, detect, Options};
 use score2ebook_core::report;
 
 #[test]
@@ -108,6 +108,164 @@ fn repeated_headings_do_not_become_chapters() {
         .filter(|item| matches!(item, ChapterItem::Image { .. }))
         .count();
     assert_eq!(images, 0);
+}
+
+#[test]
+fn build_epub_splits_at_marks_and_keeps_front_matter() {
+    use score2ebook_core::epub::ChapterItem;
+    use score2ebook_core::model::{
+        BlockKind, ChapterMark, Document, Meta, Page, PageKind, Rect, TextBlock,
+    };
+
+    let prose = |text: &str, y: f32| TextBlock {
+        rect: Rect::new(40.0, y, 300.0, y + 10.0),
+        text: text.to_owned(),
+        kind: BlockKind::Prose,
+    };
+    let heading = |text: &str| TextBlock {
+        rect: Rect::new(40.0, 30.0, 300.0, 52.0),
+        text: text.to_owned(),
+        kind: BlockKind::Heading,
+    };
+    let page = |index: u32, blocks: Vec<TextBlock>| Page {
+        index,
+        size: (595.0, 842.0),
+        kind: PageKind::Vector,
+        columns: vec![],
+        text: blocks,
+        systems: vec![],
+        regions: vec![],
+        absorbed_blocks: 0,
+    };
+
+    let doc = Document {
+        source: String::new(),
+        meta: Meta {
+            title: "Book".to_owned(),
+            author: None,
+        },
+        pages: vec![
+            page(0, vec![prose("front", 60.0)]),
+            page(1, vec![heading("One"), prose("a", 60.0)]),
+            page(2, vec![heading("Two"), prose("b", 60.0)]),
+        ],
+        chapters: vec![
+            ChapterMark {
+                page: 1,
+                title: "Mark One".to_owned(),
+            },
+            ChapterMark {
+                page: 2,
+                title: "Mark Two".to_owned(),
+            },
+        ],
+    };
+
+    let book = build_epub(&doc, &[]).unwrap();
+    let titles: Vec<_> = book.chapters.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(titles, vec!["Book", "Mark One", "Mark Two"]);
+
+    let texts: Vec<_> = book
+        .chapters
+        .iter()
+        .flat_map(|chapter| &chapter.items)
+        .filter_map(|item| match item {
+            ChapterItem::Paragraph { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, vec!["front", "a", "b"]);
+}
+
+#[test]
+fn a_mark_on_page_zero_titles_the_first_chapter() {
+    use score2ebook_core::model::{
+        BlockKind, ChapterMark, Document, Meta, Page, PageKind, Rect, TextBlock,
+    };
+
+    let doc = Document {
+        source: String::new(),
+        meta: Meta {
+            title: "Book".to_owned(),
+            author: None,
+        },
+        pages: vec![Page {
+            index: 0,
+            size: (595.0, 842.0),
+            kind: PageKind::Vector,
+            columns: vec![],
+            text: vec![TextBlock {
+                rect: Rect::new(40.0, 30.0, 300.0, 52.0),
+                text: "One".to_owned(),
+                kind: BlockKind::Heading,
+            }],
+            systems: vec![],
+            regions: vec![],
+            absorbed_blocks: 0,
+        }],
+        chapters: vec![ChapterMark {
+            page: 0,
+            title: "Mark".to_owned(),
+        }],
+    };
+
+    let book = build_epub(&doc, &[]).unwrap();
+    assert_eq!(book.chapters.len(), 1);
+    assert_eq!(book.chapters[0].title, "Mark");
+}
+
+#[test]
+fn running_headers_never_reach_the_epub() {
+    use score2ebook_core::epub::ChapterItem;
+    use score2ebook_core::model::{
+        BlockKind, ChapterMark, Document, Meta, Page, PageKind, Rect, TextBlock,
+    };
+
+    let doc = Document {
+        source: String::new(),
+        meta: Meta {
+            title: "Book".to_owned(),
+            author: None,
+        },
+        pages: vec![Page {
+            index: 0,
+            size: (595.0, 842.0),
+            kind: PageKind::Vector,
+            columns: vec![],
+            text: vec![
+                TextBlock {
+                    rect: Rect::new(40.0, 20.0, 300.0, 29.0),
+                    text: "C A P I T U L O".to_owned(),
+                    kind: BlockKind::RunningHeader,
+                },
+                TextBlock {
+                    rect: Rect::new(40.0, 100.0, 300.0, 110.0),
+                    text: "prose".to_owned(),
+                    kind: BlockKind::Prose,
+                },
+            ],
+            systems: vec![],
+            regions: vec![],
+            absorbed_blocks: 0,
+        }],
+        chapters: vec![ChapterMark {
+            page: 0,
+            title: "One".to_owned(),
+        }],
+    };
+
+    let book = build_epub(&doc, &[]).unwrap();
+    assert_eq!(book.chapters[0].title, "One");
+    let texts: Vec<_> = book
+        .chapters
+        .iter()
+        .flat_map(|chapter| &chapter.items)
+        .filter_map(|item| match item {
+            ChapterItem::Paragraph { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, vec!["prose"]);
 }
 
 #[test]
