@@ -1,7 +1,10 @@
 //! Local, read-only preview of a converted book.
 
+pub mod editor;
+pub mod http;
+
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::net::{SocketAddr, TcpListener};
 
 use anyhow::Result;
@@ -10,6 +13,8 @@ use score2ebook_core::model::{Document, PageKind};
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::render::encode_png;
 use serde_json::json;
+
+use crate::http::Response;
 
 /// Where one PDF page lands in the generated EPUB.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,34 +124,6 @@ pub fn meta_json(doc: &Document, book: &EpubBook) -> serde_json::Value {
     json!({ "pages": pages, "presets": presets })
 }
 
-pub struct Response {
-    pub status: u16,
-    pub content_type: &'static str,
-    pub body: Vec<u8>,
-}
-
-impl Response {
-    fn ok(content_type: &'static str, body: Vec<u8>) -> Self {
-        Self {
-            status: 200,
-            content_type,
-            body,
-        }
-    }
-
-    fn text(status: u16, body: impl Into<String>) -> Self {
-        Self {
-            status,
-            content_type: "text/plain; charset=utf-8",
-            body: body.into().into_bytes(),
-        }
-    }
-
-    fn json(value: serde_json::Value) -> Self {
-        Self::ok("application/json", value.to_string().into_bytes())
-    }
-}
-
 /// A read-only two-pane preview backed by one open PDF.
 pub struct Preview {
     pdf: PdfDoc,
@@ -168,6 +145,13 @@ impl Preview {
     }
 
     pub fn respond(&mut self, request_path: &str) -> Response {
+        self.handle("GET", request_path, &[])
+    }
+
+    pub fn handle(&mut self, method: &str, request_path: &str, _body: &[u8]) -> Response {
+        if method != "GET" {
+            return Response::text(405, "method not allowed");
+        }
         let path = request_path
             .split(['?', '#'])
             .next()
@@ -253,59 +237,8 @@ impl Preview {
 
     pub fn serve(mut self, addr: SocketAddr) -> Result<()> {
         let listener = TcpListener::bind(addr)?;
-        let local = listener.local_addr()?;
-        println!("preview: http://{local}/");
+        println!("preview: http://{}/", listener.local_addr()?);
         std::io::stdout().flush()?;
-
-        for stream in listener.incoming() {
-            let mut stream = match stream {
-                Ok(stream) => stream,
-                Err(_) => continue,
-            };
-
-            let request_line = {
-                let mut reader = BufReader::new(&stream);
-                let mut line = String::new();
-                if reader.read_line(&mut line).is_err() {
-                    continue;
-                }
-                // Drain the headers: closing with unread input resets the
-                // connection and truncates the response on some clients.
-                loop {
-                    let mut header = String::new();
-                    match reader.read_line(&mut header) {
-                        Ok(0) => break,
-                        Ok(_) if header == "\r\n" || header == "\n" => break,
-                        Ok(_) => {}
-                        Err(_) => break,
-                    }
-                }
-                line
-            };
-
-            let path = request_line.split_whitespace().nth(1).unwrap_or("/");
-            let response = self.respond(path);
-            let head = format!(
-                "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                response.status,
-                reason(response.status),
-                response.content_type,
-                response.body.len()
-            );
-            stream.write_all(head.as_bytes())?;
-            stream.write_all(&response.body)?;
-            stream.flush()?;
-        }
-
-        Ok(())
-    }
-}
-
-fn reason(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        404 => "Not Found",
-        500 => "Internal Server Error",
-        _ => "OK",
+        http::serve(listener, |method, path, body| self.handle(method, path, body))
     }
 }

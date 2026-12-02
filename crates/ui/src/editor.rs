@@ -1,0 +1,462 @@
+//! Editable review state: page JSON, validated region replacement, crops and
+//! export. The transport lives in `http`.
+
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::net::{SocketAddr, TcpListener};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use anyhow::{bail, Result};
+use score2ebook_core::epub::write_epub;
+use score2ebook_core::model::{
+    Document, Page as ModelPage, PageKind, Region, RegionSource,
+};
+use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::pipeline::{build_epub, render_all, render_page_crops};
+use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
+use score2ebook_core::render::encode_png;
+use score2ebook_core::scan;
+use score2ebook_core::selection::PageSelection;
+use serde_json::json;
+
+use crate::http::{self, Response};
+
+/// HTTP page image width quality; the browser scales it down.
+const PAGE_DPI: f32 = 120.0;
+const MIN_REGION_PT: f32 = 4.0;
+const MAX_REGIONS: usize = 200;
+
+pub struct Editor {
+    pdf: PdfDoc,
+    doc: Document,
+    settings: Settings,
+    project_path: Option<PathBuf>,
+    out_path: PathBuf,
+    selection: Option<PageSelection>,
+    revisions: HashMap<u32, u32>,
+    crops: HashMap<(u32, u32, u32), Vec<u8>>,
+    page_images: HashMap<u32, Vec<u8>>,
+}
+
+impl Editor {
+    pub fn new(
+        pdf: PdfDoc,
+        doc: Document,
+        settings: Settings,
+        project_path: Option<PathBuf>,
+        out_path: PathBuf,
+    ) -> Self {
+        Self {
+            pdf,
+            doc,
+            settings,
+            project_path,
+            out_path,
+            selection: None,
+            revisions: HashMap::new(),
+            crops: HashMap::new(),
+            page_images: HashMap::new(),
+        }
+    }
+
+    pub fn with_selection(mut self, selection: Option<PageSelection>) -> Self {
+        self.selection = selection;
+        self
+    }
+
+    pub fn respond(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
+        let path = request_path
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(request_path);
+
+        match (method, path) {
+            ("GET", "/") => Response::ok(
+                "text/html; charset=utf-8",
+                include_str!("../assets/editor.html").as_bytes().to_vec(),
+            ),
+            ("GET", "/assets/editor.js") => Response::ok(
+                "text/javascript; charset=utf-8",
+                include_str!("../assets/editor.js").as_bytes().to_vec(),
+            ),
+            ("GET", "/assets/editor.css") => Response::ok(
+                "text/css; charset=utf-8",
+                include_str!("../assets/editor.css").as_bytes().to_vec(),
+            ),
+            ("GET", "/api/meta") => Response::json(self.meta()),
+            ("PUT", "/api/settings") => self.set_settings(body),
+            ("POST", "/api/detect") => self.detect(),
+            ("POST", "/api/export") => self.export(),
+            _ if path.starts_with("/api/page/") => self.page_route(method, path, body),
+            _ if path.starts_with("/pdf/") => self.page_image(path),
+            _ => Response::text(404, "not found"),
+        }
+    }
+
+    fn page_route(&mut self, method: &str, path: &str, body: &[u8]) -> Response {
+        let Some(route) = PageRoute::parse(path) else {
+            return Response::text(404, "not found");
+        };
+
+        match (method, route) {
+            ("GET", PageRoute::Page(index)) => self.page_json(index),
+            ("PUT", PageRoute::Regions(index)) => self.set_regions(index, body),
+            ("GET", PageRoute::Crop(index, id)) => self.crop(index, id),
+            _ => Response::text(405, "method not allowed"),
+        }
+    }
+
+    fn meta(&self) -> serde_json::Value {
+        let pages: Vec<_> = self
+            .doc
+            .pages
+            .iter()
+            .map(|page| {
+                json!({
+                    "page": page.index,
+                    "kind": page.kind,
+                    "regions": page.regions.len(),
+                    "revision": self.revision(page.index),
+                })
+            })
+            .collect();
+
+        json!({
+            "pages": pages,
+            "settings": self.settings,
+            "project": self.project_path.as_ref().map(|path| path.display().to_string()),
+            "output": self.out_path.display().to_string(),
+            "read_only": false,
+        })
+    }
+
+    fn page_json(&self, index: u32) -> Response {
+        let Ok(page) = self.page(index) else {
+            return Response::text(404, "page not loaded");
+        };
+
+        Response::json(json!({
+            "page": page.index,
+            "size": page.size,
+            "kind": page.kind,
+            "columns": page.columns,
+            "systems": page.systems,
+            "regions": page.regions,
+            "text": page.text,
+            "absorbed": page.absorbed,
+            "revision": self.revision(page.index),
+        }))
+    }
+
+    fn set_regions(&mut self, index: u32, body: &[u8]) -> Response {
+        let mut incoming: Vec<Region> = match serde_json::from_slice(body) {
+            Ok(regions) => regions,
+            Err(error) => return Response::text(400, format!("invalid regions: {error}")),
+        };
+
+        let saved = {
+            let Ok(page) = self.page_mut(index) else {
+                return Response::text(404, "page not loaded");
+            };
+
+            let mut next_id = page.regions.iter().map(|region| region.id).max().unwrap_or(0) + 1;
+            for region in &mut incoming {
+                if region.id == 0 {
+                    region.id = next_id;
+                    next_id += 1;
+                }
+            }
+
+            if let Err(error) = validate_regions(page, &incoming) {
+                return Response::text(400, error.to_string());
+            }
+
+            let existing: HashMap<u32, (RegionSource, Vec<u32>, Option<String>)> = page
+                .regions
+                .iter()
+                .map(|region| {
+                    (
+                        region.id,
+                        (region.source, region.system_ids.clone(), region.caption.clone()),
+                    )
+                })
+                .collect();
+
+            for region in &mut incoming {
+                match existing.get(&region.id) {
+                    Some((source, systems, caption)) => {
+                        region.source = if *source == RegionSource::Manual {
+                            RegionSource::Manual
+                        } else {
+                            RegionSource::Edited
+                        };
+                        region.system_ids = systems.clone();
+                        region.caption = caption.clone();
+                    }
+                    None => {
+                        region.source = RegionSource::Manual;
+                        region.system_ids.clear();
+                        region.caption = None;
+                    }
+                }
+            }
+
+            page.regions = incoming;
+            page.regions.clone()
+        };
+
+        self.bump_revision(index);
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+
+        Response::json(json!({
+            "regions": saved,
+            "revision": self.revision(index),
+        }))
+    }
+
+    fn crop(&mut self, index: u32, id: u32) -> Response {
+        let Ok(page) = self.page(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        let Some(position) = page.regions.iter().position(|region| region.id == id) else {
+            return Response::text(404, "region not found");
+        };
+
+        let revision = self.revision(index);
+        let key = (index, id, revision);
+        if let Some(png) = self.crops.get(&key) {
+            return Response::ok("image/png", png.clone());
+        }
+
+        let rendered = (|| -> Result<Vec<u8>> {
+            let page = self.page(index)?;
+            let images = render_page_crops(&self.pdf, page, &self.settings.to_options())?;
+            let image = images
+                .get(position)
+                .ok_or_else(|| anyhow::anyhow!("missing crop"))?;
+            encode_png(image)
+        })();
+
+        match rendered {
+            Ok(png) => {
+                self.crops.insert(key, png.clone());
+                Response::ok("image/png", png)
+            }
+            Err(error) => Response::text(500, format!("render failed: {error:#}")),
+        }
+    }
+
+    fn page_image(&mut self, path: &str) -> Response {
+        let Some(index) = path
+            .strip_prefix("/pdf/")
+            .and_then(|rest| rest.strip_suffix(".png"))
+            .and_then(|number| number.parse::<u32>().ok())
+        else {
+            return Response::text(404, "not found");
+        };
+        if let Some(png) = self.page_images.get(&index) {
+            return Response::ok("image/png", png.clone());
+        }
+
+        let rendered = (|| -> Result<Vec<u8>> {
+            let page = self.page(index)?;
+            let image = if page.kind == PageKind::Scanned {
+                let dpi = scan::image_dpi(&self.pdf, index as usize)?;
+                let raster = scan::deskewed_raster(&self.pdf, index as usize, dpi, page.skew_deg)?;
+                score2ebook_core::pdf::Gray8 {
+                    width: raster.width,
+                    height: raster.height,
+                    data: raster.data,
+                }
+            } else {
+                let scale = PAGE_DPI / 72.0;
+                self.pdf
+                    .page(index as usize)?
+                    .pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0])?
+            };
+            encode_png(&image)
+        })();
+
+        match rendered {
+            Ok(png) => {
+                self.page_images.insert(index, png.clone());
+                Response::ok("image/png", png)
+            }
+            Err(error) => Response::text(500, format!("render failed: {error:#}")),
+        }
+    }
+
+    fn set_settings(&mut self, body: &[u8]) -> Response {
+        let settings: Settings = match serde_json::from_slice(body) {
+            Ok(settings) => settings,
+            Err(error) => return Response::text(400, format!("invalid settings: {error}")),
+        };
+        if !(200..=4000).contains(&settings.target_width_px) {
+            return Response::text(400, "target width must be 200..4000");
+        }
+        if !(72.0..=600.0).contains(&settings.dpi) {
+            return Response::text(400, "dpi must be 72..600");
+        }
+        if !(400..=5000).contains(&settings.screen_px_height) {
+            return Response::text(400, "screen height must be 400..5000");
+        }
+
+        self.settings = settings;
+        self.crops.clear();
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        Response::json(json!({ "settings": self.settings }))
+    }
+
+    fn detect(&mut self) -> Response {
+        let options = self.settings.to_options();
+        let detected = score2ebook_core::pipeline::detect_pages(
+            &self.pdf,
+            &options,
+            self.selection.as_ref(),
+        );
+
+        match detected {
+            Ok(mut doc) => {
+                doc.meta = self.doc.meta.clone();
+                doc.source = self.doc.source.clone();
+                self.doc = doc;
+                self.revisions.clear();
+                self.crops.clear();
+                self.page_images.clear();
+                if let Err(error) = self.save_project() {
+                    return Response::text(500, format!("saving the project: {error:#}"));
+                }
+                Response::json(self.meta())
+            }
+            Err(error) => Response::text(500, format!("detection failed: {error:#}")),
+        }
+    }
+
+    fn export(&mut self) -> Response {
+        let started = Instant::now();
+        let rendered = (|| -> Result<()> {
+            let options = self.settings.to_options();
+            let crops = render_all(&self.pdf, &self.doc, &options)?;
+            let book = build_epub(&self.doc, &crops)?;
+            write_epub(&book, &self.out_path)?;
+            Ok(())
+        })();
+
+        match rendered {
+            Ok(()) => {
+                if let Err(error) = self.save_project() {
+                    return Response::text(500, format!("saving the project: {error:#}"));
+                }
+                Response::json(json!({
+                    "output": self.out_path.display().to_string(),
+                    "elapsed_ms": started.elapsed().as_millis(),
+                }))
+            }
+            Err(error) => Response::text(500, format!("export failed: {error:#}")),
+        }
+    }
+
+    pub fn serve(mut self, addr: SocketAddr) -> Result<()> {
+        let listener = TcpListener::bind(addr)?;
+        println!("edit: http://{}/", listener.local_addr()?);
+        std::io::stdout().flush()?;
+        http::serve(listener, |method, path, body| self.respond(method, path, body))
+    }
+
+    fn page(&self, index: u32) -> Result<&ModelPage> {
+        self.doc
+            .pages
+            .iter()
+            .find(|page| page.index == index)
+            .ok_or_else(|| anyhow::anyhow!("page {index} is not loaded"))
+    }
+
+    fn page_mut(&mut self, index: u32) -> Result<&mut ModelPage> {
+        self.doc
+            .pages
+            .iter_mut()
+            .find(|page| page.index == index)
+            .ok_or_else(|| anyhow::anyhow!("page {index} is not loaded"))
+    }
+
+    fn revision(&self, index: u32) -> u32 {
+        self.revisions.get(&index).copied().unwrap_or(0)
+    }
+
+    fn bump_revision(&mut self, index: u32) {
+        *self.revisions.entry(index).or_insert(0) += 1;
+        self.crops.retain(|(page, _, _), _| *page != index);
+    }
+
+    fn save_project(&self) -> Result<()> {
+        let Some(path) = &self.project_path else {
+            return Ok(());
+        };
+        Project {
+            version: PROJECT_VERSION,
+            doc: self.doc.clone(),
+            settings: self.settings,
+        }
+        .save(path)
+    }
+}
+
+enum PageRoute {
+    Page(u32),
+    Regions(u32),
+    Crop(u32, u32),
+}
+
+impl PageRoute {
+    fn parse(path: &str) -> Option<Self> {
+        let rest = path.strip_prefix("/api/page/")?;
+        let mut parts = rest.split('/');
+        let index = parts.next()?.parse().ok()?;
+
+        match parts.next() {
+            None => Some(Self::Page(index)),
+            Some("regions") => match parts.next() {
+                None => Some(Self::Regions(index)),
+                Some(file) => {
+                    let id = file.strip_suffix(".png")?.parse().ok()?;
+                    Some(Self::Crop(index, id))
+                }
+            },
+            _ => None,
+        }
+    }
+}
+
+fn validate_regions(page: &ModelPage, regions: &[Region]) -> Result<()> {
+    if regions.len() > MAX_REGIONS {
+        bail!("too many regions ({})", regions.len());
+    }
+
+    let mut ids = HashSet::new();
+    for region in regions {
+        if region.id == 0 {
+            bail!("region ids must be positive");
+        }
+        if !ids.insert(region.id) {
+            bail!("duplicate region id {}", region.id);
+        }
+        if region.rect.width() < MIN_REGION_PT || region.rect.height() < MIN_REGION_PT {
+            bail!("region {} is smaller than {MIN_REGION_PT} pt", region.id);
+        }
+        if region.rect.x0 < 0.0
+            || region.rect.y0 < 0.0
+            || region.rect.x1 > page.size.0
+            || region.rect.y1 > page.size.1
+        {
+            bail!("region {} leaves the page", region.id);
+        }
+    }
+    Ok(())
+}
+
+

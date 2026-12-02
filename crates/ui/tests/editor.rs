@@ -1,0 +1,61 @@
+use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::pipeline::{detect_pages, Options};
+use score2ebook_testkit::build_fixture;
+use score2ebook_ui::editor::Editor;
+
+fn editor() -> (tempfile::TempDir, Editor) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChords);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    );
+    (dir, editor)
+}
+
+#[test]
+fn page_json_reports_regions_text_and_absorbed() {
+    let (_dir, mut editor) = editor();
+    let response = editor.respond("GET", "/api/page/0", &[]);
+    assert_eq!(response.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert!(!value["regions"].as_array().unwrap().is_empty());
+    assert!(!value["absorbed"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn invalid_regions_are_rejected() {
+    let (_dir, mut editor) = editor();
+    let body = br#"[{"id":1,"rect":{"x0":-10.0,"y0":0.0,"x1":10.0,"y1":10.0},"system_ids":[],"caption":null,"source":"manual"}]"#;
+    let response = editor.respond("PUT", "/api/page/0/regions", body);
+    assert_eq!(response.status, 400);
+}
+
+#[test]
+fn a_valid_region_replacement_is_saved() {
+    let (dir, mut editor) = editor();
+    let body = br#"[{"id":9,"rect":{"x0":40.0,"y0":40.0,"x1":300.0,"y1":100.0},"system_ids":[],"caption":null,"source":"manual"}]"#;
+    let response = editor.respond("PUT", "/api/page/0/regions", body);
+    assert_eq!(response.status, 200);
+
+    let loaded = score2ebook_core::project::Project::load(&dir.path().join("book.json")).unwrap();
+    assert_eq!(
+        loaded.doc.pages[0].regions[0].source,
+        score2ebook_core::model::RegionSource::Manual
+    );
+}
+
+#[test]
+fn a_crop_is_served_after_an_edit() {
+    let (_dir, mut editor) = editor();
+    let response = editor.respond("GET", "/api/page/0/regions/1.png", &[]);
+    assert_eq!(response.status, 200);
+    assert_eq!(&response.body[..8], b"\x89PNG\r\n\x1a\n");
+}

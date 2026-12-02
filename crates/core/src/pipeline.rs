@@ -158,69 +158,83 @@ pub fn detect_pages(
 pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u32, Gray8)>> {
     let mut crops = Vec::new();
     let mut id = 0u32;
-    let scale = opts.dpi / 72.0;
 
     for page in &doc.pages {
-        if page.regions.is_empty() {
-            continue;
-        }
-
-        // One page render for every crop on the page. Skewed systems still take
-        // the per-region path, because their matrix is not an axis-aligned crop.
-        // Scans come from the deskewed canvas, already straight.
-        let (page_image, page_scale, native_dpi, scanned) = if page.kind == PageKind::Scanned {
-            let dpi = scan::image_dpi(pdf, page.index as usize)?;
-            let raster =
-                scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
-            (
-                Gray8 {
-                    width: raster.width,
-                    height: raster.height,
-                    data: raster.data,
-                },
-                raster.scale,
-                dpi,
-                true,
-            )
-        } else {
-            (
-                pdf.page(page.index as usize)?
-                    .pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0])?,
-                scale,
-                opts.dpi,
-                false,
-            )
-        };
-
-        for region in &page.regions {
-            let angle = region
-                .system_ids
-                .first()
-                .and_then(|index| page.systems.get(*index as usize))
-                .map_or(0.0, |system| system.angle_deg);
-
-            let image = if !scanned && angle.abs() > 0.01 {
-                render_region(
-                    pdf,
-                    page.index as usize,
-                    region.rect,
-                    angle,
-                    opts.target_width_px,
-                    opts.dpi,
-                )?
-            } else {
-                crop_from_page(
-                    &page_image,
-                    page_scale,
-                    region.rect,
-                    opts.target_width_px,
-                    native_dpi,
-                )?
-            };
-
+        for image in render_page_crops(pdf, page, opts)? {
             crops.push((id, image));
             id += 1;
         }
+    }
+
+    Ok(crops)
+}
+
+/// Crops every region of one page, in region order. The review app uses this
+/// for its per-region inspector; `render_all` uses it for the whole book.
+pub fn render_page_crops(
+    pdf: &PdfDoc,
+    page: &ModelPage,
+    opts: &Options,
+) -> Result<Vec<Gray8>> {
+    if page.regions.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let scale = opts.dpi / 72.0;
+
+    // One page render for every crop on the page. Skewed systems still take the
+    // per-region path, because their matrix is not an axis-aligned crop. Scans
+    // come from the deskewed canvas, already straight.
+    let (page_image, page_scale, native_dpi, scanned) = if page.kind == PageKind::Scanned {
+        let dpi = scan::image_dpi(pdf, page.index as usize)?;
+        let raster = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
+        (
+            Gray8 {
+                width: raster.width,
+                height: raster.height,
+                data: raster.data,
+            },
+            raster.scale,
+            dpi,
+            true,
+        )
+    } else {
+        (
+            pdf.page(page.index as usize)?
+                .pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0])?,
+            scale,
+            opts.dpi,
+            false,
+        )
+    };
+
+    let mut crops = Vec::new();
+    for region in &page.regions {
+        let angle = region
+            .system_ids
+            .first()
+            .and_then(|index| page.systems.get(*index as usize))
+            .map_or(0.0, |system| system.angle_deg);
+
+        let image = if !scanned && angle.abs() > 0.01 {
+            render_region(
+                pdf,
+                page.index as usize,
+                region.rect,
+                angle,
+                opts.target_width_px,
+                opts.dpi,
+            )?
+        } else {
+            crop_from_page(
+                &page_image,
+                page_scale,
+                region.rect,
+                opts.target_width_px,
+                native_dpi,
+            )?
+        };
+        crops.push(image);
     }
 
     Ok(crops)

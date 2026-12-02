@@ -48,6 +48,25 @@ enum Command {
         #[arg(long)]
         report: Option<PathBuf>,
     },
+    /// Open the local review editor for a PDF.
+    Edit {
+        pdf: PathBuf,
+        #[arg(long)]
+        project: Option<PathBuf>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Detect only these physical pages, e.g. 1-10 or 12,40,45-48.
+        #[arg(long)]
+        pages: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        #[arg(long)]
+        dpi: Option<f32>,
+        #[arg(long)]
+        target_width: Option<u32>,
+        #[arg(long)]
+        screen_height: Option<u32>,
+    },
     /// Serve a local, read-only two-pane preview of the converted book.
     Preview {
         pdf: PathBuf,
@@ -103,6 +122,25 @@ fn run() -> Result<()> {
             reuse,
             pages,
             report_path,
+        ),
+        Command::Edit {
+            pdf,
+            project,
+            out,
+            pages,
+            port,
+            dpi,
+            target_width,
+            screen_height,
+        } => edit(
+            pdf,
+            project,
+            out,
+            pages,
+            port,
+            dpi,
+            target_width,
+            screen_height,
         ),
         Command::Preview {
             pdf,
@@ -204,6 +242,67 @@ fn convert(
     }
 
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn edit(
+    pdf_path: PathBuf,
+    project: Option<PathBuf>,
+    out: Option<PathBuf>,
+    pages: Option<String>,
+    port: u16,
+    dpi: Option<f32>,
+    target_width: Option<u32>,
+    screen_height: Option<u32>,
+) -> Result<()> {
+    let project_path = project.unwrap_or_else(|| pdf_path.with_extension("score2ebook.json"));
+    let out_path = out.unwrap_or_else(|| pdf_path.with_extension("epub"));
+    let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
+
+    let pdf = PdfDoc::open(&pdf_path)?;
+    let reused = if project_path.exists() {
+        Some(Project::load(&project_path)?)
+    } else {
+        None
+    };
+
+    let mut settings = reused
+        .as_ref()
+        .map_or_else(Settings::default, |project| project.settings);
+    if let Some(value) = dpi {
+        settings.dpi = value;
+    }
+    if let Some(value) = target_width {
+        settings.target_width_px = value;
+    }
+    if let Some(value) = screen_height {
+        settings.screen_px_height = value;
+    }
+
+    let mut document = match reused {
+        Some(project) => project.doc,
+        None => detect_pages(&pdf, &settings.to_options(), selection.as_ref())?,
+    };
+    fill_metadata(&mut document, &pdf_path);
+
+    Project {
+        version: PROJECT_VERSION,
+        doc: document.clone(),
+        settings,
+    }
+    .save(&project_path)?;
+
+    let editor = score2ebook_ui::editor::Editor::new(
+        pdf,
+        document,
+        settings,
+        Some(project_path),
+        out_path,
+    )
+    .with_selection(selection);
+
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    editor.serve(addr)
 }
 
 fn preview(pdf_path: PathBuf, pages: Option<String>, port: u16, dpi: f32) -> Result<()> {
