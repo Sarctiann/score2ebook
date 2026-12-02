@@ -131,14 +131,17 @@ pub fn detect_pages(
         });
     }
 
+    crate::furniture::drop_page_furniture(&mut pages);
+    let chapters = crate::chapters::marks(&pages);
+
     Ok(Document {
         source: String::new(),
         meta: Meta {
             title: String::new(),
             author: None,
         },
-        chapters: crate::chapters::marks(&pages),
         pages,
+        chapters,
     })
 }
 
