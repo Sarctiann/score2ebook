@@ -11,8 +11,10 @@ pub enum FlowItem {
     Figure { region: usize },
 }
 
-/// A heading line is at least this much taller than the page's body text.
-const HEADING_RATIO: f32 = 1.5;
+/// A heading line is at least this fraction of the page height: 2.2% is 17.4 pt
+/// on this book's 792 pt pages, below the 22 pt titles and above the 9 pt
+/// running headers.
+const HEADING_MIN_FRACTION: f32 = 0.022;
 /// Chapter and part titles live in the top 15% of the page.
 const HEADING_BAND: f32 = 0.15;
 /// Running headers sit tighter to the edge than any body text.
@@ -36,14 +38,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
         }
     }
 
-    let mut heights: Vec<f32> = lines.iter().map(|(rect, _)| rect.height()).collect();
-    heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    // Lower median: a page with two title lines and two body lines still sees
-    // the body size, not the title.
-    let body_height = heights
-        .get((heights.len().saturating_sub(1)) / 2)
-        .copied()
-        .unwrap_or(0.0);
+    let min_heading_height = page_size.1 * HEADING_MIN_FRACTION;
 
     // Content-stream order is not reading order: words of one line may arrive
     // right-to-left, so sort them before joining.
@@ -56,7 +51,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                     .partial_cmp(&b.rect.x0)
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
-            let large = body_height > 0.0 && rect.height() >= body_height * HEADING_RATIO;
+            let large = rect.height() >= min_heading_height;
             TextBlock {
                 rect,
                 text: line_text(&collected, large),
@@ -98,7 +93,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
         .zip(line_counts)
         .zip(min_heights)
     {
-        block.kind = classify(block, page_size, count, min_height, body_height);
+        block.kind = classify(block, page_size, count, min_height);
     }
 
     dedupe(blocks)
@@ -108,9 +103,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
 /// with real word gaps ~2.5× the letter gaps. Rebuild the words from those gaps
 /// only for large lines; prose keeps a single space.
 fn line_text(words: &[Word], large: bool) -> String {
-    let spaced = large
-        && words.len() >= 4
-        && words.iter().all(|word| word.text.chars().count() == 1);
+    let spaced = large && is_letter_spaced(words);
 
     if !spaced {
         return words
@@ -136,6 +129,23 @@ fn line_text(words: &[Word], large: bool) -> String {
         text.push_str(&word.text);
     }
     text
+}
+
+/// A letter-spaced title arrives as mostly one-character tokens; MuPDF
+/// sometimes groups two or three (`AT`), so allow short tokens as long as
+/// single characters dominate. A line of real words has few singles.
+fn is_letter_spaced(words: &[Word]) -> bool {
+    if words.len() < 4 {
+        return false;
+    }
+    let short = words
+        .iter()
+        .all(|word| word.text.chars().count() <= 4);
+    let singles = words
+        .iter()
+        .filter(|word| word.text.chars().count() == 1)
+        .count();
+    short && singles * 2 >= words.len()
 }
 
 /// Some books carry a duplicated text layer: the same words twice, a few points
@@ -342,7 +352,6 @@ fn classify(
     page_size: (f32, f32),
     line_count: usize,
     min_line_height: f32,
-    body_height: f32,
 ) -> BlockKind {
     let text = block.text.trim();
     if is_caption(text) {
@@ -350,13 +359,18 @@ fn classify(
     }
 
     let (page_width, page_height) = page_size;
-    let all_caps = is_all_caps(text);
-    let large = body_height > 0.0 && min_line_height >= body_height * HEADING_RATIO;
+    let has_letters = text.chars().any(|ch| ch.is_alphabetic());
+    let large = min_line_height >= page_height * HEADING_MIN_FRACTION;
+    let title = is_all_caps(text) || starts_chapter_label(text);
 
-    if all_caps && large && block.rect.y0 < page_height * HEADING_BAND {
+    if large && title && block.rect.y0 < page_height * HEADING_BAND {
         return BlockKind::Heading;
     }
-    if all_caps && line_count == 1 && block.rect.y0 < page_height * RUNNING_HEADER_BAND {
+    if has_letters
+        && line_count == 1
+        && !large
+        && block.rect.y0 < page_height * RUNNING_HEADER_BAND
+    {
         return BlockKind::RunningHeader;
     }
     if block.rect.y0 > page_height * 0.88 && block.rect.x0 < page_width * 0.20 {
@@ -365,9 +379,18 @@ fn classify(
     BlockKind::Prose
 }
 
+/// All capitals, with enough letters to rule out a lone index letter or a drop
+/// cap.
 fn is_all_caps(text: &str) -> bool {
-    let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
-    letters.len() >= 3 && letters.iter().all(|c| c.is_uppercase())
+    let letters: Vec<char> = text.chars().filter(|ch| ch.is_alphabetic()).collect();
+    letters.len() >= 3 && letters.iter().all(|ch| ch.is_uppercase())
+}
+
+/// Several chapters typeset the number and the title on one mixed-case line
+/// (`CAPÍTULO SIETE Las escalas bebop`). The label is what makes it a chapter.
+fn starts_chapter_label(text: &str) -> bool {
+    let lower = text.trim_start().to_lowercase();
+    lower.starts_with("capítulo") || lower.starts_with("capitulo") || lower.starts_with("parte")
 }
 
 /// Parses `Ejemplo N-M` (any case, hyphen or en dash) anywhere in the text.

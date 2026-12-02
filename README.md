@@ -64,6 +64,8 @@ show their PDF but no EPUB content until Phase 2.
    notation, ordered column by column, and anchored to the examples that cite it.
 6. Each region is cropped from a single page render, resized to 1400 px wide,
    and written as an 8-bit grayscale PNG.
+7. Chapters start at large page-top lines that are all capitals or begin with
+   `CAPÍTULO` / `PARTE`; short page-top running headers are dropped.
 
 Everything is deterministic geometry: no ML, no OCR, no network at runtime.
 

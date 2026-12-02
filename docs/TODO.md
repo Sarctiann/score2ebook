@@ -14,11 +14,17 @@ still missing and where it is specified.
       `render_all` 15 s, EPUB assembly 0.5 s. A debug build is ~20× slower, so
       the README insists on `--release`.
 
-## Chapter detection
+## Chapter titles
 
-- [ ] Split chapters on headings using PDF outline when present, otherwise
-      page-top all-caps plus size heuristics. Spec: "Left to the builder" in the
-      design doc.
+- [ ] Use the PDF outline when a book has one; neither target book does, so the
+      path is unimplemented and untested.
+- [ ] Extract the italic subtitle when it is typeset separately: the nav says
+      `CAPÍTULO CUATRO`, not `CAPÍTULO CUATRO — Cómo practicar las escalas`.
+      Some chapters already carry it (`CAPÍTULO UNO Teoría básica`).
+- [ ] Chapter 12 is a scanned page, so it gets no mark until Phase 2.
+- [ ] Cosmetic: the cover title loses the space (`TEORÍADEL JAZZ`) and the
+      glossary title keeps its leading `&`. Both come from the letter-spacing
+      rebuild and the page furniture; clean them in `chapters::collect`.
 
 ## Quality checks on the converted book
 

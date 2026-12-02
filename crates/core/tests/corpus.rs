@@ -38,6 +38,28 @@ fn detects_music_examples_in_a_real_book() {
         "no caption attached on page {}",
         page.index
     );
+
+    let titles: Vec<&str> = doc
+        .chapters
+        .iter()
+        .map(|mark| mark.title.as_str())
+        .collect();
+    assert!(
+        (18..=32).contains(&titles.len()),
+        "{} chapters: {titles:#?}",
+        titles.len()
+    );
+    assert!(
+        titles.iter().any(|title| title.contains("CAPÍTULO")),
+        "{titles:#?}"
+    );
+    for title in &titles {
+        let singles = title
+            .split_whitespace()
+            .filter(|word| word.chars().count() == 1)
+            .count();
+        assert!(singles < 4, "letter-spaced title: {title:?}");
+    }
 }
 
 /// A page without notation must not invent regions, and its prose must survive.

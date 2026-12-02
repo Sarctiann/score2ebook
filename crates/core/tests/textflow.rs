@@ -87,6 +87,32 @@ fn a_large_letter_spaced_heading_is_one_heading_with_words() {
 }
 
 #[test]
+fn a_two_letter_cluster_does_not_break_the_rebuild() {
+    let mut words = Vec::new();
+    let mut x = 40.0;
+    for token in [
+        "C", "A", "P", "I", "T", "U", "L", "O", " ", "C", "U", "AT", "R", "O",
+    ] {
+        if token == " " {
+            x += 6.0;
+            continue;
+        }
+        let width = token.chars().count() as f32 * 5.2 - 1.2;
+        words.push(word(token, x, x + width, 40.0, 62.0));
+        x += width + 1.2;
+    }
+    words.extend(body(100.0));
+    words.extend(body(120.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    let heading = blocks
+        .iter()
+        .find(|block| block.kind == BlockKind::Heading)
+        .expect("a heading");
+    assert_eq!(heading.text, "CAPITULO CUATRO");
+}
+
+#[test]
 fn a_small_page_top_caps_line_is_a_running_header() {
     let mut words = spaced("CAPITULO", 40.0, 20.0, 9.0);
     words.extend(body(100.0));
@@ -120,6 +146,50 @@ fn a_merged_paragraph_with_one_large_line_is_not_a_heading() {
 
     let blocks = build_blocks(words, (595.0, 842.0));
     assert!(blocks.iter().all(|block| block.kind != BlockKind::Heading));
+}
+
+fn line_of(tokens: &[&str], y0: f32, height: f32) -> Vec<Word> {
+    let mut words = Vec::new();
+    let mut x = 40.0;
+    for token in tokens {
+        let width = token.chars().count() as f32 * 4.0;
+        words.push(word(token, x, x + width, y0, y0 + height));
+        x += width + 4.0;
+    }
+    words
+}
+
+#[test]
+fn a_mixed_case_chapter_label_is_a_heading() {
+    let mut words = line_of(
+        &["CAPÍTULO", "SIETE", "Las", "escalas", "bebop"],
+        40.0,
+        22.0,
+    );
+    words.extend(body(100.0));
+    words.extend(body(120.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    let heading = blocks
+        .iter()
+        .find(|block| block.kind == BlockKind::Heading)
+        .expect("the chapter label is a heading");
+    assert!(heading.text.starts_with("CAPÍTULO SIETE"));
+}
+
+#[test]
+fn a_large_mixed_case_section_title_stays_prose() {
+    let mut words = line_of(
+        &["El", "modo", "frigio", "y", "el", "acorde", "de", "susb9"],
+        40.0,
+        22.0,
+    );
+    words.extend(body(100.0));
+    words.extend(body(120.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(blocks.iter().all(|block| block.kind != BlockKind::Heading));
+    assert!(blocks.iter().any(|block| block.text.starts_with("El modo")));
 }
 
 #[test]
