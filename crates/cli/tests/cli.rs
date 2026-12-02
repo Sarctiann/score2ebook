@@ -52,6 +52,34 @@ fn both_formats_write_distinct_files() {
     assert_eq!(&cbz[..2], b"PK");
 }
 
+struct PreviewServer(std::process::Child);
+
+impl Drop for PreviewServer {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn http_get(address: &str, path: &str) -> Vec<u8> {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    let mut stream = TcpStream::connect(address).unwrap();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    let split = response
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .unwrap();
+    response[split + 4..].to_vec()
+}
+
 fn write_pages_fixture_to_dir(count: usize) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let fixture = score2ebook_testkit::build_pages(count);
@@ -157,7 +185,7 @@ fn preview_serves_the_shell_over_http() {
     use std::net::TcpStream;
 
     let (dir, pdf) = write_pages_fixture_to_dir(2);
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+    let child = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
         .args([
             "preview",
             pdf.to_str().unwrap(),
@@ -167,10 +195,12 @@ fn preview_serves_the_shell_over_http() {
             "0",
         ])
         .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    let mut server = PreviewServer(child);
 
-    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut stdout = BufReader::new(server.0.stdout.take().unwrap());
     let mut line = String::new();
     stdout.read_line(&mut line).unwrap();
     assert!(line.starts_with("preview: http://127.0.0.1:"), "{line:?}");
@@ -187,8 +217,47 @@ fn preview_serves_the_shell_over_http() {
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains("s2e preview"), "{response}");
 
-    child.kill().unwrap();
     drop(dir);
+}
+
+#[test]
+fn preview_serves_crops_at_the_output_width() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::WithChords);
+    let pdf = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf).unwrap();
+
+    let child = Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args(["preview", pdf.to_str().unwrap(), "--port", "0"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut server = PreviewServer(child);
+
+    let mut stdout = BufReader::new(server.0.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    let url = line
+        .trim()
+        .trim_start_matches("preview: ")
+        .trim_end_matches('/');
+    let address = url.trim_start_matches("http://");
+
+    let chapter = String::from_utf8(http_get(address, "/epub/ch/1.xhtml")).unwrap();
+    let start = chapter
+        .find("img/r")
+        .expect("chapter should reference a crop");
+    let rest = &chapter[start + 4..];
+    let end = rest.find(".png").unwrap();
+    let id = &rest[..end];
+
+    let png = http_get(address, &format!("/epub/img/{id}.png"));
+    let image = image::load_from_memory(&png).unwrap();
+    assert_eq!(image.width(), 1400);
 }
 
 #[test]

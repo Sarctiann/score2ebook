@@ -270,6 +270,17 @@ impl Preview {
                 if reader.read_line(&mut line).is_err() {
                     continue;
                 }
+                // Drain the headers: closing with unread input resets the
+                // connection and truncates the response on some clients.
+                loop {
+                    let mut header = String::new();
+                    match reader.read_line(&mut header) {
+                        Ok(0) => break,
+                        Ok(_) if header == "\r\n" || header == "\n" => break,
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
                 line
             };
 

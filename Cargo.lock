@@ -1604,6 +1604,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "image",
  "score2ebook-core",
  "score2ebook-testkit",
  "score2ebook-ui",

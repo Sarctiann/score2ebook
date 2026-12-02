@@ -49,6 +49,7 @@ enum Command {
         pages: Option<String>,
         #[arg(long, default_value_t = 0)]
         port: u16,
+        /// DPI for the PDF page images in the left pane.
         #[arg(long, default_value_t = 110.0)]
         dpi: f32,
     },
@@ -167,10 +168,10 @@ fn convert(
 
 fn preview(pdf_path: PathBuf, pages: Option<String>, port: u16, dpi: f32) -> Result<()> {
     let pdf = PdfDoc::open(&pdf_path)?;
-    let options = Options {
-        dpi,
-        ..Options::default()
-    };
+    // Build the book exactly as `convert` would: the preview must show the real
+    // output crops, not a lower-resolution version. `dpi` only affects the PDF
+    // page images in the left pane.
+    let options = Options::default();
     let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
 
     let mut document = detect_pages(&pdf, &options, selection.as_ref())?;
