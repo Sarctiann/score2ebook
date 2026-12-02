@@ -57,6 +57,34 @@ pub fn build_fixture(kind: FixtureKind) -> NamedTempFile {
     build(kind).expect("synthetic fixture should build")
 }
 
+/// A PDF with `count` vector pages, each holding one synthetic line, so tests
+/// can assert which physical pages were processed.
+pub fn build_pages(count: usize) -> NamedTempFile {
+    build_pages_inner(count).expect("synthetic fixture should build")
+}
+
+fn build_pages_inner(count: usize) -> Result<NamedTempFile> {
+    let mut doc = PdfDocument::new();
+    for n in 0..count {
+        let mut page = doc.new_page(Size::A4)?;
+        let (font, _, _) = page.insert_font(&mut doc, &InsertFontOptions::new("helv"))?;
+        let mut content = String::new();
+        text(
+            &mut content,
+            &font,
+            COLUMN_LEFT,
+            150.0,
+            &format!("pagina {}", n + 1),
+        );
+        page.insert_contents(&mut doc, content.as_bytes(), true)?;
+    }
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    doc.save(path)?;
+    Ok(file)
+}
+
 fn build(kind: FixtureKind) -> Result<NamedTempFile> {
     let mut doc = PdfDocument::new();
     let mut page = doc.new_page(Size::A4)?;

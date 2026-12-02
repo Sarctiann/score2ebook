@@ -52,6 +52,105 @@ fn both_formats_write_distinct_files() {
     assert_eq!(&cbz[..2], b"PK");
 }
 
+fn write_pages_fixture_to_dir(count: usize) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = score2ebook_testkit::build_pages(count);
+    let pdf = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf).unwrap();
+    (dir, pdf)
+}
+
+#[test]
+fn pages_flag_limits_the_project_to_the_selected_pages() {
+    let (dir, pdf) = write_pages_fixture_to_dir(5);
+    let project = dir.path().join("book.json");
+    let out = dir.path().join("book.epub");
+
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--pages",
+            "2,4-5",
+            "--project",
+            project.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+
+    assert!(status.success());
+    let loaded = score2ebook_core::project::Project::load(&project).unwrap();
+    let indices: Vec<u32> = loaded.doc.pages.iter().map(|page| page.index).collect();
+    assert_eq!(indices, vec![1, 3, 4]);
+}
+
+#[test]
+fn pages_is_ignored_and_reported_when_reusing_a_project() {
+    let (dir, pdf) = write_pages_fixture_to_dir(5);
+    let project = dir.path().join("book.json");
+    let out = dir.path().join("book.epub");
+
+    let first = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--pages",
+            "1-2",
+            "--project",
+            project.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(first.success());
+
+    let second = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--pages",
+            "5",
+            "--project",
+            project.to_str().unwrap(),
+            "--reuse",
+        ])
+        .output()
+        .unwrap();
+    assert!(second.status.success());
+    assert!(String::from_utf8_lossy(&second.stderr).contains("--pages"));
+
+    let loaded = score2ebook_core::project::Project::load(&project).unwrap();
+    let indices: Vec<u32> = loaded.doc.pages.iter().map(|page| page.index).collect();
+    assert_eq!(indices, vec![0, 1]);
+}
+
+#[test]
+fn pages_flag_rejects_a_page_past_the_end() {
+    let (dir, pdf) = write_pages_fixture_to_dir(5);
+    let out = dir.path().join("book.epub");
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--pages",
+            "9",
+        ])
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("9"));
+    assert!(!out.exists());
+}
+
 #[test]
 fn convert_writes_a_cbz_and_a_project_file() {
     let (dir, pdf) = write_fixture_to_dir();

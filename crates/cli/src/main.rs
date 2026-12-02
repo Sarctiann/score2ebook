@@ -6,9 +6,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::write_epub;
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::{build_epub, cbz_pages, detect, render_all, Options};
+use score2ebook_core::pipeline::{build_epub, cbz_pages, detect_pages, render_all, Options};
 use score2ebook_core::project::{Project, PROJECT_VERSION};
 use score2ebook_core::report;
+use score2ebook_core::selection::PageSelection;
 
 #[derive(Parser)]
 #[command(name = "s2e", version, about = "Music-theory PDF to reflowable EPUB")]
@@ -33,6 +34,9 @@ enum Command {
         /// Reuse the decisions saved in --project instead of detecting again.
         #[arg(long)]
         reuse: bool,
+        /// Convert only these physical pages, e.g. 1-10 or 12,40,45-48.
+        #[arg(long)]
+        pages: Option<String>,
         #[arg(long)]
         report: Option<PathBuf>,
     },
@@ -64,8 +68,9 @@ fn run() -> Result<()> {
             dpi,
             project,
             reuse,
+            pages,
             report: report_path,
-        } => convert(pdf, out, format, dpi, project, reuse, report_path),
+        } => convert(pdf, out, format, dpi, project, reuse, pages, report_path),
     }
 }
 
@@ -76,6 +81,7 @@ fn convert(
     dpi: f32,
     project_path: Option<PathBuf>,
     reuse: bool,
+    pages: Option<String>,
     report_path: Option<PathBuf>,
 ) -> Result<()> {
     let doc = PdfDoc::open(&pdf_path)?;
@@ -83,10 +89,24 @@ fn convert(
         dpi,
         ..Options::default()
     };
+    let selection = pages
+        .as_deref()
+        .map(PageSelection::parse)
+        .transpose()?;
 
-    let mut document = match (&project_path, reuse) {
-        (Some(path), true) if path.exists() => Project::load(path)?.doc,
-        _ => detect(&doc, &options)?,
+    let reusing = matches!(
+        (&project_path, reuse),
+        (Some(path), true) if path.exists()
+    );
+    if reusing && selection.is_some() {
+        eprintln!("note: --pages is ignored with --reuse");
+    }
+
+    let mut document = if reusing {
+        let path = project_path.as_ref().expect("checked above");
+        Project::load(path)?.doc
+    } else {
+        detect_pages(&doc, &options, selection.as_ref())?
     };
 
     if document.source.is_empty() {

@@ -10,6 +10,7 @@ use crate::pdf::{Gray8, PdfDoc};
 use crate::raster::page_raster;
 use crate::regions::{attach_captions, build_regions};
 use crate::render::{crop_from_page, encode_png, render_region};
+use crate::selection::PageSelection;
 use crate::staves::find_staves;
 use crate::systems::{group_systems, merge_across_gutter, merge_short_systems};
 use crate::textflow::{absorb, anchor_figures, build_blocks, order, FlowItem};
@@ -32,9 +33,25 @@ impl Default for Options {
 }
 
 pub fn detect(pdf: &PdfDoc, opts: &Options) -> Result<Document> {
+    detect_pages(pdf, opts, None)
+}
+
+pub fn detect_pages(
+    pdf: &PdfDoc,
+    opts: &Options,
+    selection: Option<&PageSelection>,
+) -> Result<Document> {
+    if let Some(selection) = selection {
+        selection.validate(pdf.page_count()? as u32)?;
+    }
+
     let mut pages = Vec::new();
 
     for index in 0..pdf.page_count()? {
+        if selection.is_some_and(|selection| !selection.contains(index as u32)) {
+            continue;
+        }
+
         let page = pdf.page(index)?;
         let size = page.size();
         let probed = probe(pdf, index)?;
