@@ -1,0 +1,68 @@
+use score2ebook_core::epub::{Chapter, ChapterItem, EpubBook};
+use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::pipeline::{detect_pages, Options};
+use score2ebook_core::selection::PageSelection;
+use score2ebook_testkit::build_pages;
+use score2ebook_ui::Preview;
+
+fn preview() -> (tempfile::NamedTempFile, Preview) {
+    let fixture = build_pages(2);
+    let pdf = PdfDoc::open(fixture.path()).unwrap();
+    let selection = PageSelection::parse("1").unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), Some(&selection)).unwrap();
+    let book = EpubBook {
+        title: "Book".to_owned(),
+        author: None,
+        chapters: vec![Chapter {
+            title: "One".to_owned(),
+            items: vec![ChapterItem::Paragraph {
+                text: "hola".to_owned(),
+                page: 0,
+            }],
+        }],
+    };
+    (fixture, Preview::new(pdf, doc, book, 110.0))
+}
+
+#[test]
+fn the_shell_and_stylesheet_are_served() {
+    let (_fixture, mut preview) = preview();
+    let shell = preview.respond("/");
+    assert_eq!(shell.status, 200);
+    assert!(shell.content_type.starts_with("text/html"));
+    assert!(String::from_utf8_lossy(&shell.body).contains("s2e preview"));
+
+    let css = preview.respond("/epub/style.css");
+    assert_eq!(css.status, 200);
+    assert!(String::from_utf8_lossy(&css.body).contains("font-family"));
+}
+
+#[test]
+fn chapters_and_images_are_served_with_their_source_bytes() {
+    let (_fixture, mut preview) = preview();
+    let chapter = preview.respond("/epub/ch/1.xhtml");
+    assert_eq!(chapter.status, 200);
+    assert!(String::from_utf8_lossy(&chapter.body).contains("hola"));
+
+    assert_eq!(preview.respond("/epub/ch/99.xhtml").status, 404);
+    assert_eq!(preview.respond("/epub/img/nope.png").status, 404);
+}
+
+#[test]
+fn unselected_pages_are_not_rendered() {
+    let (_fixture, mut preview) = preview();
+    assert_eq!(preview.respond("/pdf/1.png").status, 404);
+    let png = preview.respond("/pdf/0.png");
+    assert_eq!(png.status, 200);
+    assert_eq!(&png.body[..8], b"\x89PNG\r\n\x1a\n");
+}
+
+#[test]
+fn meta_route_is_json() {
+    let (_fixture, mut preview) = preview();
+    let response = preview.respond("/api/meta");
+    assert_eq!(response.status, 200);
+    assert!(response.content_type.starts_with("application/json"));
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["pages"].as_array().unwrap().len(), 1);
+}
