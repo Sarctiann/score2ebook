@@ -12,6 +12,19 @@ fn write_fixture_to_dir() -> (tempfile::TempDir, PathBuf) {
 }
 
 #[test]
+fn help_lists_every_operation() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    for operation in ["convert", "edit", "preview", "gui"] {
+        assert!(help.contains(operation), "missing {operation}:\n{help}");
+    }
+}
+
+#[test]
 fn convert_writes_an_epub_file() {
     let (dir, pdf) = write_fixture_to_dir();
     let out = dir.path().join("book.epub");

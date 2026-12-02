@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::write_epub;
@@ -66,6 +66,13 @@ enum Command {
         target_width: Option<u32>,
         #[arg(long)]
         screen_height: Option<u32>,
+    },
+    /// Open the desktop app (s2eUI); it asks for source and destination.
+    Gui {
+        /// Source PDF; the app asks for it when omitted.
+        pdf: Option<PathBuf>,
+        /// Destination output; the app asks for it when omitted.
+        out: Option<PathBuf>,
     },
     /// Serve a local, read-only two-pane preview of the converted book.
     Preview {
@@ -142,6 +149,7 @@ fn run() -> Result<()> {
             target_width,
             screen_height,
         ),
+        Command::Gui { pdf, out } => gui(pdf, out),
         Command::Preview {
             pdf,
             pages,
@@ -303,6 +311,71 @@ fn edit(
 
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     editor.serve(addr)
+}
+
+fn gui(pdf: Option<PathBuf>, out: Option<PathBuf>) -> Result<()> {
+    if out.is_some() && pdf.is_none() {
+        bail!("--out requires the source PDF");
+    }
+    let app = find_gui_app()?;
+
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("open");
+        command.arg(&app);
+        if pdf.is_some() {
+            command.arg("--args");
+        }
+        command
+    } else {
+        std::process::Command::new(&app)
+    };
+    if let Some(pdf) = pdf {
+        command.arg(pdf);
+    }
+    if let Some(out) = out {
+        command.arg(out);
+    }
+
+    let status = command
+        .status()
+        .with_context(|| format!("launching {}", app.display()))?;
+    if !status.success() {
+        bail!("s2eUI exited with {status}");
+    }
+    Ok(())
+}
+
+fn find_gui_app() -> Result<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return Ok(PathBuf::from("s2eUI"));
+    }
+
+    let mut candidates = Vec::new();
+    if let Ok(executable) = std::env::current_exe() {
+        if let Some(directory) = executable.parent() {
+            candidates.push(directory.join("bundle/macos/s2eUI.app"));
+        }
+    }
+    candidates.push(PathBuf::from("/Applications/s2eUI.app"));
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join("Applications/s2eUI.app"));
+    }
+
+    for candidate in &candidates {
+        if candidate.is_dir() {
+            return Ok(candidate.clone());
+        }
+    }
+
+    bail!(
+        "s2eUI.app not found (looked in {}); build it with `bunx tauri build` \
+         or install it, or use `s2e edit` for the browser editor",
+        candidates
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 
 fn preview(pdf_path: PathBuf, pages: Option<String>, port: u16, dpi: f32) -> Result<()> {
