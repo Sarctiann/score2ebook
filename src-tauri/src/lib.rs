@@ -2,7 +2,7 @@
 //! Tauri window at it. The frontend is the same `crates/ui/assets` the CLI uses.
 
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use anyhow::{Context, Result};
@@ -15,13 +15,17 @@ use score2ebook_ui::editor::Editor;
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let Some(pdf) = choose_pdf() else {
+            let Some(source) = choose_source() else {
+                app.handle().exit(0);
+                return Ok(());
+            };
+            let Some(destination) = choose_destination(&source) else {
                 app.handle().exit(0);
                 return Ok(());
             };
 
             let (sender, receiver) = mpsc::channel();
-            std::thread::spawn(move || serve_editor(pdf, sender));
+            std::thread::spawn(move || serve_editor(source, destination, sender));
 
             let Ok(port) = receiver.recv() else {
                 app.handle().exit(1);
@@ -36,7 +40,7 @@ pub fn run() {
                 .parse()
                 .context("invalid editor URL")?;
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
-                .title("s2e")
+                .title("s2eUI")
                 .inner_size(1400.0, 900.0)
                 .build()?;
             Ok(())
@@ -45,7 +49,7 @@ pub fn run() {
         .expect("error while running the s2e app");
 }
 
-fn choose_pdf() -> Option<PathBuf> {
+fn choose_source() -> Option<PathBuf> {
     if let Some(argument) = std::env::args().nth(1) {
         let path = PathBuf::from(argument);
         if path.is_file() {
@@ -57,10 +61,34 @@ fn choose_pdf() -> Option<PathBuf> {
         .pick_file()
 }
 
-fn serve_editor(pdf_path: PathBuf, sender: mpsc::Sender<u16>) {
+fn choose_destination(source: &Path) -> Option<PathBuf> {
+    if let Some(argument) = std::env::args().nth(2) {
+        return Some(with_epub_default(PathBuf::from(argument)));
+    }
+
+    let stem = source
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("book");
+    rfd::FileDialog::new()
+        .set_file_name(format!("{stem}.epub"))
+        .add_filter("EPUB", &["epub"])
+        .add_filter("CBZ", &["cbz"])
+        .save_file()
+        .map(with_epub_default)
+}
+
+fn with_epub_default(path: PathBuf) -> PathBuf {
+    if path.extension().is_some() {
+        path
+    } else {
+        path.with_extension("epub")
+    }
+}
+
+fn serve_editor(pdf_path: PathBuf, out_path: PathBuf, sender: mpsc::Sender<u16>) {
     let outcome = (|| -> Result<()> {
-        let project_path = pdf_path.with_extension("score2ebook.json");
-        let out_path = pdf_path.with_extension("epub");
+        let project_path = out_path.with_extension("score2ebook.json");
 
         let pdf = PdfDoc::open(&pdf_path)?;
         let reused = if project_path.exists() {
