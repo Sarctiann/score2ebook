@@ -74,7 +74,17 @@ fn pages_without_items_inherit_the_previous_chapter_and_anchor() {
 }
 
 #[test]
-fn a_scanned_page_has_no_anchor() {
+fn a_scanned_page_without_items_has_no_anchor() {
+    let doc = doc(vec![page(0, PageKind::Scanned)]);
+    let book = book(vec![]);
+    let locations = page_locations(&doc, &book);
+    assert_eq!(locations[0].kind, PageKind::Scanned);
+    assert_eq!(locations[0].anchor, "");
+    assert!(!locations[0].has_content);
+}
+
+#[test]
+fn a_scanned_page_with_items_has_content() {
     let doc = doc(vec![page(0, PageKind::Scanned)]);
     let book = book(vec![vec![ChapterItem::Paragraph {
         text: "a".to_owned(),
@@ -82,8 +92,9 @@ fn a_scanned_page_has_no_anchor() {
     }]]);
     let locations = page_locations(&doc, &book);
     assert_eq!(locations[0].kind, PageKind::Scanned);
-    assert_eq!(locations[0].anchor, "");
-    assert!(!locations[0].has_content);
+    assert_eq!(locations[0].chapter, 1);
+    assert_eq!(locations[0].anchor, "p0");
+    assert!(locations[0].has_content);
 }
 
 #[test]

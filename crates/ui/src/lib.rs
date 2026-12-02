@@ -67,15 +67,14 @@ pub fn page_locations(doc: &Document, book: &EpubBook) -> Vec<PageLocation> {
     doc.pages
         .iter()
         .map(|page| {
-            let (chapter, anchor, has_content) = if page.kind == PageKind::Scanned {
-                (last_chapter, last_anchor.clone(), false)
-            } else if let Some(&chapter) = page_chapter.get(&page.index) {
-                last_chapter = chapter;
-                last_anchor = format!("p{}", page.index);
-                (chapter, last_anchor.clone(), true)
-            } else {
-                (last_chapter, last_anchor.clone(), false)
-            };
+            let (chapter, anchor, has_content) =
+                if let Some(&chapter) = page_chapter.get(&page.index) {
+                    last_chapter = chapter;
+                    last_anchor = format!("p{}", page.index);
+                    (chapter, last_anchor.clone(), true)
+                } else {
+                    (last_chapter, last_anchor.clone(), false)
+                };
 
             PageLocation {
                 page: page.index,
