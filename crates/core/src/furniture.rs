@@ -30,7 +30,9 @@ pub fn drop_page_furniture(pages: &mut [Page]) {
     for page in pages.iter_mut() {
         let height = page.size.1;
         for block in &mut page.text {
-            if block.kind == BlockKind::Caption {
+            // Only prose can be furniture here: a Heading is a real title and
+            // a Caption or Footnote is content the reader wants.
+            if block.kind != BlockKind::Prose {
                 continue;
             }
 

@@ -1610,6 +1610,7 @@ dependencies = [
  "score2ebook-ui",
  "serde_json",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

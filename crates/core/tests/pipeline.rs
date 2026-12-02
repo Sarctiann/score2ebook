@@ -292,6 +292,19 @@ fn a_scanned_page_yields_text_and_a_crop() {
 }
 
 #[test]
+fn a_skewed_scan_is_deskewed_and_yields_regions() {
+    if !common::tesseract_has_spanish() {
+        return;
+    }
+    let f = common::build_skewed_scan_fixture(0.6);
+    let doc = detect(&PdfDoc::open(f.path()).unwrap(), &Options::default()).unwrap();
+    let skew = doc.pages[0].skew_deg;
+    assert!(skew < -0.4 && skew > -0.8, "skew {skew}");
+    assert!(!doc.pages[0].regions.is_empty(), "no regions after deskew");
+    assert!(!doc.pages[0].text.is_empty(), "no OCR text after deskew");
+}
+
+#[test]
 fn a_blank_scan_produces_no_text_and_no_region() {
     if !common::tesseract_has_spanish() {
         return;

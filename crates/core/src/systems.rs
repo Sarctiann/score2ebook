@@ -6,9 +6,10 @@ use crate::staves::staff_angle;
 
 /// A staff is four spaces tall; every threshold is expressed in those units.
 const STAFF_HEIGHT_SPACES: f32 = 4.0;
-/// Staves closer than this share a system (a bracketed piano system). Scans
-/// have a wider grand-staff gap than the born-digital book, so 2.0.
-const GROUP_GAP_STAFF_HEIGHTS: f32 = 2.0;
+/// Staves closer than this share a system (a bracketed piano system).
+pub const GROUP_GAP_STAFF_HEIGHTS: f32 = 1.5;
+/// Scans have a wider grand-staff gap than the born-digital book.
+pub const SCAN_GROUP_GAP_STAFF_HEIGHTS: f32 = 2.0;
 /// Separate systems closer than this are candidates for merging.
 const MERGE_GAP_STAFF_HEIGHTS: f32 = 4.0;
 /// A merged system may not exceed this fraction of one screen.
@@ -19,14 +20,23 @@ const MIN_WIDTH_FRACTION: f32 = 0.60;
 const GUTTER_MAX_PT: f32 = 40.0;
 
 pub fn group_systems(staves: Vec<Staff>, column: Rect, raster: &Raster) -> Vec<System> {
+    group_systems_with_gap(staves, column, raster, GROUP_GAP_STAFF_HEIGHTS)
+}
+
+/// Same grouping, with the grand-staff gap as a parameter. Scans use 2.0.
+pub fn group_systems_with_gap(
+    staves: Vec<Staff>,
+    column: Rect,
+    raster: &Raster,
+    gap_staff_heights: f32,
+) -> Vec<System> {
     let mut groups: Vec<Vec<Staff>> = Vec::new();
 
     for staff in staves {
         let joins_last = groups.last().is_some_and(|group| {
             group.last().is_some_and(|last| {
                 x_overlap(last, &staff) >= 0.80
-                    && staff.ys[0] - last.ys[4]
-                        <= GROUP_GAP_STAFF_HEIGHTS * staff_height(last)
+                    && staff.ys[0] - last.ys[4] <= gap_staff_heights * staff_height(last)
             })
         });
 

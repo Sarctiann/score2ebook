@@ -5,7 +5,9 @@ use std::path::Path;
 use score2ebook_core::columns::detect_columns;
 use score2ebook_core::model::{Rect, Staff};
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::raster::{page_raster, Raster};
+use score2ebook_core::raster::{
+    page_raster, Raster, SCAN_INK_THRESHOLD, VECTOR_INK_THRESHOLD,
+};
 use score2ebook_core::staves::{find_staves, find_staves_with_band, staff_angle};
 
 #[test]
@@ -27,6 +29,7 @@ fn a_two_row_band_bridges_a_one_pixel_step() {
         data,
         dpi: 200.0,
         scale: 200.0 / 72.0,
+        ink_threshold: VECTOR_INK_THRESHOLD,
     };
     let column = Rect::new(
         0.0,
@@ -37,6 +40,37 @@ fn a_two_row_band_bridges_a_one_pixel_step() {
 
     assert!(find_staves(&raster, column).is_empty());
     assert_eq!(find_staves_with_band(&raster, column, 2).len(), 1);
+}
+
+#[test]
+fn a_light_staff_line_needs_the_scan_threshold() {
+    let (width, height) = (400u32, 300u32);
+    let build = |threshold: u8| {
+        let mut data = vec![255u8; (width * height) as usize];
+        for line in 0..5 {
+            let base = 100 + line * 12;
+            for x in 0..width {
+                data[(base * width + x) as usize] = 180;
+            }
+        }
+        Raster {
+            width,
+            height,
+            data,
+            dpi: 200.0,
+            scale: 200.0 / 72.0,
+            ink_threshold: threshold,
+        }
+    };
+    let column = Rect::new(
+        0.0,
+        0.0,
+        width as f32 / (200.0 / 72.0),
+        height as f32 / (200.0 / 72.0),
+    );
+
+    assert!(find_staves(&build(VECTOR_INK_THRESHOLD), column).is_empty());
+    assert_eq!(find_staves(&build(SCAN_INK_THRESHOLD), column).len(), 1);
 }
 
 fn raster_and_staves(path: &Path) -> (Raster, Vec<Staff>) {

@@ -14,7 +14,10 @@ use crate::render::{crop_from_page, encode_png, render_region};
 use crate::scan;
 use crate::selection::PageSelection;
 use crate::staves::find_staves_with_band;
-use crate::systems::{group_systems, merge_across_gutter, merge_short_systems};
+use crate::systems::{
+    group_systems_with_gap, merge_across_gutter, merge_short_systems,
+    GROUP_GAP_STAFF_HEIGHTS, SCAN_GROUP_GAP_STAFF_HEIGHTS,
+};
 use crate::textflow::{absorb, anchor_figures, build_blocks, order, FlowItem};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,9 +82,14 @@ pub fn detect_pages(
         let px_per_pt = opts.target_width_px as f32 / columns.first().map_or(1.0, |c| c.width());
 
         let mut systems = Vec::new();
+        let gap = if kind == PageKind::Scanned {
+            SCAN_GROUP_GAP_STAFF_HEIGHTS
+        } else {
+            GROUP_GAP_STAFF_HEIGHTS
+        };
         for column in &columns {
             let staves = find_staves_with_band(&raster, *column, band);
-            systems.extend(group_systems(staves, *column, &raster));
+            systems.extend(group_systems_with_gap(staves, *column, &raster, gap));
         }
         systems = merge_across_gutter(systems);
 

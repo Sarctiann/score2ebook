@@ -73,6 +73,56 @@ pub fn build_blank_scanned_fixture() -> NamedTempFile {
     build_scanned(true).expect("synthetic blank scan should build")
 }
 
+/// A scanned page whose whole content is rotated by `degrees` (positive
+/// descends to the right), the way a crooked scan looks.
+pub fn build_skewed_scan_fixture(degrees: f32) -> NamedTempFile {
+    build_skewed(degrees).expect("synthetic skewed scan should build")
+}
+
+fn build_skewed(degrees: f32) -> Result<NamedTempFile> {
+    let mut source = PdfDocument::new();
+    let mut page = source.new_page(Size::A4)?;
+    let (font, _, _) = page.insert_font(&mut source, &InsertFontOptions::new("helv"))?;
+    let (title_font, _, _) = page.insert_font(&mut source, &InsertFontOptions::new("cour"))?;
+
+    let mut content = String::new();
+    spaced_text(&mut content, &title_font, 40.0, 40.0, 20.0, "CAPITULO UNO");
+    text_sized(&mut content, &font, 40.0, 100.0, 11.0, FILLER);
+    text_sized(&mut content, &font, 40.0, 120.0, 11.0, SHORT_FILLER);
+    staff(&mut content, 40.0, 440.0, 300.0);
+    page.insert_contents(&mut source, content.as_bytes(), true)?;
+
+    let scale = 200.0 / 72.0;
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (width_pt, height_pt) = (595.0, 842.0);
+    let (cx, cy) = (width_pt / 2.0, height_pt / 2.0);
+    let matrix = Matrix::new(
+        scale * cos,
+        scale * sin,
+        -scale * sin,
+        scale * cos,
+        scale * (cx - (cos * cx - sin * cy)),
+        scale * (cy - (sin * cx + cos * cy)),
+    );
+    let pixmap = page.to_pixmap(&matrix, &Colorspace::device_gray(), false, false)?;
+
+    let page_w = pixmap.width() as f32 / scale;
+    let page_h = pixmap.height() as f32 / scale;
+    let mut scanned = PdfDocument::new();
+    let mut scan_page = scanned.new_page(Size::new(page_w, page_h))?;
+    scan_page.insert_image(
+        &mut scanned,
+        mupdf::Rect::new(0.0, 0.0, page_w, page_h),
+        PageImageSource::Pixmap(&pixmap),
+        InsertImageOptions::default(),
+    )?;
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    scanned.save(path)?;
+    Ok(file)
+}
+
 /// Whether Tesseract has the Spanish traineddata installed.
 pub fn tesseract_has_spanish() -> bool {
     std::process::Command::new("tesseract")

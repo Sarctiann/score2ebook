@@ -5,8 +5,10 @@ use anyhow::Result;
 use crate::model::Rect;
 use crate::pdf::PdfDoc;
 
-/// Pixels darker than this are ink. Same threshold as the staff detector.
-pub const INK_THRESHOLD: u8 = 200;
+/// Vector pages are crisp: anything darker than this is ink.
+pub const VECTOR_INK_THRESHOLD: u8 = 160;
+/// Scans fade toward the paper; light staff lines need a looser threshold.
+pub const SCAN_INK_THRESHOLD: u8 = 200;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Raster {
@@ -17,11 +19,13 @@ pub struct Raster {
     pub dpi: f32,
     /// Pixels per PDF point.
     pub scale: f32,
+    /// Pixels darker than this are ink; scans use a looser value.
+    pub ink_threshold: u8,
 }
 
 impl Raster {
     pub fn is_ink(&self, x: u32, y: u32) -> bool {
-        self.data[(y * self.width + x) as usize] < INK_THRESHOLD
+        self.data[(y * self.width + x) as usize] < self.ink_threshold
     }
 
     /// Ink pixel count per raster row inside `region` (PDF points).
@@ -73,5 +77,6 @@ pub fn page_raster(pdf: &PdfDoc, page: usize, dpi: f32) -> Result<Raster> {
         data: image.data,
         dpi,
         scale,
+        ink_threshold: VECTOR_INK_THRESHOLD,
     })
 }

@@ -3,7 +3,7 @@
 use anyhow::Result;
 
 use crate::pdf::PdfDoc;
-use crate::raster::Raster;
+use crate::raster::{Raster, SCAN_INK_THRESHOLD};
 use crate::render::{compose, rotate, scale_matrix, translate};
 
 /// Angles tried by the skew search, in degrees.
@@ -110,6 +110,7 @@ pub fn deskewed_raster(
         data: image.data,
         dpi,
         scale,
+        ink_threshold: SCAN_INK_THRESHOLD,
     })
 }
 

@@ -3,11 +3,13 @@ mod common;
 use std::path::Path;
 
 use score2ebook_core::columns::detect_columns;
-use score2ebook_core::model::System;
+use score2ebook_core::model::{Rect, Staff, System};
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::raster::{page_raster, Raster};
+use score2ebook_core::raster::{page_raster, Raster, VECTOR_INK_THRESHOLD};
 use score2ebook_core::staves::find_staves;
-use score2ebook_core::systems::{group_systems, merge_across_gutter, merge_short_systems};
+use score2ebook_core::systems::{
+    group_systems, group_systems_with_gap, merge_across_gutter, merge_short_systems,
+};
 
 fn page_raster_and_columns(path: &Path) -> (Raster, Vec<score2ebook_core::model::Rect>) {
     let doc = PdfDoc::open(path).unwrap();
@@ -39,6 +41,38 @@ fn two_staves_on_a_shared_axis_form_one_system() {
     let systems = systems_of(f.path());
     assert_eq!(systems.len(), 1);
     assert_eq!(systems[0].staves.len(), 2);
+}
+
+#[test]
+fn the_scan_gap_groups_a_wider_grand_staff() {
+    let first = Staff {
+        ys: [100.0, 107.0, 114.0, 121.0, 128.0],
+        x0: 40.0,
+        x1: 440.0,
+    };
+    let second = Staff {
+        ys: [175.6, 182.6, 189.6, 196.6, 203.6],
+        x0: 40.0,
+        x1: 440.0,
+    };
+    let raster = Raster {
+        width: 800,
+        height: 600,
+        data: vec![255; 800 * 600],
+        dpi: 200.0,
+        scale: 200.0 / 72.0,
+        ink_threshold: VECTOR_INK_THRESHOLD,
+    };
+    let column = Rect::new(0.0, 0.0, 800.0 / raster.scale, 600.0 / raster.scale);
+
+    assert_eq!(
+        group_systems(vec![first.clone(), second.clone()], column, &raster).len(),
+        2
+    );
+    assert_eq!(
+        group_systems_with_gap(vec![first, second], column, &raster, 2.0).len(),
+        1
+    );
 }
 
 #[test]

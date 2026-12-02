@@ -1,5 +1,7 @@
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::raster::{page_raster, Raster};
+use score2ebook_core::raster::{
+    page_raster, Raster, SCAN_INK_THRESHOLD, VECTOR_INK_THRESHOLD,
+};
 use score2ebook_core::scan::{
     deskewed_raster, estimate_skew, image_dpi, mask_margins, rotated_size,
 };
@@ -25,6 +27,7 @@ fn slanted(degrees: f32) -> Raster {
         data,
         dpi: 200.0,
         scale: 200.0 / 72.0,
+        ink_threshold: VECTOR_INK_THRESHOLD,
     }
 }
 
@@ -73,6 +76,21 @@ fn a_zero_skew_render_matches_a_plain_page_raster() {
 }
 
 #[test]
+fn scans_use_a_lighter_ink_threshold() {
+    let fixture =
+        score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
+    let pdf = PdfDoc::open(fixture.path()).unwrap();
+    assert_eq!(
+        page_raster(&pdf, 0, 200.0).unwrap().ink_threshold,
+        VECTOR_INK_THRESHOLD
+    );
+    assert_eq!(
+        deskewed_raster(&pdf, 0, 200.0, 0.0).unwrap().ink_threshold,
+        SCAN_INK_THRESHOLD
+    );
+}
+
+#[test]
 fn a_vector_page_has_no_native_image_dpi() {
     let fixture =
         score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
@@ -88,6 +106,7 @@ fn a_blank_page_reports_zero() {
         data: vec![255; 100],
         dpi: 200.0,
         scale: 200.0 / 72.0,
+        ink_threshold: VECTOR_INK_THRESHOLD,
     };
     assert_eq!(estimate_skew(&raster), 0.0);
 }

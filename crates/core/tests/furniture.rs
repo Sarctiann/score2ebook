@@ -54,6 +54,23 @@ fn a_unique_top_line_stays_prose() {
 }
 
 #[test]
+fn a_repeated_chapter_heading_is_not_demoted() {
+    let mut pages = vec![
+        page(0, vec![block("CAPÍTULO UNO", 30.0), block("prose a", 100.0)]),
+        page(1, vec![block("CAPÍTULO UNO", 30.0), block("prose b", 100.0)]),
+        page(2, vec![block("CAPÍTULO UNO", 30.0), block("prose c", 100.0)]),
+    ];
+    for page in &mut pages {
+        page.text[0].kind = BlockKind::Heading;
+    }
+
+    drop_page_furniture(&mut pages);
+    assert!(pages
+        .iter()
+        .all(|page| page.text[0].kind == BlockKind::Heading));
+}
+
+#[test]
 fn a_page_number_is_dropped() {
     let mut pages = vec![page(0, vec![block("89", 800.0), block("prose", 100.0)])];
     drop_page_furniture(&mut pages);

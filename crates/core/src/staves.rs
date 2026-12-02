@@ -7,7 +7,7 @@
 //! `render_region` undoes.
 
 use crate::model::{Rect, Staff};
-use crate::raster::{Raster, INK_THRESHOLD};
+use crate::raster::Raster;
 
 /// Staff spacing accepted by the detector, in raster pixels.
 const STAFF_GAP_PX: (f32, f32) = (8.0, 32.0);
@@ -26,7 +26,7 @@ pub fn binarize(raster: &Raster) -> Vec<bool> {
     raster
         .data
         .iter()
-        .map(|&pixel| pixel < INK_THRESHOLD)
+        .map(|&pixel| pixel < raster.ink_threshold)
         .collect()
 }
 
@@ -110,7 +110,7 @@ pub fn staff_angle(raster: &Raster, staff: &Staff) -> f32 {
                 continue;
             }
             let value = raster.data[((y0 + y as u32) * raster.width + x) as usize];
-            if value < INK_THRESHOLD && darkest.is_none_or(|(best, _)| value < best) {
+            if value < raster.ink_threshold && darkest.is_none_or(|(best, _)| value < best) {
                 darkest = Some((value, y));
             }
         }
