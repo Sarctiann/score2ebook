@@ -4,6 +4,7 @@ pub mod classify;
 pub mod columns;
 pub mod epub;
 pub mod model;
+pub mod ocr;
 pub mod pdf;
 pub mod pipeline;
 pub mod project;
