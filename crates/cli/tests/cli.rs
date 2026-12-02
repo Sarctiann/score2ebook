@@ -14,7 +14,7 @@ fn write_fixture_to_dir() -> (tempfile::TempDir, PathBuf) {
 fn convert_writes_an_epub_file() {
     let (dir, pdf) = write_fixture_to_dir();
     let out = dir.path().join("book.epub");
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_score2ebook"))
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
         .args([
             "convert",
             pdf.to_str().unwrap(),
@@ -32,7 +32,7 @@ fn both_formats_write_distinct_files() {
     let (dir, pdf) = write_fixture_to_dir();
     let out = dir.path().join("book.epub");
 
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_score2ebook"))
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
         .args([
             "convert",
             pdf.to_str().unwrap(),
@@ -59,7 +59,7 @@ fn convert_writes_a_cbz_and_a_project_file() {
     let project = dir.path().join("book.score2ebook.json");
     let report = dir.path().join("report.json");
 
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_score2ebook"))
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
         .args([
             "convert",
             pdf.to_str().unwrap(),

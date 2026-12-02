@@ -1,12 +1,8 @@
 [package]
-name = "score2ebook-cli"
+name = "s2e"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-
-[[bin]]
-name = "score2ebook"
-path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"

@@ -11,7 +11,7 @@ use score2ebook_core::project::{Project, PROJECT_VERSION};
 use score2ebook_core::report;
 
 #[derive(Parser)]
-#[command(name = "score2ebook", version, about = "Music-theory PDF to reflowable EPUB")]
+#[command(name = "s2e", version, about = "Music-theory PDF to reflowable EPUB")]
 struct Cli {
     #[command(subcommand)]
     command: Command,

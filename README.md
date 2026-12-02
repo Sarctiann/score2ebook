@@ -27,7 +27,7 @@ bands, staff and system detection, per-system crops, text in reading order,
 EPUB 3 and CBZ. A 537-page book converts in about 40 seconds.
 
 ```bash
-cargo run --release -p score2ebook-cli -- convert book.pdf \
+cargo run --release -p s2e -- convert book.pdf \
   --out book.epub --format both --report report.json
 ```
 
