@@ -94,6 +94,7 @@ fn repeated_headings_do_not_become_chapters() {
             ),
             page(4, vec![heading("chapter two", 30.0), paragraph("e", 60.0)]),
         ],
+        chapters: vec![],
     };
 
     let book = score2ebook_core::pipeline::build_epub(&doc, &[]).unwrap();

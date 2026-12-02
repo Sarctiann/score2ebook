@@ -136,6 +136,7 @@ pub fn detect_pages(
             author: None,
         },
         pages,
+        chapters: Vec::new(),
     })
 }
 

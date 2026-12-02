@@ -67,6 +67,8 @@ pub enum PageKind {
 pub enum BlockKind {
     Prose,
     Heading,
+    /// A small page-top all-caps line: part of the page furniture, not content.
+    RunningHeader,
     Caption,
     Footnote,
 }
@@ -122,11 +124,23 @@ pub struct Page {
     pub absorbed_blocks: u32,
 }
 
+/// Where a chapter starts and what its nav entry says.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChapterMark {
+    pub page: u32,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     pub source: String,
     pub meta: Meta,
     pub pages: Vec<Page>,
+    /// One mark per chapter-start page, in page order. Empty for projects
+    /// written before chapter marks existed; the builder then falls back to
+    /// the heading-based derivation.
+    #[serde(default)]
+    pub chapters: Vec<ChapterMark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

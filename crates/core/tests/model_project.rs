@@ -47,6 +47,10 @@ fn sample_document() -> Document {
             ],
             absorbed_blocks: 0,
         }],
+        chapters: vec![ChapterMark {
+            page: 0,
+            title: "Chapter".to_owned(),
+        }],
     }
 }
 
@@ -72,6 +76,34 @@ fn round_trips_project_through_json() {
         back.doc.pages[0].regions[1].caption.as_deref(),
         Some("Ejemplo 3-31")
     );
+    assert_eq!(
+        back.doc.chapters,
+        vec![ChapterMark {
+            page: 0,
+            title: "Chapter".to_owned(),
+        }]
+    );
+}
+
+#[test]
+fn projects_without_chapters_load_with_no_marks() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.json");
+    std::fs::write(
+        &path,
+        r#"{
+          "version": 1,
+          "doc": {
+            "source": "",
+            "meta": {"title": "T", "author": null},
+            "pages": []
+          }
+        }"#,
+    )
+    .unwrap();
+
+    let project = Project::load(&path).unwrap();
+    assert!(project.doc.chapters.is_empty());
 }
 
 #[test]

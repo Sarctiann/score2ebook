@@ -23,6 +23,7 @@ fn doc(pages: Vec<Page>) -> Document {
             author: None,
         },
         pages,
+        chapters: vec![],
     }
 }
 
