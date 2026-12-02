@@ -31,12 +31,25 @@ pub fn binarize(raster: &Raster) -> Vec<bool> {
 }
 
 pub fn find_staves(raster: &Raster, column: Rect) -> Vec<Staff> {
-    let mut staves = detect(raster, column, 0.50, 0.80, 0.0);
+    find_staves_with_band(raster, column, 1)
+}
+
+/// Same detector, but each row looks `band` rows down for ink. Scans need a
+/// band of 2: their lines wander by a pixel, and a single row breaks the run.
+pub fn find_staves_with_band(raster: &Raster, column: Rect, band: u32) -> Vec<Staff> {
+    let mut staves = detect(raster, column, 0.50, 0.80, 0.0, band);
 
     // Fragments (pickups) live in the same column as ordinary staves, so this
     // pass always runs; results already found by the strict pass are dropped,
     // and so is anything wide or stacked enough to be a false positive.
-    for fragment in detect(raster, column, FRAGMENT_RUN, FRAGMENT_OVERLAP, FRAGMENT_MIN_X) {
+    for fragment in detect(
+        raster,
+        column,
+        FRAGMENT_RUN,
+        FRAGMENT_OVERLAP,
+        FRAGMENT_MIN_X,
+        band,
+    ) {
         let width = fragment.x1 - fragment.x0;
         if width >= column.width() * MIN_WIDTH_FRACTION {
             continue;
@@ -165,6 +178,7 @@ fn detect(
     min_run_fraction: f32,
     min_overlap: f32,
     min_x_fraction: f32,
+    band: u32,
 ) -> Vec<Staff> {
     let (x0, y0, x1, y1) = raster.pixel_bounds(column);
     if x1 <= x0 || y1 <= y0 {
@@ -173,7 +187,7 @@ fn detect(
     let column_width = (x1 - x0) as f32;
     let min_run = (column_width * min_run_fraction).max(1.0) as u32;
 
-    let rows = line_rows(raster, x0, x1, y0, y1, min_run);
+    let rows = line_rows(raster, x0, x1, y0, y1, min_run, band);
     let lines = merge_rows(rows);
 
     let mut staves = Vec::new();
@@ -190,13 +204,23 @@ fn detect(
     staves
 }
 
-fn line_rows(raster: &Raster, x0: u32, x1: u32, y0: u32, y1: u32, min_run: u32) -> Vec<LineRow> {
+fn line_rows(
+    raster: &Raster,
+    x0: u32,
+    x1: u32,
+    y0: u32,
+    y1: u32,
+    min_run: u32,
+    band: u32,
+) -> Vec<LineRow> {
+    let band = band.max(1);
     let mut rows = Vec::new();
     for y in y0..y1 {
         let mut best: (u32, u32) = (0, 0);
         let mut run_start: Option<u32> = None;
         for x in x0..x1 {
-            if raster.is_ink(x, y) {
+            let ink = (0..band).any(|dy| y + dy < y1 && raster.is_ink(x, y + dy));
+            if ink {
                 run_start.get_or_insert(x);
             } else if let Some(start) = run_start.take() {
                 if x - start > best.0 {

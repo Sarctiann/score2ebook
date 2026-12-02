@@ -6,8 +6,9 @@ use crate::staves::staff_angle;
 
 /// A staff is four spaces tall; every threshold is expressed in those units.
 const STAFF_HEIGHT_SPACES: f32 = 4.0;
-/// Staves closer than this share a system (a bracketed piano system).
-const GROUP_GAP_STAFF_HEIGHTS: f32 = 1.5;
+/// Staves closer than this share a system (a bracketed piano system). Scans
+/// have a wider grand-staff gap than the born-digital book, so 2.0.
+const GROUP_GAP_STAFF_HEIGHTS: f32 = 2.0;
 /// Separate systems closer than this are candidates for merging.
 const MERGE_GAP_STAFF_HEIGHTS: f32 = 4.0;
 /// A merged system may not exceed this fraction of one screen.

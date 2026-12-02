@@ -3,10 +3,41 @@ mod common;
 use std::path::Path;
 
 use score2ebook_core::columns::detect_columns;
-use score2ebook_core::model::Staff;
+use score2ebook_core::model::{Rect, Staff};
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::raster::{page_raster, Raster};
-use score2ebook_core::staves::{find_staves, staff_angle};
+use score2ebook_core::staves::{find_staves, find_staves_with_band, staff_angle};
+
+#[test]
+fn a_two_row_band_bridges_a_one_pixel_step() {
+    let (width, height) = (400u32, 300u32);
+    let mut data = vec![255u8; (width * height) as usize];
+    for line in 0..5 {
+        let base = 100 + line * 12;
+        for x in 0..width {
+            // The line wanders between two rows, as a scanned one does: each
+            // single row is dotted, but a two-row band is continuous.
+            let y = base + (x % 2) as u32;
+            data[(y * width + x) as usize] = 0;
+        }
+    }
+    let raster = Raster {
+        width,
+        height,
+        data,
+        dpi: 200.0,
+        scale: 200.0 / 72.0,
+    };
+    let column = Rect::new(
+        0.0,
+        0.0,
+        width as f32 / raster.scale,
+        height as f32 / raster.scale,
+    );
+
+    assert!(find_staves(&raster, column).is_empty());
+    assert_eq!(find_staves_with_band(&raster, column, 2).len(), 1);
+}
 
 fn raster_and_staves(path: &Path) -> (Raster, Vec<Staff>) {
     let doc = PdfDoc::open(path).unwrap();
