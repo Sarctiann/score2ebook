@@ -21,7 +21,7 @@ still missing and where it is specified.
 - [ ] Extract the italic subtitle when it is typeset separately: the nav says
       `CAPÍTULO CUATRO`, not `CAPÍTULO CUATRO — Cómo practicar las escalas`.
       Some chapters already carry it (`CAPÍTULO UNO Teoría básica`).
-- [ ] Chapter 12 is a scanned page, so it gets no mark until Phase 2.
+- [ ] Chapter 12 is a scanned page; confirm its OCR heading reaches the nav.
 - [ ] Cosmetic: the cover title loses the space (`TEORÍADEL JAZZ`) and the
       glossary title keeps its leading `&`. Both come from the letter-spacing
       rebuild and the page furniture; clean them in `chapters::collect`.
@@ -42,13 +42,18 @@ still missing and where it is specified.
 `s2e preview --pages ...` shows the PDF page and its EPUB content side by side;
 use it for the checks above instead of loading the EPUB on the device.
 
-## Phase 2 — scanned books
+## Scanned quality
 
-- [ ] Install Tesseract `spa` traineddata.
-- [ ] Write `docs/superpowers/plans/YYYY-MM-DD-score2ebook-phase2-scans.md`.
-- [ ] OCR module with Tesseract `spa`, page-kind branch in the pipeline, margin
-      masking for spiral holes, real deskew before staff detection.
-- [ ] Acceptance against a scanned book.
+- [ ] Sample OCR errors on prose pages and decide between `tessdata_fast` and
+      `tessdata_best`.
+- [ ] Some low-contrast systems are missed (the top example on printed page 89
+      is one). Tune the run threshold, band or per-page binarisation.
+- [ ] Scans vary between 150 and 200 dpi; narrow systems stop below the 1400 px
+      target. Confirm the crops are legible on the device.
+- [ ] Full-conversion check of scanned chapter marks and dropped running
+      headers; the acceptance sample only covers printed pages 25–35.
+- [ ] The pre-existing OCR layer is ignored. Keep it as a layout hint only if
+      Tesseract's boxes prove insufficient.
 
 ## Phase 3 — review UI and Tauri
 
