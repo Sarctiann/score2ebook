@@ -32,6 +32,7 @@ fn sample_document() -> Document {
             regions: vec![
                 Region {
                     id: 1,
+                    kind: RegionKind::Score,
                     rect: Rect::new(40.0, 290.0, 440.0, 340.0),
                     system_ids: vec![0],
                     caption: None,
@@ -39,6 +40,7 @@ fn sample_document() -> Document {
                 },
                 Region {
                     id: 2,
+                    kind: RegionKind::Score,
                     rect: Rect::new(40.0, 400.0, 440.0, 450.0),
                     system_ids: vec![],
                     caption: Some("Ejemplo 3-31".to_owned()),
@@ -58,6 +60,19 @@ fn sample_document() -> Document {
 
 fn project_path(dir: &Path) -> std::path::PathBuf {
     dir.join("book.score2ebook.json")
+}
+
+#[test]
+fn a_region_without_kind_loads_as_a_score() {
+    let json = r#"{
+        "id": 3,
+        "rect": {"x0": 1.0, "y0": 2.0, "x1": 3.0, "y1": 4.0},
+        "system_ids": [],
+        "caption": null,
+        "source": "auto"
+    }"#;
+    let region: Region = serde_json::from_str(json).unwrap();
+    assert_eq!(region.kind, RegionKind::Score);
 }
 
 #[test]

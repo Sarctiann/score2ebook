@@ -4,7 +4,7 @@
 //! The load-bearing rule lives here: chord symbols, lyrics, dynamics and note
 //! names are part of the picture, not text.
 
-use crate::model::{Rect, Region, RegionSource, System, TextBlock};
+use crate::model::{Rect, Region, RegionKind, RegionSource, System, TextBlock};
 use crate::raster::Raster;
 
 /// Extra vertical room on each side, in staff heights.
@@ -57,6 +57,7 @@ pub fn build_regions(
 
         regions.push(Region {
             id: regions.len() as u32 + 1,
+            kind: RegionKind::Score,
             rect,
             system_ids: vec![index as u32],
             caption: None,

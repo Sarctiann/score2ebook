@@ -53,6 +53,28 @@ fn a_valid_region_replacement_is_saved() {
 }
 
 #[test]
+fn an_edit_cannot_turn_a_figure_into_a_score() {
+    let (_dir, mut editor) = editor();
+    let figure = br#"[{"id":99,"kind":"figure","rect":{"x0":40.0,"y0":40.0,"x1":300.0,"y1":100.0},"system_ids":[],"caption":null,"source":"manual"}]"#;
+    assert_eq!(
+        editor.respond("PUT", "/api/page/0/regions", figure).status,
+        200
+    );
+
+    let without_kind = br#"[{"id":99,"rect":{"x0":40.0,"y0":40.0,"x1":300.0,"y1":100.0},"system_ids":[],"caption":null,"source":"manual"}]"#;
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/regions", without_kind)
+            .status,
+        200
+    );
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    assert_eq!(page["regions"][0]["kind"], "figure");
+}
+
+#[test]
 fn export_follows_the_destination_extension() {
     let dir = tempfile::tempdir().unwrap();
     let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChords);

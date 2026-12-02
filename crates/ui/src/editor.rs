@@ -11,7 +11,7 @@ use anyhow::{bail, Result};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::{escape, write_epub, STYLE};
 use score2ebook_core::model::{
-    BlockKind, Document, Page as ModelPage, PageKind, Region, RegionSource,
+    BlockKind, Document, Page as ModelPage, PageKind, Region, RegionKind, RegionSource,
 };
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, render_all, render_page_crops};
@@ -225,25 +225,31 @@ impl Editor {
                 return Response::text(400, error.to_string());
             }
 
-            let existing: HashMap<u32, (RegionSource, Vec<u32>, Option<String>)> = page
+            let existing: HashMap<u32, (RegionSource, RegionKind, Vec<u32>, Option<String>)> = page
                 .regions
                 .iter()
                 .map(|region| {
                     (
                         region.id,
-                        (region.source, region.system_ids.clone(), region.caption.clone()),
+                        (
+                            region.source,
+                            region.kind,
+                            region.system_ids.clone(),
+                            region.caption.clone(),
+                        ),
                     )
                 })
                 .collect();
 
             for region in &mut incoming {
                 match existing.get(&region.id) {
-                    Some((source, systems, caption)) => {
+                    Some((source, kind, systems, caption)) => {
                         region.source = if *source == RegionSource::Manual {
                             RegionSource::Manual
                         } else {
                             RegionSource::Edited
                         };
+                        region.kind = *kind;
                         region.system_ids = systems.clone();
                         region.caption = caption.clone();
                     }

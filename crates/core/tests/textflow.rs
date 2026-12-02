@@ -3,7 +3,7 @@ mod common;
 use std::path::Path;
 
 use score2ebook_core::columns::detect_columns;
-use score2ebook_core::model::{BlockKind, Rect, Region, RegionSource, TextBlock};
+use score2ebook_core::model::{BlockKind, Rect, Region, RegionKind, RegionSource, TextBlock};
 use score2ebook_core::pdf::{PdfDoc, Word};
 use score2ebook_core::raster::page_raster;
 use score2ebook_core::regions::{attach_captions, build_regions};
@@ -212,6 +212,7 @@ fn page_citing_example() -> Page {
 fn absorb_returns_the_blocks_that_left_the_text_flow() {
     let region = Region {
         id: 1,
+        kind: RegionKind::Score,
         rect: Rect::new(40.0, 40.0, 300.0, 100.0),
         system_ids: vec![],
         caption: None,
@@ -333,6 +334,55 @@ fn an_uncited_caption_appears_once() {
         })
         .collect();
     assert_eq!(captions.len(), 1, "caption emitted twice: {flow:?}");
+}
+
+#[test]
+fn a_figure_absorbs_every_block_it_touches() {
+    let blocks = vec![
+        TextBlock {
+            rect: Rect::new(10.0, 10.0, 60.0, 20.0),
+            text: "Ejemplo 9-9".to_owned(),
+            kind: BlockKind::Caption,
+        },
+        TextBlock {
+            rect: Rect::new(10.0, 30.0, 60.0, 40.0),
+            text: "prosa".to_owned(),
+            kind: BlockKind::Prose,
+        },
+    ];
+    let figure = Region {
+        id: 1,
+        kind: RegionKind::Figure,
+        rect: Rect::new(0.0, 0.0, 80.0, 80.0),
+        system_ids: Vec::new(),
+        caption: None,
+        source: RegionSource::Auto,
+    };
+
+    let (kept, dropped) = absorb(blocks, &[figure]);
+    assert!(kept.is_empty(), "figure left text behind: {kept:?}");
+    assert_eq!(dropped.len(), 2);
+}
+
+#[test]
+fn a_score_region_keeps_its_caption_as_text() {
+    let blocks = vec![TextBlock {
+        rect: Rect::new(10.0, 10.0, 60.0, 20.0),
+        text: "Ejemplo 9-9".to_owned(),
+        kind: BlockKind::Caption,
+    }];
+    let score = Region {
+        id: 1,
+        kind: RegionKind::Score,
+        rect: Rect::new(0.0, 0.0, 80.0, 80.0),
+        system_ids: vec![0],
+        caption: None,
+        source: RegionSource::Auto,
+    };
+
+    let (kept, dropped) = absorb(blocks, &[score]);
+    assert_eq!(kept.len(), 1);
+    assert!(dropped.is_empty());
 }
 
 #[test]

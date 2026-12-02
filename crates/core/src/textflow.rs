@@ -1,7 +1,7 @@
 //! Text: blocks, reading order, absorption into score regions and figure
 //! anchoring.
 
-use crate::model::{BlockKind, Rect, Region, TextBlock};
+use crate::model::{BlockKind, Rect, Region, RegionKind, TextBlock};
 use crate::pdf::Word;
 
 /// Where a figure lands relative to the prose.
@@ -184,8 +184,9 @@ fn overlap_ratio(a: &Rect, b: &Rect) -> f32 {
 
 /// Drops the blocks that belong to a score: the ones whose centre fell inside a
 /// region, and the notation labels that straddle a crop edge (`4a justa` sits a
-/// few points inside the staff crop). Captions never go: they are text by
-/// definition.
+/// few points inside the staff crop). Captions never go with a score: they are
+/// text by definition. A figure is the opposite: it owns every block it covers,
+/// captions included.
 pub fn absorb(
     blocks: Vec<TextBlock>,
     regions: &[Region],
@@ -194,7 +195,12 @@ pub fn absorb(
     let mut dropped = Vec::new();
 
     for block in blocks {
-        if block.kind == BlockKind::Caption || !belongs_to_score(&block, regions) {
+        let in_figure = regions.iter().any(|region| {
+            region.kind == RegionKind::Figure && region.rect.intersects(&block.rect)
+        });
+        if !in_figure
+            && (block.kind == BlockKind::Caption || !belongs_to_score(&block, regions))
+        {
             kept.push(block);
         } else {
             dropped.push(block);
@@ -207,23 +213,27 @@ pub fn absorb(
 fn belongs_to_score(block: &TextBlock, regions: &[Region]) -> bool {
     let (cx, cy) = block.rect.centre();
 
-    regions.iter().any(|region| {
-        let centre_inside = cx >= region.rect.x0
-            && cx <= region.rect.x1
-            && cy >= region.rect.y0
-            && cy <= region.rect.y1;
-        if centre_inside {
-            return true;
-        }
+    regions
+        .iter()
+        .filter(|region| region.kind == RegionKind::Score)
+        .any(|region| {
+            let centre_inside = cx >= region.rect.x0
+                && cx <= region.rect.x1
+                && cy >= region.rect.y0
+                && cy <= region.rect.y1;
+            if centre_inside {
+                return true;
+            }
 
-        let horizontal =
-            block.rect.x1.min(region.rect.x1) - block.rect.x0.max(region.rect.x0);
-        let vertical = block.rect.y1.min(region.rect.y1) - block.rect.y0.max(region.rect.y0);
-        let mostly_horizontal = horizontal / block.rect.width().max(f32::EPSILON) > 0.5;
-        let straddles = vertical / block.rect.height().max(f32::EPSILON) >= 0.25;
+            let horizontal =
+                block.rect.x1.min(region.rect.x1) - block.rect.x0.max(region.rect.x0);
+            let vertical =
+                block.rect.y1.min(region.rect.y1) - block.rect.y0.max(region.rect.y0);
+            let mostly_horizontal = horizontal / block.rect.width().max(f32::EPSILON) > 0.5;
+            let straddles = vertical / block.rect.height().max(f32::EPSILON) >= 0.25;
 
-        mostly_horizontal && straddles
-    })
+            mostly_horizontal && straddles
+        })
 }
 
 /// Column-aware reading order: all of column 1, then column 2.

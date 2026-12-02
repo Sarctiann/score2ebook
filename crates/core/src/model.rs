@@ -102,9 +102,21 @@ pub enum RegionSource {
     Manual,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionKind {
+    /// A system plus the notation hanging off it.
+    #[default]
+    Score,
+    /// A figure, diagram or photo: an image that owns every block it covers.
+    Figure,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Region {
     pub id: u32,
+    #[serde(default)]
+    pub kind: RegionKind,
     pub rect: Rect,
     pub system_ids: Vec<u32>,
     pub caption: Option<String>,
