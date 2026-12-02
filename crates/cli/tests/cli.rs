@@ -152,6 +152,46 @@ fn pages_flag_rejects_a_page_past_the_end() {
 }
 
 #[test]
+fn preview_serves_the_shell_over_http() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+
+    let (dir, pdf) = write_pages_fixture_to_dir(2);
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "preview",
+            pdf.to_str().unwrap(),
+            "--pages",
+            "1",
+            "--port",
+            "0",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert!(line.starts_with("preview: http://127.0.0.1:"), "{line:?}");
+    let url = line
+        .trim()
+        .trim_start_matches("preview: ")
+        .trim_end_matches('/');
+    let address = url.trim_start_matches("http://");
+
+    let mut stream = TcpStream::connect(address).unwrap();
+    write!(stream, "GET / HTTP/1.1\r\nHost: {address}\r\n\r\n").unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains("s2e preview"), "{response}");
+
+    child.kill().unwrap();
+    drop(dir);
+}
+
+#[test]
 fn convert_writes_a_cbz_and_a_project_file() {
     let (dir, pdf) = write_fixture_to_dir();
     let out = dir.path().join("book.cbz");

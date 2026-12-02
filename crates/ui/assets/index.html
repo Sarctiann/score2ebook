@@ -30,7 +30,11 @@
     }
     .pane.right { background: #5b5b5b; align-items: center; }
     #pdfimg { max-width: 100%; height: auto; background: #fff; box-shadow: 0 2px 10px #0005; }
-    #epub { background: #fff; border: 0; box-shadow: 0 2px 16px #0007; flex: none; }
+    #frame-wrap { position: relative; flex: none; }
+    #epub {
+      position: absolute; left: 0; top: 0; transform-origin: top left;
+      background: #fff; border: 0; box-shadow: 0 2px 16px #0007;
+    }
     .notice {
       position: absolute; top: 16px; left: 16px; padding: 8px 10px;
       background: #fff; border: 1px solid #ccc; border-radius: 6px;
@@ -57,7 +61,9 @@
       <div id="notice" class="notice" hidden></div>
     </section>
     <section class="pane right">
-      <iframe id="epub" title="EPUB"></iframe>
+      <div id="frame-wrap">
+        <iframe id="epub" title="EPUB"></iframe>
+      </div>
     </section>
   </main>
   <script>
@@ -83,6 +89,7 @@
       });
 
       $("total").textContent = "/ " + state.meta.pages.length;
+      window.onresize = render;
       render();
     }
 
@@ -134,11 +141,25 @@
       const preset =
         state.meta.presets.find((candidate) => candidate.id === state.preset) ||
         state.meta.presets[0];
+      const width =
+        state.orientation === "portrait" ? preset.width : preset.height;
+      const height =
+        state.orientation === "portrait" ? preset.height : preset.width;
+
       const frame = $("epub");
-      frame.style.width =
-        (state.orientation === "portrait" ? preset.width : preset.height) + "px";
-      frame.style.height =
-        (state.orientation === "portrait" ? preset.height : preset.width) + "px";
+      const wrap = $("frame-wrap");
+      const pane = frame.closest(".pane");
+      const ratio = Math.min(
+        1,
+        (pane.clientWidth - 28) / width,
+        (pane.clientHeight - 28) / height
+      );
+
+      frame.style.width = width + "px";
+      frame.style.height = height + "px";
+      frame.style.transform = "scale(" + ratio + ")";
+      wrap.style.width = Math.round(width * ratio) + "px";
+      wrap.style.height = Math.round(height * ratio) + "px";
 
       const notice = $("notice");
       if (location.has_content && location.anchor) {

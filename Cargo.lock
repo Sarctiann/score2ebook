@@ -1606,6 +1606,7 @@ dependencies = [
  "clap",
  "score2ebook-core",
  "score2ebook-testkit",
+ "score2ebook-ui",
  "serde_json",
  "tempfile",
 ]

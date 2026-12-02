@@ -14,15 +14,6 @@ still missing and where it is specified.
       `render_all` 15 s, EPUB assembly 0.5 s. A debug build is ~20× slower, so
       the README insists on `--release`.
 
-## Column detection on the real book
-
-- [ ] Confirm whether the target born-digital book actually has two-column text pages.
-      Current output never detects more than one band.
-- [ ] If it does, calibrate `MIN_BAND` and the gutter window against real
-      pages, and add a corpus assertion with a known two-column page.
-- [ ] If it does not, fix the design doc: the "two-column pages with figures in
-      the left column" claim is then wrong for this book.
-
 ## Chapter detection
 
 - [ ] Split chapters on headings using PDF outline when present, otherwise
@@ -41,6 +32,9 @@ still missing and where it is specified.
       fragment pass) are now included, so the crop count went up; confirm the
       extra ones are music and not table rows.
 - [ ] Read three chapters on the Bigme and note failures (manual acceptance).
+
+`s2e preview --pages ...` shows the PDF page and its EPUB content side by side;
+use it for the checks above instead of loading the EPUB on the device.
 
 ## Phase 2 — scanned books
 

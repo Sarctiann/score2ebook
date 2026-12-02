@@ -35,8 +35,22 @@ Always convert with `--release`: the pixel loops are roughly 20× slower in a
 debug build (22 minutes instead of 40 seconds for that book).
 
 Options: `--format epub|cbz|both`, `--dpi N` (native render dpi for crops),
+`--pages <spec>` (only these physical pages, e.g. `1-10` or `12,40,45-48`),
 `--project <json>` (save or reuse the detection decisions), `--reuse`,
 `--report <json>` (pages, regions, absorbed blocks, flags).
+
+## Preview
+
+`s2e preview` serves a local, read-only page with the PDF page on the left and
+the EPUB content it produced on the right, scrolled to that page. Device
+buttons switch between 6", 7" and 10" viewports, portrait or landscape.
+
+```bash
+cargo run --release -p s2e -- preview book.pdf --pages 100-125
+```
+
+It prints the URL and waits; the browser is not opened for you. Scanned pages
+show their PDF but no EPUB content until Phase 2.
 
 ## How it works
 

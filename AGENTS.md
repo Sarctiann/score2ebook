@@ -55,5 +55,6 @@ plan first, then the code.
 ```bash
 cargo test --workspace
 cargo run --release -p s2e -- convert <pdf> --out book.epub --format both
+cargo run --release -p s2e -- preview <pdf> --pages 100-125
 SCORE2EBOOK_CORPUS=/path/to/book.pdf cargo test -p score2ebook-core --test corpus
 ```

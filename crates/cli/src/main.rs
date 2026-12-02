@@ -1,10 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::write_epub;
+use score2ebook_core::model::Document;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, detect_pages, render_all, Options};
 use score2ebook_core::project::{Project, PROJECT_VERSION};
@@ -40,6 +41,17 @@ enum Command {
         #[arg(long)]
         report: Option<PathBuf>,
     },
+    /// Serve a local, read-only two-pane preview of the converted book.
+    Preview {
+        pdf: PathBuf,
+        /// Preview only these physical pages, e.g. 1-10 or 12,40,45-48.
+        #[arg(long)]
+        pages: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        #[arg(long, default_value_t = 110.0)]
+        dpi: f32,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -71,6 +83,12 @@ fn run() -> Result<()> {
             pages,
             report: report_path,
         } => convert(pdf, out, format, dpi, project, reuse, pages, report_path),
+        Command::Preview {
+            pdf,
+            pages,
+            port,
+            dpi,
+        } => preview(pdf, pages, port, dpi),
     }
 }
 
@@ -89,10 +107,7 @@ fn convert(
         dpi,
         ..Options::default()
     };
-    let selection = pages
-        .as_deref()
-        .map(PageSelection::parse)
-        .transpose()?;
+    let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
 
     let reusing = matches!(
         (&project_path, reuse),
@@ -109,16 +124,7 @@ fn convert(
         detect_pages(&doc, &options, selection.as_ref())?
     };
 
-    if document.source.is_empty() {
-        document.source = pdf_path.display().to_string();
-    }
-    if document.meta.title.is_empty() {
-        document.meta.title = pdf_path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or("score2ebook")
-            .to_owned();
-    }
+    fill_metadata(&mut document, &pdf_path);
 
     let crops = render_all(&doc, &document, &options)?;
 
@@ -157,4 +163,35 @@ fn convert(
     }
 
     Ok(())
+}
+
+fn preview(pdf_path: PathBuf, pages: Option<String>, port: u16, dpi: f32) -> Result<()> {
+    let pdf = PdfDoc::open(&pdf_path)?;
+    let options = Options {
+        dpi,
+        ..Options::default()
+    };
+    let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
+
+    let mut document = detect_pages(&pdf, &options, selection.as_ref())?;
+    fill_metadata(&mut document, &pdf_path);
+
+    let crops = render_all(&pdf, &document, &options)?;
+    let book = build_epub(&document, &crops)?;
+    let preview = score2ebook_ui::Preview::new(pdf, document, book, dpi);
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    preview.serve(addr)
+}
+
+fn fill_metadata(document: &mut Document, pdf_path: &Path) {
+    if document.source.is_empty() {
+        document.source = pdf_path.display().to_string();
+    }
+    if document.meta.title.is_empty() {
+        document.meta.title = pdf_path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("score2ebook")
+            .to_owned();
+    }
 }
