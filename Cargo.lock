@@ -1654,6 +1654,7 @@ dependencies = [
  "score2ebook-testkit",
  "serde_json",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

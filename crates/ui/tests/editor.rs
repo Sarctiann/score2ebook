@@ -53,6 +53,32 @@ fn a_valid_region_replacement_is_saved() {
 }
 
 #[test]
+fn export_follows_the_destination_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChords);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let out = dir.path().join("book.cbz");
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        out.clone(),
+    );
+
+    let response = editor.respond("POST", "/api/export", &[]);
+    assert_eq!(response.status, 200);
+
+    let file = std::fs::File::open(&out).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    assert!(zip.by_name("ComicInfo.xml").is_ok());
+    assert!(zip.by_name("mimetype").is_err());
+}
+
+#[test]
 fn a_page_preview_uses_the_epub_style_and_the_edited_crops() {
     let (_dir, mut editor) = editor();
     let response = editor.respond("GET", "/api/page/0/preview", &[]);

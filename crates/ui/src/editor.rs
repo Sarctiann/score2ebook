@@ -8,12 +8,13 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{bail, Result};
+use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::{escape, write_epub, STYLE};
 use score2ebook_core::model::{
     BlockKind, Document, Page as ModelPage, PageKind, Region, RegionSource,
 };
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::{build_epub, render_all, render_page_crops};
+use score2ebook_core::pipeline::{build_epub, cbz_pages, render_all, render_page_crops};
 use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
 use score2ebook_core::render::encode_png;
 use score2ebook_core::scan;
@@ -394,8 +395,18 @@ impl Editor {
         let rendered = (|| -> Result<()> {
             let options = self.settings.to_options();
             let crops = render_all(&self.pdf, &self.doc, &options)?;
-            let book = build_epub(&self.doc, &crops)?;
-            write_epub(&book, &self.out_path)?;
+            let is_cbz = self
+                .out_path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("cbz"));
+
+            if is_cbz {
+                let images = cbz_pages(&self.doc, &crops)?;
+                write_cbz(&images, &self.out_path)?;
+            } else {
+                let book = build_epub(&self.doc, &crops)?;
+                write_epub(&book, &self.out_path)?;
+            }
             Ok(())
         })();
 
