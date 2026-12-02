@@ -10,9 +10,9 @@ still missing and where it is specified.
 - [ ] Render pages at the largest scale the page's crops need instead of a flat
       300 dpi, if conversions still feel slow. Do not touch PNG compression: it
       is 0.5 s of the total and it is an output invariant.
-      Measured on a 537-page born-digital book (release): detect 12 s,
-      `render_all` 15 s, EPUB assembly 0.5 s. A debug build is ~20× slower, so
-      the README insists on `--release`.
+      Measured on the 537-page born-digital book (release, current code):
+      54 s total, including OCR on its 21 scanned pages. A debug build is ~20×
+      slower, so the README insists on `--release`.
 
 ## Chapter titles
 
@@ -21,19 +21,22 @@ still missing and where it is specified.
 - [ ] Extract the italic subtitle when it is typeset separately: the nav says
       `CAPÍTULO CUATRO`, not `CAPÍTULO CUATRO — Cómo practicar las escalas`.
       Some chapters already carry it (`CAPÍTULO UNO Teoría básica`).
-- [ ] Chapter 12 is a scanned page; confirm its OCR heading reaches the nav.
+- [ ] Chapter 12 (printed pages 259–260) is scanned and its OCR heading does
+      not reach the nav; the full conversion skips from CAPÍTULO ONCE to
+      CAPÍTULO TRECE. Check the scan's text and heading on those pages.
 - [ ] Cosmetic: the cover title loses the space (`TEORÍADEL JAZZ`) and the
       glossary title keeps its leading `&`. Both come from the letter-spacing
       rebuild and the page furniture; clean them in `chapters::collect`.
 
 ## Quality checks on the converted book
 
-- [ ] 183 pages produce no regions. Verify none of them is a music page that
+- [ ] 181 pages produce no regions. Verify none of them is a music page that
       detection missed; the report only flags pages that had systems.
 - [ ] Check that front matter, index and title pages still emit their text.
-- [ ] 98 regions still raise `region_overlaps_text` on the real book. Sample
-      them: if they are notation labels the crop keeps duplicating text; if they
-      are prose, the crop is cutting a line.
+- [ ] 98 regions still raise `region_overlaps_text` on the real book, plus one
+      `region_aspect_outlier`. Sample them: if they are notation labels the crop
+      keeps duplicating text; if they are prose, the crop is cutting a line.
+      The 21 scanned pages now process, so no page is flagged `ScannedSkipped`.
 - [ ] Eyeball a sample of crops per chapter: narrow staves (found only by the
       fragment pass) are now included, so the crop count went up; confirm the
       extra ones are music and not table rows.
@@ -50,8 +53,9 @@ use it for the checks above instead of loading the EPUB on the device.
       is one). Tune the run threshold, band or per-page binarisation.
 - [ ] Scans vary between 150 and 200 dpi; narrow systems stop below the 1400 px
       target. Confirm the crops are legible on the device.
-- [ ] Full-conversion check of scanned chapter marks and dropped running
-      headers; the acceptance sample only covers printed pages 25–35.
+- [ ] Full-conversion check of the scanned book's chapter marks and dropped
+      running headers; the acceptance sample only covers printed pages 25–35.
+      Chapter 12 of the other book is a concrete miss (see Chapter titles).
 - [ ] The pre-existing OCR layer is ignored. Keep it as a layout hint only if
       Tesseract's boxes prove insufficient.
 

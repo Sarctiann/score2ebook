@@ -24,8 +24,9 @@ Only surrounding prose (and the "Ejemplo 3-31" caption) stays as text.
 
 Born-digital books work end to end: page classification, column bands, staff
 and system detection, per-system crops, text in reading order, EPUB 3 and CBZ.
-A 537-page book converts in about 40 seconds. Scanned books take the same path
-after a deskew and margin mask, with Tesseract Spanish supplying the text.
+A 537-page book converts in about a minute, including OCR on its scanned pages.
+Scanned books take the same path after a deskew and margin mask, with Tesseract
+Spanish supplying the text.
 
 ```bash
 cargo run --release -p s2e -- convert book.pdf \
