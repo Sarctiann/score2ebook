@@ -319,6 +319,23 @@ fn cited_figure_carries_its_caption() {
 }
 
 #[test]
+fn an_uncited_caption_appears_once() {
+    let fixture = common::build_fixture(common::FixtureKind::WithCaption);
+    let page = page_of(fixture.path());
+    let order: Vec<usize> = (0..page.blocks.len()).collect();
+    let flow = anchor_figures(&page.blocks, &order, &page.regions);
+
+    let captions: Vec<_> = flow
+        .iter()
+        .filter(|item| match item {
+            FlowItem::Text { block } => page.blocks[*block].text.trim() == "Ejemplo 3-31",
+            FlowItem::Figure { .. } => false,
+        })
+        .collect();
+    assert_eq!(captions.len(), 1, "caption emitted twice: {flow:?}");
+}
+
+#[test]
 fn caption_is_classified_and_not_duplicated() {
     let page = page_citing_example();
     let captions: Vec<_> = page

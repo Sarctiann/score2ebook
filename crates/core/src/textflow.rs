@@ -295,12 +295,14 @@ pub fn anchor_figures(
         }
 
         // The caption belongs to the example, not to its reading position above
-        // the staff: emit it right before the image, and only once.
+        // the staff: emit it right before the image, and only once. When nothing
+        // cites the example, the caption is the block being visited: it has just
+        // been pushed, so do not push it a second time.
         if let Some(caption_index) = blocks.iter().position(|block| {
             block.kind == BlockKind::Caption
                 && parse_example(&block.text).is_some_and(|caption| caption == reference)
         }) {
-            if !consumed[caption_index] {
+            if caption_index != index && !consumed[caption_index] {
                 flow.push(FlowItem::Text {
                     block: caption_index,
                 });
