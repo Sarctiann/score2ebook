@@ -273,6 +273,51 @@ fn running_headers_never_reach_the_epub() {
 }
 
 #[test]
+fn a_scanned_page_yields_text_and_a_crop() {
+    if !common::tesseract_has_spanish() {
+        eprintln!("spa traineddata is not installed; skipping");
+        return;
+    }
+    let f = common::build_scanned_fixture();
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let doc = detect(&pdf, &Options::default()).unwrap();
+    let page = &doc.pages[0];
+    assert_eq!(page.kind, PageKind::Scanned);
+    assert!(!page.text.is_empty(), "no OCR text");
+    assert!(!page.regions.is_empty(), "no staff regions");
+
+    let crops = score2ebook_core::pipeline::render_all(&pdf, &doc, &Options::default()).unwrap();
+    assert!(!crops.is_empty());
+    assert_eq!(crops[0].1.width, 1400);
+}
+
+#[test]
+fn a_blank_scan_produces_no_text_and_no_region() {
+    if !common::tesseract_has_spanish() {
+        return;
+    }
+    let f = common::build_blank_scanned_fixture();
+    let doc = detect(&PdfDoc::open(f.path()).unwrap(), &Options::default()).unwrap();
+    assert_eq!(doc.pages[0].kind, PageKind::Scanned);
+    assert!(doc.pages[0].text.is_empty());
+    assert!(doc.pages[0].regions.is_empty());
+}
+
+#[test]
+fn a_processed_scan_is_not_flagged_as_skipped() {
+    if !common::tesseract_has_spanish() {
+        return;
+    }
+    let f = common::build_scanned_fixture();
+    let doc = detect(&PdfDoc::open(f.path()).unwrap(), &Options::default()).unwrap();
+    let summary = report::summary(&doc);
+    assert!(!summary
+        .flags
+        .iter()
+        .any(|flag| flag.kind == report::FlagKind::ScannedSkipped));
+}
+
+#[test]
 fn a_real_page_yields_one_clean_chapter_mark() {
     let f = common::build_fixture(common::FixtureKind::ChapterPage);
     let doc = detect(&PdfDoc::open(f.path()).unwrap(), &Options::default()).unwrap();

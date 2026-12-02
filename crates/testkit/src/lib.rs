@@ -4,8 +4,10 @@
 //! from deterministic geometry: A4 pages, a base-14 font and 1 pt rules.
 
 use anyhow::{Context, Result};
-use mupdf::pdf::{InsertFontOptions, PdfDocument};
-use mupdf::Size;
+use mupdf::pdf::{
+    InsertFontOptions, InsertImageOptions, PageImageSource, PdfDocument,
+};
+use mupdf::{Colorspace, Matrix, Size};
 use tempfile::NamedTempFile;
 
 const PAGE_HEIGHT: f32 = 842.0;
@@ -58,6 +60,70 @@ pub enum FixtureKind {
 /// Writes the fixture to a temporary file that is deleted when dropped.
 pub fn build_fixture(kind: FixtureKind) -> NamedTempFile {
     build(kind).expect("synthetic fixture should build")
+}
+
+/// A one-page PDF whose only content is a 150 dpi raster image of a title,
+/// prose and a staff: a synthetic scanned page.
+pub fn build_scanned_fixture() -> NamedTempFile {
+    build_scanned(false).expect("synthetic scan should build")
+}
+
+/// The same scanned page with a blank image: a cover or an empty leaf.
+pub fn build_blank_scanned_fixture() -> NamedTempFile {
+    build_scanned(true).expect("synthetic blank scan should build")
+}
+
+/// Whether Tesseract has the Spanish traineddata installed.
+pub fn tesseract_has_spanish() -> bool {
+    std::process::Command::new("tesseract")
+        .arg("--list-langs")
+        .output()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .any(|line| line.trim() == "spa")
+        })
+        .unwrap_or(false)
+}
+
+fn build_scanned(blank: bool) -> Result<NamedTempFile> {
+    let mut source = PdfDocument::new();
+    let mut page = source.new_page(Size::A4)?;
+    let (font, _, _) = page.insert_font(&mut source, &InsertFontOptions::new("helv"))?;
+    let (title_font, _, _) = page.insert_font(&mut source, &InsertFontOptions::new("cour"))?;
+
+    let mut content = String::new();
+    if !blank {
+        spaced_text(&mut content, &title_font, 40.0, 40.0, 20.0, "CAPITULO UNO");
+        text_sized(&mut content, &font, 40.0, 100.0, 11.0, FILLER);
+        text_sized(&mut content, &font, 40.0, 120.0, 11.0, SHORT_FILLER);
+        staff(&mut content, 40.0, 440.0, 300.0);
+    }
+    page.insert_contents(&mut source, content.as_bytes(), true)?;
+
+    // The real scan is 200 dpi; at 150 the 1.5× upscale cap would leave the
+    // 400 pt staff under the 1400 px output width.
+    let scale = 200.0 / 72.0;
+    let pixmap = page.to_pixmap(
+        &Matrix::new(scale, 0.0, 0.0, scale, 0.0, 0.0),
+        &Colorspace::device_gray(),
+        false,
+        false,
+    )?;
+
+    let mut scanned = PdfDocument::new();
+    let mut scan_page = scanned.new_page(Size::A4)?;
+    scan_page.insert_image(
+        &mut scanned,
+        mupdf::Rect::new(0.0, 0.0, 595.0, 842.0),
+        PageImageSource::Pixmap(&pixmap),
+        InsertImageOptions::default(),
+    )?;
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    scanned.save(path)?;
+    Ok(file)
 }
 
 /// A PDF with `count` vector pages, each holding one synthetic line, so tests

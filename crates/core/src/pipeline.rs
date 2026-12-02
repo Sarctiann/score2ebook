@@ -6,12 +6,14 @@ use crate::classify::{classify, probe};
 use crate::columns::detect_columns;
 use crate::epub::{Chapter, ChapterItem, EpubBook};
 use crate::model::{BlockKind, Document, Meta, Page as ModelPage, PageKind, Rect, Region};
+use crate::ocr;
 use crate::pdf::{Gray8, PdfDoc};
 use crate::raster::page_raster;
 use crate::regions::{attach_captions, build_regions};
 use crate::render::{crop_from_page, encode_png, render_region};
+use crate::scan;
 use crate::selection::PageSelection;
-use crate::staves::find_staves;
+use crate::staves::find_staves_with_band;
 use crate::systems::{group_systems, merge_across_gutter, merge_short_systems};
 use crate::textflow::{absorb, anchor_figures, build_blocks, order, FlowItem};
 
@@ -53,37 +55,37 @@ pub fn detect_pages(
         }
 
         let page = pdf.page(index)?;
-        let size = page.size();
         let probed = probe(pdf, index)?;
         let kind = classify(&probed);
 
-        if kind == PageKind::Scanned {
-            pages.push(ModelPage {
-                index: index as u32,
-                size,
-                kind,
-                columns: Vec::new(),
-                text: Vec::new(),
-                systems: Vec::new(),
-                regions: Vec::new(),
-                absorbed_blocks: 0,
-                skew_deg: 0.0,
-            });
-            continue;
-        }
+        let (raster, words, size, band, skew_deg) = if kind == PageKind::Scanned {
+            let dpi = scan::image_dpi(pdf, index)?;
+            let probe_raster = page_raster(pdf, index, 100.0)?;
+            let skew_deg = scan::estimate_skew(&probe_raster);
+            let mut raster = scan::deskewed_raster(pdf, index, dpi, skew_deg)?;
+            scan::mask_margins(&mut raster);
+            let size = (
+                raster.width as f32 / raster.scale,
+                raster.height as f32 / raster.scale,
+            );
+            let words = ocr::words(&raster, "spa")?;
+            (raster, words, size, 2, skew_deg)
+        } else {
+            let raster = page_raster(pdf, index, 200.0)?;
+            (raster, page.words()?, page.size(), 1, 0.0)
+        };
 
-        let raster = page_raster(pdf, index, 200.0)?;
         let columns = detect_columns(&raster, size);
         let px_per_pt = opts.target_width_px as f32 / columns.first().map_or(1.0, |c| c.width());
 
         let mut systems = Vec::new();
         for column in &columns {
-            let staves = find_staves(&raster, *column);
+            let staves = find_staves_with_band(&raster, *column, band);
             systems.extend(group_systems(staves, *column, &raster));
         }
         systems = merge_across_gutter(systems);
 
-        let raw_blocks = build_blocks(page.words()?, size);
+        let raw_blocks = build_blocks(words, size);
         systems = merge_short_systems(systems, opts.screen_px_height, px_per_pt, &raw_blocks);
 
         // One region per system. A system that crosses the gutter gets the union
@@ -127,7 +129,7 @@ pub fn detect_pages(
             systems,
             regions,
             absorbed_blocks,
-            skew_deg: 0.0,
+            skew_deg,
         });
     }
 
@@ -157,9 +159,30 @@ pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u
 
         // One page render for every crop on the page. Skewed systems still take
         // the per-region path, because their matrix is not an axis-aligned crop.
-        let page_image = pdf
-            .page(page.index as usize)?
-            .pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0])?;
+        // Scans come from the deskewed canvas, already straight.
+        let (page_image, page_scale, native_dpi, scanned) = if page.kind == PageKind::Scanned {
+            let dpi = scan::image_dpi(pdf, page.index as usize)?;
+            let raster =
+                scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
+            (
+                Gray8 {
+                    width: raster.width,
+                    height: raster.height,
+                    data: raster.data,
+                },
+                raster.scale,
+                dpi,
+                true,
+            )
+        } else {
+            (
+                pdf.page(page.index as usize)?
+                    .pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0])?,
+                scale,
+                opts.dpi,
+                false,
+            )
+        };
 
         for region in &page.regions {
             let angle = region
@@ -168,7 +191,7 @@ pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u
                 .and_then(|index| page.systems.get(*index as usize))
                 .map_or(0.0, |system| system.angle_deg);
 
-            let image = if angle.abs() > 0.01 {
+            let image = if !scanned && angle.abs() > 0.01 {
                 render_region(
                     pdf,
                     page.index as usize,
@@ -180,10 +203,10 @@ pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u
             } else {
                 crop_from_page(
                     &page_image,
-                    scale,
+                    page_scale,
                     region.rect,
                     opts.target_width_px,
-                    opts.dpi,
+                    native_dpi,
                 )?
             };
 

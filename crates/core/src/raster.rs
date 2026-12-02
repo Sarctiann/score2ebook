@@ -6,7 +6,7 @@ use crate::model::Rect;
 use crate::pdf::PdfDoc;
 
 /// Pixels darker than this are ink. Same threshold as the staff detector.
-pub const INK_THRESHOLD: u8 = 160;
+pub const INK_THRESHOLD: u8 = 200;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Raster {

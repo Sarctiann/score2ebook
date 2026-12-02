@@ -40,11 +40,11 @@ pub fn summary(doc: &Document) -> Report {
     let mut pages_without_regions = Vec::new();
 
     for page in &doc.pages {
-        if page.kind == PageKind::Scanned {
+        if page.kind == PageKind::Scanned && page.text.is_empty() && page.regions.is_empty() {
             flags.push(Flag {
                 page: page.index,
                 kind: FlagKind::ScannedSkipped,
-                detail: "scanned page: Phase 1 records it and skips it".to_owned(),
+                detail: "scanned page with no text and no regions".to_owned(),
             });
         }
 
