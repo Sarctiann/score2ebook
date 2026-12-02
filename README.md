@@ -69,17 +69,25 @@ The first run detects the book and writes `book.score2ebook.json`; every box
 edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`
 regions are kept apart in the project. Settings (target width, crop dpi, screen
 height) live in the project; `Re-detect` discards manual edits with a warning.
-The editor also runs as a desktop app through Tauri:
+The desktop version is `s2eUI`; see Distributables.
 
-```bash
-bun install
-bunx tauri build
-```
+## Distributables
 
-The build prints the `.app` path. The app asks for a PDF (or accepts a path as
-the first argument), detects the book, writes the project next to it, and opens
-the editor in a native window. The first launch on a 500-page book waits for
-detection before the window appears.
+Two artifacts share the same engine:
+
+- **`s2e` (CLI).** `cargo build --release -p s2e` writes
+  `target/release/s2e`. `s2e --help` lists **convert**, **edit**, **gui** and
+  **preview**.
+- **`s2eUI` (desktop app).** `bunx tauri build` writes `s2eUI.app` under the
+  Cargo target's `release/bundle/macos/`. `s2e gui [pdf] [out]` launches it;
+  the launcher looks next to the CLI and in `/Applications`. With no paths the
+  app asks for the source PDF and the destination; the destination extension
+  chooses EPUB (`.epub`) or CBZ (`.cbz`). The project is written next to the
+  destination, and the app opens the same editor.
+
+Both read and write the same project format, so a book converted with the CLI
+can be edited in `s2eUI` and vice versa. The first launch on a 500-page book
+waits for detection before the editor window appears.
 
 ## How it works
 

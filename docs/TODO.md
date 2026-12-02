@@ -59,6 +59,24 @@ use it for the checks above instead of loading the EPUB on the device.
 - [ ] The pre-existing OCR layer is ignored. Keep it as a layout hint only if
       Tesseract's boxes prove insufficient.
 
+## Web deployment (Railway)
+
+- [ ] Write the spec for a hosted editor: bind `0.0.0.0:$PORT`, upload a PDF,
+      keep projects on a volume, auth/token, cleanup. Railway Hobby allows it
+      (5 GB volume, 50 services, USD 5 credit), but the local editor is not
+      deployable as-is.
+- [ ] Decide single-user hosted instance vs read-only demo.
+
+## Detection parameters and crop rules
+
+- [ ] Crops sometimes leave out part of the system and sometimes include prose
+      beside the staff. The fix is parameterised engine geometry (margin x, margin
+      y, vertical and horizontal bounds), not more ad-hoc rules.
+- [ ] Captions such as `Ejemplo 3-113` repeat in the output (text plus the
+      same label inside/near the crop). Deduplicate: one copy, as text.
+- [ ] Expose these parameters once the engine structure is settled, so the app
+      can tune them per book. Do not hardcode another round of constants.
+
 ## App — left for later
 
 - [ ] Region split/merge and manual system assignment in the editor.
