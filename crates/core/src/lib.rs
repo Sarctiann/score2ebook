@@ -11,6 +11,7 @@ pub mod raster;
 pub mod regions;
 pub mod render;
 pub mod report;
+pub mod scan;
 pub mod selection;
 pub mod staves;
 pub mod systems;
