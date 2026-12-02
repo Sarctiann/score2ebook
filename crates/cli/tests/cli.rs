@@ -258,7 +258,7 @@ fn preview_serves_the_shell_over_http() {
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
-    assert!(response.contains("s2e preview"), "{response}");
+    assert!(response.contains("<title>s2e</title>"), "{response}");
 
     drop(dir);
 }

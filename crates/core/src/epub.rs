@@ -242,7 +242,7 @@ pub fn chapter_xhtml(chapter: &Chapter) -> String {
 
 /// Escapes for XML and drops private-use glyphs: notation must never travel as
 /// text.
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         if ('\u{E000}'..='\u{F8FF}').contains(&ch) {

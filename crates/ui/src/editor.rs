@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{bail, Result};
-use score2ebook_core::epub::write_epub;
+use score2ebook_core::epub::{escape, write_epub, STYLE};
 use score2ebook_core::model::{
-    Document, Page as ModelPage, PageKind, Region, RegionSource,
+    BlockKind, Document, Page as ModelPage, PageKind, Region, RegionSource,
 };
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, render_all, render_page_crops};
@@ -18,9 +18,11 @@ use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
 use score2ebook_core::render::encode_png;
 use score2ebook_core::scan;
 use score2ebook_core::selection::PageSelection;
+use score2ebook_core::textflow::{anchor_figures, FlowItem};
 use serde_json::json;
 
 use crate::http::{self, Response};
+use crate::presets_json;
 
 /// HTTP page image width quality; the browser scales it down.
 const PAGE_DPI: f32 = 120.0;
@@ -74,16 +76,19 @@ impl Editor {
         match (method, path) {
             ("GET", "/") => Response::ok(
                 "text/html; charset=utf-8",
-                include_str!("../assets/editor.html").as_bytes().to_vec(),
+                include_str!("../assets/app.html").as_bytes().to_vec(),
             ),
-            ("GET", "/assets/editor.js") => Response::ok(
+            ("GET", "/assets/app.js") => Response::ok(
                 "text/javascript; charset=utf-8",
-                include_str!("../assets/editor.js").as_bytes().to_vec(),
+                include_str!("../assets/app.js").as_bytes().to_vec(),
             ),
-            ("GET", "/assets/editor.css") => Response::ok(
+            ("GET", "/assets/app.css") => Response::ok(
                 "text/css; charset=utf-8",
-                include_str!("../assets/editor.css").as_bytes().to_vec(),
+                include_str!("../assets/app.css").as_bytes().to_vec(),
             ),
+            ("GET", "/epub/style.css") => {
+                Response::ok("text/css; charset=utf-8", STYLE.as_bytes().to_vec())
+            }
             ("GET", "/api/meta") => Response::json(self.meta()),
             ("PUT", "/api/settings") => self.set_settings(body),
             ("POST", "/api/detect") => self.detect(),
@@ -101,6 +106,7 @@ impl Editor {
 
         match (method, route) {
             ("GET", PageRoute::Page(index)) => self.page_json(index),
+            ("GET", PageRoute::Preview(index)) => self.page_preview(index),
             ("PUT", PageRoute::Regions(index)) => self.set_regions(index, body),
             ("GET", PageRoute::Crop(index, id)) => self.crop(index, id),
             _ => Response::text(405, "method not allowed"),
@@ -124,6 +130,7 @@ impl Editor {
 
         json!({
             "pages": pages,
+            "presets": presets_json(),
             "settings": self.settings,
             "project": self.project_path.as_ref().map(|path| path.display().to_string()),
             "output": self.out_path.display().to_string(),
@@ -147,6 +154,51 @@ impl Editor {
             "absorbed": page.absorbed,
             "revision": self.revision(page.index),
         }))
+    }
+
+    fn page_preview(&self, index: u32) -> Response {
+        let Ok(page) = self.page(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        let revision = self.revision(index);
+        let order: Vec<usize> = (0..page.text.len()).collect();
+        let mut body = String::new();
+
+        for item in anchor_figures(&page.text, &order, &page.regions) {
+            match item {
+                FlowItem::Text { block } => {
+                    let block = &page.text[block];
+                    let text = escape(&block.text);
+                    match block.kind {
+                        BlockKind::Heading => {
+                            body.push_str(&format!("    <h2>{text}</h2>\n"));
+                        }
+                        BlockKind::Caption => {
+                            body.push_str(&format!("    <p class=\"caption\">{text}</p>\n"));
+                        }
+                        BlockKind::RunningHeader => {}
+                        _ => body.push_str(&format!("    <p>{text}</p>\n")),
+                    }
+                }
+                FlowItem::Figure { region } => {
+                    let region = &page.regions[region];
+                    body.push_str(&format!(
+                        "    <p><img src=\"/api/page/{index}/regions/{}.png?rev={revision}\" alt=\"Sistema musical\"/></p>\n",
+                        region.id
+                    ));
+                }
+            }
+        }
+
+        let xhtml = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"es\">\n\
+               <head><title>{}</title><link rel=\"stylesheet\" type=\"text/css\" href=\"/epub/style.css\"/></head>\n\
+               <body>\n{body}  </body>\n\
+             </html>\n",
+            escape(&self.doc.meta.title)
+        );
+        Response::ok("application/xhtml+xml; charset=utf-8", xhtml.into_bytes())
     }
 
     fn set_regions(&mut self, index: u32, body: &[u8]) -> Response {
@@ -408,6 +460,7 @@ impl Editor {
 
 enum PageRoute {
     Page(u32),
+    Preview(u32),
     Regions(u32),
     Crop(u32, u32),
 }
@@ -420,6 +473,7 @@ impl PageRoute {
 
         match parts.next() {
             None => Some(Self::Page(index)),
+            Some("preview") => Some(Self::Preview(index)),
             Some("regions") => match parts.next() {
                 None => Some(Self::Regions(index)),
                 Some(file) => {

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>s2e</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <header>
+    <button id="prev" title="Previous page">&larr;</button>
+    <input id="page-input" type="number" min="1" style="width: 74px">
+    <button id="next" title="Next page">&rarr;</button>
+    <span id="page-count"></span>
+    <span id="kind" class="kind"></span>
+    <span id="status" class="status"></span>
+    <span class="spacer"></span>
+    <div class="group edit-only">
+      <button id="mode-select" class="active">Select</button>
+      <button id="mode-add">Add region</button>
+    </div>
+    <button id="delete" class="edit-only">Delete</button>
+    <div class="group" id="sizes"></div>
+    <div class="group" id="orient">
+      <button data-orient="portrait" class="active">Portrait</button>
+      <button data-orient="landscape">Landscape</button>
+    </div>
+    <button id="inspector" class="edit-only">Inspector</button>
+    <button id="export" class="edit-only">Export</button>
+  </header>
+  <main>
+    <section class="pane">
+      <div id="page-wrap">
+        <img id="page-image" alt="PDF page">
+        <div id="overlay"></div>
+      </div>
+      <div id="notice" class="notice" hidden></div>
+    </section>
+    <section class="pane right">
+      <div id="frame-wrap">
+        <iframe id="epub" title="EPUB"></iframe>
+      </div>
+    </section>
+  </main>
+  <aside id="drawer" hidden>
+    <nav class="tabs">
+      <button data-tab="text" class="active">Text</button>
+      <button data-tab="settings">Settings</button>
+      <span class="spacer"></span>
+      <button id="drawer-close" title="Close">&times;</button>
+    </nav>
+    <div id="text" class="tab"></div>
+    <div id="settings" class="tab" hidden>
+      <label>Target width <input id="setting-width" type="number" min="200" max="4000"></label>
+      <label>Crop dpi <input id="setting-dpi" type="number" min="72" max="600"></label>
+      <label>Screen height <input id="setting-screen" type="number" min="400" max="5000"></label>
+      <div class="row">
+        <button id="save-settings">Save settings</button>
+        <button id="redetect" class="danger">Re-detect</button>
+      </div>
+      <p class="hint">Re-detect discards manual edits.</p>
+      <p class="hint" id="paths"></p>
+    </div>
+  </aside>
+  <script src="/assets/app.js"></script>
+</body>
+</html>

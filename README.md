@@ -55,9 +55,11 @@ It prints the URL and waits; the browser is not opened for you.
 
 ## Editor
 
-`s2e edit` serves the review editor: the page list, the PDF page with draggable
-and resizable region boxes, the surviving text and the absorbed notation blocks,
-a crop inspector for the current page, settings, and export.
+`s2e preview` and `s2e edit` share one layout: the PDF page fitted on the left
+and the EPUB result on the right, always read-only, at 6"/7"/10" in portrait or
+landscape. Edit mode adds draggable and resizable region boxes, text and
+absorbed-block overlays, a Text/Settings drawer, and Export; the right column
+never accepts edits.
 
 ```bash
 cargo run --release -p s2e -- edit book.pdf --pages 100-110

@@ -4,6 +4,8 @@ const state = {
   current: null,
   selectedId: null,
   mode: "select",
+  preset: null,
+  orientation: "portrait",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -30,29 +32,37 @@ function setStatus(text, isError = false) {
 
 async function boot() {
   state.meta = await api("GET", "/api/meta");
-  fillSettings(state.meta.settings);
-  renderPageList();
-  $("paths").textContent = `project: ${state.meta.project || "(none)"}\noutput: ${state.meta.output}`;
-  $("paths").style.whiteSpace = "pre-wrap";
+  document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
+  state.preset = state.meta.presets[0].id;
+  buildPresets();
 
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
   $("page-input").onchange = () => jump(Number($("page-input").value));
-  $("delete").onclick = () => deleteSelected();
-  $("export").onclick = () => exportBook();
-  $("mode-select").onclick = () => setMode("select");
-  $("mode-add").onclick = () => setMode("add");
-  $("save-settings").onclick = () => saveSettings();
-  $("redetect").onclick = () => redetect();
-
-  document.querySelectorAll(".tabs button").forEach((button) => {
-    button.onclick = () => showTab(button.dataset.tab);
+  $("orient").querySelectorAll("button").forEach((button) => {
+    button.onclick = () => {
+      state.orientation = button.dataset.orient;
+      $("orient").querySelectorAll("button").forEach((other) => {
+        other.classList.toggle("active", other === button);
+      });
+      applyViewport();
+    };
   });
+  window.onresize = () => {
+    fitPage();
+    applyViewport();
+  };
 
-  $("page-image").addEventListener("load", () => renderOverlays());
-  $("overlay").addEventListener("pointerdown", (event) => {
-    if (state.mode !== "add" || event.target !== $("overlay")) return;
-    addRegion(event);
+  if (!state.meta.read_only) {
+    bindEditor();
+    fillSettings(state.meta.settings);
+    $("paths").textContent = `project: ${state.meta.project || "(none)"}\noutput: ${state.meta.output}`;
+    $("paths").style.whiteSpace = "pre-wrap";
+  }
+
+  $("page-image").addEventListener("load", () => {
+    fitPage();
+    if (!state.meta.read_only) renderOverlays();
   });
 
   if (state.meta.pages.length) {
@@ -60,45 +70,159 @@ async function boot() {
   }
 }
 
-function renderPageList() {
-  const list = $("page-list");
-  list.innerHTML = "";
-  for (const page of state.meta.pages) {
+function buildPresets() {
+  const box = $("sizes");
+  box.innerHTML = "";
+  for (const preset of state.meta.presets) {
     const button = document.createElement("button");
-    button.dataset.page = page.page;
-    button.innerHTML = `${page.page + 1} <small>${page.kind} · ${page.regions}</small>`;
-    button.onclick = () => selectPage(page.page);
-    list.append(button);
+    button.textContent = preset.label;
+    button.dataset.id = preset.id;
+    button.classList.toggle("active", preset.id === state.preset);
+    button.onclick = () => {
+      state.preset = preset.id;
+      box.querySelectorAll("button").forEach((other) => {
+        other.classList.toggle("active", other === button);
+      });
+      applyViewport();
+    };
+    box.append(button);
   }
 }
 
-function markPageList() {
-  document.querySelectorAll("#page-list button").forEach((button) => {
-    button.classList.toggle("active", Number(button.dataset.page) === state.current);
+function bindEditor() {
+  $("mode-select").onclick = () => setMode("select");
+  $("mode-add").onclick = () => setMode("add");
+  $("delete").onclick = () => deleteSelected();
+  $("export").onclick = () => exportBook();
+  $("inspector").onclick = () => toggleDrawer();
+  $("drawer-close").onclick = () => toggleDrawer(false);
+  $("save-settings").onclick = () => saveSettings();
+  $("redetect").onclick = () => redetect();
+
+  document.querySelectorAll(".tabs button[data-tab]").forEach((button) => {
+    button.onclick = () => showTab(button.dataset.tab);
   });
+  $("overlay").addEventListener("pointerdown", (event) => {
+    if (state.mode !== "add" || event.target !== $("overlay")) return;
+    addRegion(event);
+  });
+}
+
+function toggleDrawer(force) {
+  const drawer = $("drawer");
+  drawer.hidden = force === undefined ? !drawer.hidden : !force;
+}
+
+function showTab(name) {
+  document.querySelectorAll(".tabs button[data-tab]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === name);
+  });
+  for (const tab of ["text", "settings"]) {
+    $(tab).hidden = tab !== name;
+  }
 }
 
 async function selectPage(index) {
   setStatus("loading…");
   try {
-    state.page = await api("GET", `/api/page/${index}`);
+    const entry = state.meta.pages.find((page) => page.page === index);
+    if (!entry) throw new Error(`page ${index + 1} is not loaded`);
+
     state.current = index;
     state.selectedId = null;
     $("page-input").value = index + 1;
     $("page-count").textContent = `/ ${state.meta.pages.length}`;
-    $("kind").textContent = state.page.kind;
-    markPageList();
+    $("kind").textContent = entry.kind;
+
+    if (!state.meta.read_only) {
+      state.page = await api("GET", `/api/page/${index}`);
+      renderText();
+    } else {
+      state.page = null;
+    }
 
     const image = $("page-image");
     image.src = `/pdf/${index}.png`;
-    if (image.complete) renderOverlays();
+    if (image.complete) {
+      fitPage();
+      if (!state.meta.read_only) renderOverlays();
+    }
 
-    renderCrops();
-    renderText();
+    renderPreview();
     setStatus("");
   } catch (error) {
     setStatus(error.message, true);
   }
+}
+
+function renderPreview() {
+  const frame = $("epub");
+  const notice = $("notice");
+
+  if (state.meta.read_only) {
+    const entry = state.meta.pages.find((page) => page.page === state.current);
+    if (!entry || !entry.has_content || !entry.anchor) {
+      frame.src = "about:blank";
+      notice.hidden = false;
+      notice.textContent = "no content on this page";
+      return;
+    }
+    notice.hidden = true;
+    frame.src = `/epub/ch/${entry.chapter}.xhtml#${entry.anchor}`;
+    applyViewport();
+    return;
+  }
+
+  const page = state.page;
+  if (!page || (page.text.length === 0 && page.regions.length === 0)) {
+    frame.src = "about:blank";
+    notice.hidden = false;
+    notice.textContent = "no content on this page";
+    applyViewport();
+    return;
+  }
+  notice.hidden = true;
+  frame.src = `/api/page/${state.current}/preview?rev=${page.revision}`;
+  applyViewport();
+}
+
+/// Fits the whole PDF page inside the left column, preserving its aspect.
+function fitPage() {
+  const image = $("page-image");
+  if (!image.naturalWidth || !image.naturalHeight) return;
+  const pane = image.closest(".pane");
+  const availableWidth = Math.max(1, pane.clientWidth - 28);
+  const availableHeight = Math.max(1, pane.clientHeight - 28);
+  const scale = Math.min(
+    availableWidth / image.naturalWidth,
+    availableHeight / image.naturalHeight
+  );
+  const wrap = $("page-wrap");
+  wrap.style.width = `${Math.round(image.naturalWidth * scale)}px`;
+  wrap.style.height = `${Math.round(image.naturalHeight * scale)}px`;
+}
+
+function applyViewport() {
+  const preset =
+    state.meta.presets.find((candidate) => candidate.id === state.preset) ||
+    state.meta.presets[0];
+  const width = state.orientation === "portrait" ? preset.width : preset.height;
+  const height = state.orientation === "portrait" ? preset.height : preset.width;
+
+  const frame = $("epub");
+  const wrap = $("frame-wrap");
+  const pane = frame.closest(".pane");
+  const ratio = Math.min(
+    1,
+    (pane.clientWidth - 28) / width,
+    (pane.clientHeight - 28) / height
+  );
+
+  frame.style.width = width + "px";
+  frame.style.height = height + "px";
+  frame.style.transform = `scale(${ratio})`;
+  wrap.style.width = Math.round(width * ratio) + "px";
+  wrap.style.height = Math.round(height * ratio) + "px";
 }
 
 function move(delta) {
@@ -125,15 +249,6 @@ function setMode(mode) {
   $("overlay").style.cursor = mode === "add" ? "crosshair" : "";
 }
 
-function showTab(name) {
-  document.querySelectorAll(".tabs button").forEach((button) => {
-    button.classList.toggle("active", button.dataset.tab === name);
-  });
-  for (const tab of ["crops", "text", "settings"]) {
-    $(tab).hidden = tab !== name;
-  }
-}
-
 function styleBox(element, rect) {
   const [width, height] = state.page.size;
   element.style.left = `${(rect.x0 / width) * 100}%`;
@@ -143,7 +258,7 @@ function styleBox(element, rect) {
 }
 
 function renderOverlays() {
-  if (!state.page) return;
+  if (!state.page || state.meta.read_only) return;
   const overlay = $("overlay");
   overlay.innerHTML = "";
 
@@ -154,7 +269,6 @@ function renderOverlays() {
     styleBox(element, block.rect);
     overlay.append(element);
   }
-
   for (const block of state.page.text) {
     const element = document.createElement("div");
     element.className = "text";
@@ -162,7 +276,6 @@ function renderOverlays() {
     styleBox(element, block.rect);
     overlay.append(element);
   }
-
   for (const region of state.page.regions) {
     overlay.append(buildRegion(region));
   }
@@ -191,7 +304,6 @@ function buildRegion(region) {
     });
     element.append(grip);
   }
-
   return element;
 }
 
@@ -294,9 +406,8 @@ async function saveRegions() {
       if (!stillThere) state.selectedId = null;
     }
     renderOverlays();
-    renderCrops();
     renderText();
-    updatePageListCount(state.page.regions.length);
+    renderPreview();
     setStatus("saved");
   } catch (error) {
     setStatus(error.message, true);
@@ -309,19 +420,11 @@ async function reloadPage() {
     state.page = await api("GET", `/api/page/${state.current}`);
     state.selectedId = null;
     renderOverlays();
-    renderCrops();
     renderText();
-    updatePageListCount(state.page.regions.length);
+    renderPreview();
   } catch (error) {
     setStatus(error.message, true);
   }
-}
-
-function updatePageListCount(count) {
-  const entry = state.meta.pages.find((page) => page.page === state.current);
-  if (entry) entry.regions = count;
-  renderPageList();
-  markPageList();
 }
 
 async function deleteSelected() {
@@ -329,27 +432,6 @@ async function deleteSelected() {
   state.page.regions = state.page.regions.filter((region) => region.id !== state.selectedId);
   state.selectedId = null;
   await saveRegions();
-}
-
-function renderCrops() {
-  const box = $("crops");
-  box.innerHTML = "";
-  if (!state.page.regions.length) {
-    box.textContent = "No regions on this page.";
-    return;
-  }
-  for (const region of state.page.regions) {
-    const item = document.createElement("div");
-    item.className = "crop";
-    const label = document.createElement("div");
-    label.className = "label";
-    label.textContent = `region ${region.id} · ${region.source}`;
-    const image = document.createElement("img");
-    image.alt = `region ${region.id}`;
-    image.src = `/api/page/${state.current}/regions/${region.id}.png?rev=${state.page.revision}`;
-    item.append(label, image);
-    box.append(item);
-  }
 }
 
 function renderText() {
@@ -390,7 +472,7 @@ async function saveSettings() {
   try {
     const data = await api("PUT", "/api/settings", settings);
     state.meta.settings = data.settings;
-    renderCrops();
+    renderPreview();
     setStatus("settings saved");
   } catch (error) {
     setStatus(error.message, true);
@@ -403,7 +485,6 @@ async function redetect() {
   try {
     state.meta = await api("POST", "/api/detect");
     fillSettings(state.meta.settings);
-    renderPageList();
     if (state.meta.pages.length) {
       await selectPage(state.meta.pages[0].page);
     }

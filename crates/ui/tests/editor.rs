@@ -53,6 +53,16 @@ fn a_valid_region_replacement_is_saved() {
 }
 
 #[test]
+fn a_page_preview_uses_the_epub_style_and_the_edited_crops() {
+    let (_dir, mut editor) = editor();
+    let response = editor.respond("GET", "/api/page/0/preview", &[]);
+    assert_eq!(response.status, 200);
+    let html = String::from_utf8_lossy(&response.body);
+    assert!(html.contains("/epub/style.css"), "{html}");
+    assert!(html.contains("/api/page/0/regions/1.png"), "{html}");
+}
+
+#[test]
 fn a_crop_is_served_after_an_edit() {
     let (_dir, mut editor) = editor();
     let response = editor.respond("GET", "/api/page/0/regions/1.png", &[]);

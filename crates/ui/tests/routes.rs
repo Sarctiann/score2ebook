@@ -30,7 +30,7 @@ fn the_shell_and_stylesheet_are_served() {
     let shell = preview.respond("/");
     assert_eq!(shell.status, 200);
     assert!(shell.content_type.starts_with("text/html"));
-    assert!(String::from_utf8_lossy(&shell.body).contains("s2e preview"));
+    assert!(String::from_utf8_lossy(&shell.body).contains("<title>s2e</title>"));
 
     let css = preview.respond("/epub/style.css");
     assert_eq!(css.status, 200);

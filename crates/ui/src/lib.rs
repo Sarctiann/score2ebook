@@ -109,19 +109,27 @@ pub fn meta_json(doc: &Document, book: &EpubBook) -> serde_json::Value {
         })
         .collect();
 
-    let presets: Vec<_> = PRESETS
-        .iter()
-        .map(|preset| {
-            json!({
-                "id": preset.id,
-                "label": preset.label,
-                "width": preset.width,
-                "height": preset.height,
-            })
-        })
-        .collect();
+    json!({
+        "pages": pages,
+        "presets": presets_json(),
+        "read_only": true,
+    })
+}
 
-    json!({ "pages": pages, "presets": presets })
+pub fn presets_json() -> serde_json::Value {
+    serde_json::Value::Array(
+        PRESETS
+            .iter()
+            .map(|preset| {
+                json!({
+                    "id": preset.id,
+                    "label": preset.label,
+                    "width": preset.width,
+                    "height": preset.height,
+                })
+            })
+            .collect(),
+    )
 }
 
 /// A read-only two-pane preview backed by one open PDF.
@@ -160,7 +168,15 @@ impl Preview {
         match path {
             "/" => Response::ok(
                 "text/html; charset=utf-8",
-                include_str!("../assets/index.html").as_bytes().to_vec(),
+                include_str!("../assets/app.html").as_bytes().to_vec(),
+            ),
+            "/assets/app.js" => Response::ok(
+                "text/javascript; charset=utf-8",
+                include_str!("../assets/app.js").as_bytes().to_vec(),
+            ),
+            "/assets/app.css" => Response::ok(
+                "text/css; charset=utf-8",
+                include_str!("../assets/app.css").as_bytes().to_vec(),
             ),
             "/api/meta" => Response::json(meta_json(&self.doc, &self.book)),
             "/epub/style.css" => Response::ok("text/css; charset=utf-8", STYLE.as_bytes().to_vec()),
