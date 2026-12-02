@@ -13,6 +13,7 @@ fn page(index: u32, blocks: Vec<TextBlock>) -> Page {
         systems: vec![],
         regions: vec![],
         absorbed_blocks: 0,
+        absorbed: vec![],
         skew_deg: 0.0,
     }
 }

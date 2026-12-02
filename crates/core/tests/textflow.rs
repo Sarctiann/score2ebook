@@ -3,7 +3,7 @@ mod common;
 use std::path::Path;
 
 use score2ebook_core::columns::detect_columns;
-use score2ebook_core::model::{BlockKind, Rect, Region, TextBlock};
+use score2ebook_core::model::{BlockKind, Rect, Region, RegionSource, TextBlock};
 use score2ebook_core::pdf::{PdfDoc, Word};
 use score2ebook_core::raster::page_raster;
 use score2ebook_core::regions::{attach_captions, build_regions};
@@ -33,7 +33,7 @@ fn page_of(path: &Path) -> Page {
     let mut blocks = build_blocks(page.words().unwrap(), (width, height));
     let mut regions = build_regions(&systems, &blocks, columns[0], &raster);
     attach_captions(&mut regions, &blocks);
-    blocks = absorb(blocks, &regions);
+    blocks = absorb(blocks, &regions).0;
 
     Page {
         blocks,
@@ -206,6 +206,35 @@ fn caps_body_below_the_header_band_stays_prose() {
 fn page_citing_example() -> Page {
     let f = common::build_fixture(common::FixtureKind::ExampleCiting);
     page_of(f.path())
+}
+
+#[test]
+fn absorb_returns_the_blocks_that_left_the_text_flow() {
+    let region = Region {
+        id: 1,
+        rect: Rect::new(40.0, 40.0, 300.0, 100.0),
+        system_ids: vec![],
+        caption: None,
+        source: RegionSource::Auto,
+    };
+    let blocks = vec![
+        TextBlock {
+            rect: Rect::new(50.0, 50.0, 100.0, 60.0),
+            text: "G-7".to_owned(),
+            kind: BlockKind::Prose,
+        },
+        TextBlock {
+            rect: Rect::new(50.0, 200.0, 100.0, 210.0),
+            text: "prose".to_owned(),
+            kind: BlockKind::Prose,
+        },
+    ];
+
+    let (kept, dropped) = absorb(blocks, &[region]);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].text, "prose");
+    assert_eq!(dropped.len(), 1);
+    assert_eq!(dropped[0].text, "G-7");
 }
 
 #[test]

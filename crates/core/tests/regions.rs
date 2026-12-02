@@ -172,7 +172,7 @@ fn caption_above_the_system_is_recorded_on_its_region() {
         regions[0].rect,
         caption.rect
     );
-    let kept = score2ebook_core::textflow::absorb(text, &regions);
+    let kept = score2ebook_core::textflow::absorb(text, &regions).0;
     assert!(kept
         .iter()
         .any(|b| b.kind == BlockKind::Caption && b.text.trim() == "Ejemplo 3-31"));

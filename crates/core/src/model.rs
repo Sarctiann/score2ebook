@@ -122,6 +122,9 @@ pub struct Page {
     pub regions: Vec<Region>,
     /// Blocks that were part of a score (chords, lyrics) and left the text flow.
     pub absorbed_blocks: u32,
+    /// The blocks themselves, kept so the review app can show and reassign them.
+    #[serde(default)]
+    pub absorbed: Vec<TextBlock>,
     /// Deskew angle applied to a scanned page; zero for vector pages.
     #[serde(default)]
     pub skew_deg: f32,

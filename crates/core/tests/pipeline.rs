@@ -70,6 +70,7 @@ fn repeated_headings_do_not_become_chapters() {
         systems: vec![],
         regions: vec![],
         absorbed_blocks: 0,
+        absorbed: vec![],
         skew_deg: 0.0,
     };
 
@@ -137,6 +138,7 @@ fn build_epub_splits_at_marks_and_keeps_front_matter() {
         systems: vec![],
         regions: vec![],
         absorbed_blocks: 0,
+        absorbed: vec![],
         skew_deg: 0.0,
     };
 
@@ -204,6 +206,7 @@ fn a_mark_on_page_zero_titles_the_first_chapter() {
             systems: vec![],
             regions: vec![],
             absorbed_blocks: 0,
+            absorbed: vec![],
             skew_deg: 0.0,
         }],
         chapters: vec![ChapterMark {
@@ -250,6 +253,7 @@ fn running_headers_never_reach_the_epub() {
             systems: vec![],
             regions: vec![],
             absorbed_blocks: 0,
+            absorbed: vec![],
             skew_deg: 0.0,
         }],
         chapters: vec![ChapterMark {

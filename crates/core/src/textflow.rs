@@ -186,35 +186,44 @@ fn overlap_ratio(a: &Rect, b: &Rect) -> f32 {
 /// region, and the notation labels that straddle a crop edge (`4a justa` sits a
 /// few points inside the staff crop). Captions never go: they are text by
 /// definition.
-pub fn absorb(blocks: Vec<TextBlock>, regions: &[Region]) -> Vec<TextBlock> {
-    blocks
-        .into_iter()
-        .filter(|block| {
-            if block.kind == BlockKind::Caption {
-                return true;
-            }
-            let (cx, cy) = block.rect.centre();
+pub fn absorb(
+    blocks: Vec<TextBlock>,
+    regions: &[Region],
+) -> (Vec<TextBlock>, Vec<TextBlock>) {
+    let mut kept = Vec::new();
+    let mut dropped = Vec::new();
 
-            !regions.iter().any(|region| {
-                let centre_inside = cx >= region.rect.x0
-                    && cx <= region.rect.x1
-                    && cy >= region.rect.y0
-                    && cy <= region.rect.y1;
-                if centre_inside {
-                    return true;
-                }
+    for block in blocks {
+        if block.kind == BlockKind::Caption || !belongs_to_score(&block, regions) {
+            kept.push(block);
+        } else {
+            dropped.push(block);
+        }
+    }
 
-                let horizontal = block.rect.x1.min(region.rect.x1)
-                    - block.rect.x0.max(region.rect.x0);
-                let vertical =
-                    block.rect.y1.min(region.rect.y1) - block.rect.y0.max(region.rect.y0);
-                let mostly_horizontal = horizontal / block.rect.width().max(f32::EPSILON) > 0.5;
-                let straddles = vertical / block.rect.height().max(f32::EPSILON) >= 0.25;
+    (kept, dropped)
+}
 
-                mostly_horizontal && straddles
-            })
-        })
-        .collect()
+fn belongs_to_score(block: &TextBlock, regions: &[Region]) -> bool {
+    let (cx, cy) = block.rect.centre();
+
+    regions.iter().any(|region| {
+        let centre_inside = cx >= region.rect.x0
+            && cx <= region.rect.x1
+            && cy >= region.rect.y0
+            && cy <= region.rect.y1;
+        if centre_inside {
+            return true;
+        }
+
+        let horizontal =
+            block.rect.x1.min(region.rect.x1) - block.rect.x0.max(region.rect.x0);
+        let vertical = block.rect.y1.min(region.rect.y1) - block.rect.y0.max(region.rect.y0);
+        let mostly_horizontal = horizontal / block.rect.width().max(f32::EPSILON) > 0.5;
+        let straddles = vertical / block.rect.height().max(f32::EPSILON) >= 0.25;
+
+        mostly_horizontal && straddles
+    })
 }
 
 /// Column-aware reading order: all of column 1, then column 2.

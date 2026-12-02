@@ -118,9 +118,8 @@ pub fn detect_pages(
 
         attach_captions(&mut regions, &raw_blocks);
 
-        let raw_count = raw_blocks.len() as u32;
-        let absorbed = absorb(raw_blocks, &regions);
-        let absorbed_blocks = raw_count - absorbed.len() as u32;
+        let (absorbed, dropped) = absorb(raw_blocks, &regions);
+        let absorbed_blocks = dropped.len() as u32;
 
         let reading_order = order(&absorbed, &columns);
         let text: Vec<_> = reading_order
@@ -137,6 +136,7 @@ pub fn detect_pages(
             systems,
             regions,
             absorbed_blocks,
+            absorbed: dropped,
             skew_deg,
         });
     }

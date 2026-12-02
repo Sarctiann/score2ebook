@@ -46,6 +46,7 @@ fn sample_document() -> Document {
                 },
             ],
             absorbed_blocks: 0,
+            absorbed: vec![],
             skew_deg: 0.0,
         }],
         chapters: vec![ChapterMark {
@@ -135,6 +136,7 @@ fn a_project_without_skew_loads_with_zero() {
 
     let project = Project::load(&path).unwrap();
     assert_eq!(project.doc.pages[0].skew_deg, 0.0);
+    assert!(project.doc.pages[0].absorbed.is_empty());
 }
 
 #[test]
