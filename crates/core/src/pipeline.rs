@@ -225,13 +225,20 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Gray8)]) -> Result<EpubBook> {
                             }
                             current = Chapter {
                                 title: block.text.clone(),
-                                items: vec![ChapterItem::Heading(block.text.clone())],
+                                items: vec![ChapterItem::Heading {
+                                    text: block.text.clone(),
+                                    page: page.index,
+                                }],
                             };
                         }
-                        BlockKind::Caption => {
-                            current.items.push(ChapterItem::Caption(block.text.clone()))
-                        }
-                        _ => current.items.push(ChapterItem::Paragraph(block.text.clone())),
+                        BlockKind::Caption => current.items.push(ChapterItem::Caption {
+                            text: block.text.clone(),
+                            page: page.index,
+                        }),
+                        _ => current.items.push(ChapterItem::Paragraph {
+                            text: block.text.clone(),
+                            page: page.index,
+                        }),
                     }
                 }
                 FlowItem::Figure { region } => {
@@ -245,6 +252,7 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Gray8)]) -> Result<EpubBook> {
                         id: format!("r{crop_id}"),
                         png,
                         alt: "Sistema musical".to_owned(),
+                        page: page.index,
                     });
                 }
             }

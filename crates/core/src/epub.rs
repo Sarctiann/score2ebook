@@ -21,14 +21,38 @@ pub struct Chapter {
 }
 
 pub enum ChapterItem {
-    Paragraph(String),
-    Heading(String),
-    Caption(String),
+    Paragraph { text: String, page: u32 },
+    Heading { text: String, page: u32 },
+    Caption { text: String, page: u32 },
     Image {
         id: String,
         png: Vec<u8>,
         alt: String,
+        page: u32,
     },
+}
+
+impl ChapterItem {
+    /// Physical PDF page this item came from.
+    pub fn page(&self) -> u32 {
+        match self {
+            ChapterItem::Paragraph { page, .. }
+            | ChapterItem::Heading { page, .. }
+            | ChapterItem::Caption { page, .. }
+            | ChapterItem::Image { page, .. } => *page,
+        }
+    }
+}
+
+impl EpubBook {
+    pub fn image(&self, id: &str) -> Option<&[u8]> {
+        self.chapters.iter().flat_map(|chapter| &chapter.items).find_map(|item| {
+            match item {
+                ChapterItem::Image { id: item_id, png, .. } if item_id == id => Some(png.as_slice()),
+                _ => None,
+            }
+        })
+    }
 }
 
 pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
@@ -70,7 +94,7 @@ pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
     Ok(())
 }
 
-const STYLE: &str = r#"body { font-family: serif; line-height: 1.35; margin: 0 4%; }
+pub const STYLE: &str = r#"body { font-family: serif; line-height: 1.35; margin: 0 4%; }
 h1 { font-size: 1.2em; }
 p { margin: 0.4em 0; text-align: justify; }
 p.caption { font-style: italic; font-size: 90%; }
@@ -170,18 +194,25 @@ fn nav_xhtml(book: &EpubBook) -> String {
     )
 }
 
-fn chapter_xhtml(chapter: &Chapter) -> String {
+pub fn chapter_xhtml(chapter: &Chapter) -> String {
     let mut body = String::new();
+    let mut anchored: Option<u32> = None;
 
     for item in &chapter.items {
+        let page = item.page();
+        if anchored != Some(page) {
+            body.push_str(&format!("    <span id=\"p{page}\"></span>\n"));
+            anchored = Some(page);
+        }
+
         match item {
-            ChapterItem::Heading(text) => {
+            ChapterItem::Heading { text, .. } => {
                 body.push_str(&format!("    <h2>{}</h2>\n", escape(text)));
             }
-            ChapterItem::Paragraph(text) => {
+            ChapterItem::Paragraph { text, .. } => {
                 body.push_str(&format!("    <p>{}</p>\n", escape(text)));
             }
-            ChapterItem::Caption(text) => {
+            ChapterItem::Caption { text, .. } => {
                 body.push_str(&format!("    <p class=\"caption\">{}</p>\n", escape(text)));
             }
             ChapterItem::Image { id, alt, .. } => {

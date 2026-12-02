@@ -26,21 +26,37 @@ fn write_sample_epub() -> (tempfile::TempDir, PathBuf) {
             Chapter {
                 title: "One".to_owned(),
                 items: vec![
-                    ChapterItem::Heading("One".to_owned()),
+                    ChapterItem::Heading {
+                        text: "One".to_owned(),
+                        page: 0,
+                    },
                     // A private-use glyph from a music font must not survive.
-                    ChapterItem::Paragraph("Cifrado \u{E0A2} listo".to_owned()),
-                    ChapterItem::Paragraph("a < b & c".to_owned()),
-                    ChapterItem::Caption("Ejemplo 3-31".to_owned()),
+                    ChapterItem::Paragraph {
+                        text: "Cifrado \u{E0A2} listo".to_owned(),
+                        page: 0,
+                    },
+                    ChapterItem::Paragraph {
+                        text: "a < b & c".to_owned(),
+                        page: 0,
+                    },
+                    ChapterItem::Caption {
+                        text: "Ejemplo 3-31".to_owned(),
+                        page: 1,
+                    },
                     ChapterItem::Image {
                         id: "r1".to_owned(),
                         png: sample_png(),
                         alt: "Sistema musical".to_owned(),
+                        page: 1,
                     },
                 ],
             },
             Chapter {
                 title: "Two".to_owned(),
-                items: vec![ChapterItem::Paragraph("Segundo".to_owned())],
+                items: vec![ChapterItem::Paragraph {
+                    text: "Segundo".to_owned(),
+                    page: 2,
+                }],
             },
         ],
     };
@@ -102,6 +118,38 @@ fn images_are_referenced_from_xhtml_and_present() {
     assert!(names
         .iter()
         .any(|name| name.starts_with("OEBPS/img/") && name.ends_with(".png")));
+}
+
+#[test]
+fn chapter_xhtml_anchors_each_source_page_once_and_in_order() {
+    use score2ebook_core::epub::{chapter_xhtml, Chapter, ChapterItem};
+
+    let chapter = Chapter {
+        title: "One".to_owned(),
+        items: vec![
+            // The first item of the page is an image: the anchor must still
+            // exist before it, not only before prose.
+            ChapterItem::Image {
+                id: "r1".to_owned(),
+                png: sample_png(),
+                alt: "Sistema musical".to_owned(),
+                page: 3,
+            },
+            ChapterItem::Paragraph {
+                text: "a".to_owned(),
+                page: 3,
+            },
+            ChapterItem::Paragraph {
+                text: "b".to_owned(),
+                page: 4,
+            },
+        ],
+    };
+
+    let html = chapter_xhtml(&chapter);
+    assert_eq!(html.matches("id=\"p3\"").count(), 1, "{html}");
+    assert_eq!(html.matches("id=\"p4\"").count(), 1, "{html}");
+    assert!(html.find("id=\"p3\"").unwrap() < html.find("id=\"p4\"").unwrap());
 }
 
 #[test]
