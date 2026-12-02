@@ -1,6 +1,10 @@
 //! Geometry for scanned pages: skew, deskewed canvas and margins.
 
+use anyhow::Result;
+
+use crate::pdf::PdfDoc;
 use crate::raster::Raster;
+use crate::render::{compose, rotate, scale_matrix, translate};
 
 /// Angles tried by the skew search, in degrees.
 const SKEW_RANGE: f32 = 1.0;
@@ -65,4 +69,77 @@ pub fn estimate_skew(raster: &Raster) -> f32 {
         return 0.0;
     }
     -best_angle
+}
+
+/// Size of the axis-aligned box that contains a `size` page rotated by
+/// `degrees`.
+pub fn rotated_size(size: (f32, f32), degrees: f32) -> (f32, f32) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    (
+        size.0 * cos.abs() + size.1 * sin.abs(),
+        size.0 * sin.abs() + size.1 * cos.abs(),
+    )
+}
+
+/// Renders the whole page at `dpi`, rotated by `skew_deg` around its centre.
+/// The returned raster is the coordinate system for detection, OCR and crops.
+pub fn deskewed_raster(
+    pdf: &PdfDoc,
+    page: usize,
+    dpi: f32,
+    skew_deg: f32,
+) -> Result<Raster> {
+    let doc_page = pdf.page(page)?;
+    let (width_pt, height_pt) = doc_page.size();
+    let (rotated_w, rotated_h) = rotated_size((width_pt, height_pt), skew_deg);
+    let scale = dpi / 72.0;
+    let width_px = (rotated_w * scale).ceil().max(1.0) as u32;
+    let height_px = (rotated_h * scale).ceil().max(1.0) as u32;
+
+    let centre = (width_pt / 2.0, height_pt / 2.0);
+    let mut matrix = translate(0.0, 0.0);
+    matrix = compose(matrix, translate(centre.0, centre.1));
+    matrix = compose(matrix, rotate(skew_deg));
+    matrix = compose(matrix, translate(-centre.0, -centre.1));
+    matrix = compose(matrix, scale_matrix(scale));
+
+    let image = doc_page.pixmap_region(matrix, width_px, height_px)?;
+    Ok(Raster {
+        width: image.width,
+        height: image.height,
+        data: image.data,
+        dpi,
+        scale,
+    })
+}
+
+/// Paints the outer margins white: spiral holes and page numbers live there.
+pub fn mask_margins(raster: &mut Raster) {
+    let mask_x = (raster.width as f32 * 0.05) as u32;
+    let mask_y = (raster.height as f32 * 0.03) as u32;
+    let width = raster.width as usize;
+
+    for y in 0..mask_y.min(raster.height) {
+        let start = y as usize * width;
+        raster.data[start..start + width].fill(255);
+    }
+    for y in raster.height.saturating_sub(mask_y)..raster.height {
+        let start = y as usize * width;
+        raster.data[start..start + width].fill(255);
+    }
+    for y in mask_y..raster.height.saturating_sub(mask_y) {
+        let start = y as usize * width;
+        let left = mask_x.min(raster.width) as usize;
+        let right = mask_x.min(raster.width) as usize;
+        raster.data[start..start + left].fill(255);
+        raster.data[start + width - right..start + width].fill(255);
+    }
+}
+
+/// Native dpi of the scan, clamped to a sane range; 200 when the page has no
+/// image.
+pub fn image_dpi(pdf: &PdfDoc, page: usize) -> Result<f32> {
+    Ok(pdf
+        .image_dpi(page)?
+        .map_or(200.0, |dpi| dpi.clamp(120.0, 400.0)))
 }

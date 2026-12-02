@@ -48,6 +48,11 @@ impl PdfDoc {
         Ok(self.doc.page_count()?.max(0) as usize)
     }
 
+    /// Native resolution of a page's largest image; `None` for vector pages.
+    pub fn image_dpi(&self, page: usize) -> Result<Option<f32>> {
+        self.page(page)?.image_dpi()
+    }
+
     pub fn page(&self, index: usize) -> Result<Page> {
         let fz_page = self.doc.load_page(index as i32)?;
         let inner = PdfPage::try_from(fz_page)?;
@@ -159,6 +164,21 @@ impl Page {
         Ok(self
             .inner
             .to_pixmap(&ctm, &Colorspace::device_gray(), false, false)?)
+    }
+
+    /// Native resolution of the page's largest image, in dots per inch.
+    /// `None` when the page carries no image.
+    pub fn image_dpi(&self) -> Result<Option<f32>> {
+        let largest = self
+            .inner
+            .images()?
+            .iter()
+            .map(|image| image.width as f32)
+            .fold(0.0_f32, f32::max);
+        if largest <= 0.0 {
+            return Ok(None);
+        }
+        Ok(Some(largest * 72.0 / self.width.max(1.0)))
     }
 
     /// Largest image on the page as a fraction of the page area, clamped to 1.

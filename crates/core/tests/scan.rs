@@ -1,5 +1,8 @@
-use score2ebook_core::raster::Raster;
-use score2ebook_core::scan::estimate_skew;
+use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::raster::{page_raster, Raster};
+use score2ebook_core::scan::{
+    deskewed_raster, estimate_skew, image_dpi, mask_margins, rotated_size,
+};
 
 fn slanted(degrees: f32) -> Raster {
     let (width, height) = (600u32, 800u32);
@@ -35,6 +38,46 @@ fn a_slanted_page_reports_the_opposite_angle() {
 fn a_straight_page_reports_zero() {
     let estimate = estimate_skew(&slanted(0.0));
     assert!(estimate.abs() < 0.15, "{estimate}");
+}
+
+#[test]
+fn rotated_size_grows_by_the_bounding_box() {
+    assert_eq!(rotated_size((612.0, 792.0), 0.0), (612.0, 792.0));
+    let (w, h) = rotated_size((612.0, 792.0), 90.0);
+    assert!((w - 792.0).abs() < 0.01 && (h - 612.0).abs() < 0.01);
+    let (w, h) = rotated_size((612.0, 792.0), 0.5);
+    assert!(w > 612.0 && h > 792.0);
+}
+
+#[test]
+fn masking_paints_the_outer_margins_white() {
+    let mut raster = slanted(0.0);
+    mask_margins(&mut raster);
+    assert!(!raster.is_ink(0, raster.height / 2));
+    assert!(!raster.is_ink(raster.width - 1, raster.height / 2));
+    assert!(!raster.is_ink(raster.width / 2, 0));
+    assert!(!raster.is_ink(raster.width / 2, raster.height - 1));
+}
+
+#[test]
+fn a_zero_skew_render_matches_a_plain_page_raster() {
+    let fixture =
+        score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
+    let pdf = PdfDoc::open(fixture.path()).unwrap();
+    let plain = page_raster(&pdf, 0, 200.0).unwrap();
+    let deskewed = deskewed_raster(&pdf, 0, 200.0, 0.0).unwrap();
+    assert_eq!(
+        (deskewed.width, deskewed.height),
+        (plain.width, plain.height)
+    );
+}
+
+#[test]
+fn a_vector_page_has_no_native_image_dpi() {
+    let fixture =
+        score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
+    let pdf = PdfDoc::open(fixture.path()).unwrap();
+    assert_eq!(image_dpi(&pdf, 0).unwrap(), 200.0);
 }
 
 #[test]

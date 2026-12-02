@@ -106,21 +106,21 @@ pub fn encode_png(img: &Gray8) -> Result<Vec<u8>> {
 
 type Matrix = [f32; 6];
 
-fn translate(tx: f32, ty: f32) -> Matrix {
+pub(crate) fn translate(tx: f32, ty: f32) -> Matrix {
     [1.0, 0.0, 0.0, 1.0, tx, ty]
 }
 
-fn scale_matrix(s: f32) -> Matrix {
+pub(crate) fn scale_matrix(s: f32) -> Matrix {
     [s, 0.0, 0.0, s, 0.0, 0.0]
 }
 
-fn rotate(degrees: f32) -> Matrix {
+pub(crate) fn rotate(degrees: f32) -> Matrix {
     let (sin, cos) = degrees.to_radians().sin_cos();
     [cos, sin, -sin, cos, 0.0, 0.0]
 }
 
 /// `b ∘ a`: apply `a` first, then `b`.
-fn compose(a: Matrix, b: Matrix) -> Matrix {
+pub(crate) fn compose(a: Matrix, b: Matrix) -> Matrix {
     [
         b[0] * a[0] + b[2] * a[1],
         b[1] * a[0] + b[3] * a[1],
