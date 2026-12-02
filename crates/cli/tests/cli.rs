@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use score2ebook_testkit::{build_fixture, FixtureKind};
 
@@ -59,6 +60,20 @@ impl Drop for PreviewServer {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+fn epub_entries(path: &Path) -> Vec<(String, Vec<u8>)> {
+    let file = std::fs::File::open(path).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    let mut entries = Vec::new();
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).unwrap();
+        let name = entry.name().to_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        entries.push((name, data));
+    }
+    entries
 }
 
 fn http_get(address: &str, path: &str) -> Vec<u8> {
@@ -258,6 +273,86 @@ fn preview_serves_crops_at_the_output_width() {
     let png = http_get(address, &format!("/epub/img/{id}.png"));
     let image = image::load_from_memory(&png).unwrap();
     assert_eq!(image.width(), 1400);
+}
+
+#[test]
+fn reuse_does_not_redetect_and_rebuilds_the_same_book() {
+    let (dir, pdf) = write_pages_fixture_to_dir(5);
+    let project = dir.path().join("book.json");
+    let first = dir.path().join("first.epub");
+
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            first.to_str().unwrap(),
+            "--pages",
+            "1-2",
+            "--project",
+            project.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    // No --pages this time: a re-detection would pick up all five pages.
+    let second = dir.path().join("second.epub");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            second.to_str().unwrap(),
+            "--reuse",
+            "--project",
+            project.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let loaded = score2ebook_core::project::Project::load(&project).unwrap();
+    assert_eq!(loaded.doc.pages.len(), 2);
+    assert_eq!(epub_entries(&first), epub_entries(&second));
+
+    // A manual edit to the project is what the next reuse exports.
+    let mut edited = loaded;
+    edited.doc.meta.title = "Edited Title".to_owned();
+    edited.save(&project).unwrap();
+
+    let third = dir.path().join("third.epub");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            third.to_str().unwrap(),
+            "--reuse",
+            "--project",
+            project.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let entries = epub_entries(&third);
+    let opf = entries
+        .iter()
+        .find(|(name, _)| name == "OEBPS/content.opf")
+        .expect("EPUB content.opf");
+    assert!(
+        String::from_utf8_lossy(&opf.1).contains("<dc:title>Edited Title</dc:title>"),
+        "reuse ignored the edited project"
+    );
+    assert_eq!(
+        score2ebook_core::project::Project::load(&project)
+            .unwrap()
+            .doc
+            .pages
+            .len(),
+        2
+    );
 }
 
 #[test]

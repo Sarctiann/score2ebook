@@ -63,7 +63,4 @@ use it for the checks above instead of loading the EPUB on the device.
       PNG compression) with specs in the design doc.
 - [ ] Tauri wrapper and `.app` packaging.
 
-## CLI gaps
 
-- [ ] `--reuse` has no test: converting twice from a saved project must not
-      re-detect and must produce the same EPUB.
