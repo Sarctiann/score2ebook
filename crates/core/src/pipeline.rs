@@ -67,6 +67,7 @@ pub fn detect_pages(
                 systems: Vec::new(),
                 regions: Vec::new(),
                 absorbed_blocks: 0,
+                skew_deg: 0.0,
             });
             continue;
         }
@@ -126,6 +127,7 @@ pub fn detect_pages(
             systems,
             regions,
             absorbed_blocks,
+            skew_deg: 0.0,
         });
     }
 

@@ -46,6 +46,7 @@ fn sample_document() -> Document {
                 },
             ],
             absorbed_blocks: 0,
+            skew_deg: 0.0,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -104,6 +105,36 @@ fn projects_without_chapters_load_with_no_marks() {
 
     let project = Project::load(&path).unwrap();
     assert!(project.doc.chapters.is_empty());
+}
+
+#[test]
+fn a_project_without_skew_loads_with_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.json");
+    std::fs::write(
+        &path,
+        r#"{
+          "version": 1,
+          "doc": {
+            "source": "",
+            "meta": {"title": "T", "author": null},
+            "pages": [{
+              "index": 0,
+              "size": [595.0, 842.0],
+              "kind": "vector",
+              "columns": [],
+              "text": [],
+              "systems": [],
+              "regions": [],
+              "absorbed_blocks": 0
+            }]
+          }
+        }"#,
+    )
+    .unwrap();
+
+    let project = Project::load(&path).unwrap();
+    assert_eq!(project.doc.pages[0].skew_deg, 0.0);
 }
 
 #[test]

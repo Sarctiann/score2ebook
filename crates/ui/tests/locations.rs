@@ -12,6 +12,7 @@ fn page(index: u32, kind: PageKind) -> Page {
         systems: vec![],
         regions: vec![],
         absorbed_blocks: 0,
+        skew_deg: 0.0,
     }
 }
 
