@@ -110,6 +110,7 @@ impl Editor {
             ("GET", "/api/meta") => Response::json(self.meta()),
             ("PUT", "/api/settings") => self.set_settings(body),
             ("POST", "/api/settings/save") => self.save_preferences(),
+            ("POST", "/api/save") => self.save_now(),
             ("POST", "/api/detect") => self.detect(),
             ("POST", "/api/export") => self.export(),
             _ if path.starts_with("/api/page/") => self.page_route(method, path, body),
@@ -603,6 +604,23 @@ impl Editor {
     fn bump_revision(&mut self, index: u32) {
         *self.revisions.entry(index).or_insert(0) += 1;
         self.crops.retain(|(page, _, _), _| *page != index);
+    }
+
+    fn save_now(&self) -> Response {
+        if self.project_path.is_none() {
+            return Response::text(400, "no project file");
+        }
+        match self.save_project() {
+            Ok(()) => {
+                let path = self
+                    .project_path
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default();
+                Response::json(json!({ "path": path }))
+            }
+            Err(error) => Response::text(500, format!("saving the project: {error:#}")),
+        }
     }
 
     fn save_preferences(&mut self) -> Response {

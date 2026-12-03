@@ -375,3 +375,18 @@ fn an_automatic_figure_can_be_deleted_and_restores_its_text() {
         "the caption comes back as text"
     );
 }
+
+#[test]
+fn the_project_can_be_saved_on_demand() {
+    let (dir, mut editor) = editor();
+    assert!(!dir.path().join("book.json").exists());
+
+    let response = editor.respond("POST", "/api/save", &[]);
+    assert_eq!(response.status, 200);
+    let saved: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(
+        saved["path"],
+        dir.path().join("book.json").display().to_string()
+    );
+    assert!(dir.path().join("book.json").exists());
+}

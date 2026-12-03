@@ -69,7 +69,10 @@ and the EPUB result on the right, always read-only, at 6"/7"/10" in portrait or
 landscape. Edit mode adds draggable and resizable region boxes, an **Add figure** mode
 that marks a drawing or photo as one image and absorbs the text it covers, text
 and absorbed-block overlays, a collapsible inspector, and Export; the right
-column never accepts edits.
+column never accepts edits. Every region, text and settings change is written to
+the project file as it happens, so reopening the same `--project` keeps the
+work; the disk button saves on demand and reports the path. Export builds from
+those decisions.
 
 ```bash
 cargo run --release -p s2e -- edit book.pdf --pages 100-110

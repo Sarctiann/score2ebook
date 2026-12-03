@@ -270,6 +270,7 @@ function bindEditor() {
   $("mode-add").onclick = () => setMode("add");
   $("mode-figure").onclick = () => setMode("figure");
   $("delete").onclick = () => deleteSelected();
+  $("save-project").onclick = () => saveProject();
   $("export").onclick = () => exportBook();
   $("save-settings").onclick = () => saveSettings();
   $("save-defaults").onclick = () => saveSettings(true);
@@ -963,6 +964,15 @@ async function redetect() {
       await selectPage(state.meta.pages[0].page);
     }
     setStatus("detected", "success");
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+}
+
+async function saveProject() {
+  try {
+    const data = await api("POST", "/api/save", {});
+    setStatus(`project saved to ${data.path}`, "success");
   } catch (error) {
     setStatus(error.message, "error");
   }
