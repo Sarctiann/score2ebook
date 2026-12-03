@@ -583,8 +583,9 @@ async function saveSettings() {
   try {
     const data = await api("PUT", "/api/settings", settings);
     state.meta.settings = data.settings;
-    renderPreview();
     setStatus("settings saved", "success");
+    // Crops carry a revision: reload the page so the preview picks the new mode.
+    await selectPage(state.current);
   } catch (error) {
     setStatus(error.message, "error");
   }

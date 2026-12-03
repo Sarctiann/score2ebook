@@ -414,7 +414,10 @@ impl Editor {
         }
 
         self.settings = settings;
-        self.crops.clear();
+        let pages: Vec<u32> = self.doc.pages.iter().map(|page| page.index).collect();
+        for index in pages {
+            self.bump_revision(index);
+        }
         if let Err(error) = self.save_project() {
             return Response::text(500, format!("saving the project: {error:#}"));
         }

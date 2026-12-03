@@ -190,3 +190,28 @@ fn the_preview_and_the_editor_share_one_server() {
         serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
     assert_eq!(meta["editor"], true);
 }
+
+#[test]
+fn changing_the_colour_mode_refreshes_the_crops() {
+    let (_dir, mut editor) = editor();
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    let id = page["regions"][0]["id"].as_u64().unwrap();
+    let revision = page["revision"].as_u64().unwrap();
+
+    let before = editor.respond("GET", &format!("/api/page/0/regions/{id}.png"), &[]);
+    assert_eq!(before.body[25], 0, "grayscale by default");
+
+    let settings = br#"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"srgb"}"#;
+    assert_eq!(editor.respond("PUT", "/api/settings", settings).status, 200);
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    assert!(
+        page["revision"].as_u64().unwrap() > revision,
+        "settings must bump the page revision"
+    );
+
+    let after = editor.respond("GET", &format!("/api/page/0/regions/{id}.png"), &[]);
+    assert_eq!(after.body[25], 2, "the crop must switch to RGB");
+}
