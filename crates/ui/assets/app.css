@@ -70,6 +70,7 @@ a.button {
 a.button:hover { background: var(--surface-alt); }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; }
 .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon.music { stroke-width: 1.2; }
 .group { display: flex; align-items: center; gap: 4px; }
 header > .group {
   padding: 3px 6px; border: 1px solid var(--border-soft);
