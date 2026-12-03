@@ -11,7 +11,7 @@ use anyhow::Result;
 use score2ebook_core::epub::{chapter_xhtml, EpubBook, STYLE};
 use score2ebook_core::model::{Document, PageKind};
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::render::encode_png;
+use score2ebook_core::render::Image;
 use serde_json::json;
 
 use crate::http::Response;
@@ -239,8 +239,8 @@ impl Preview {
         let rendered = self
             .pdf
             .page(index as usize)
-            .and_then(|page| page.pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0]))
-            .and_then(|image| encode_png(&image));
+            .and_then(|page| page.pixmap_color([scale, 0.0, 0.0, scale, 0.0, 0.0]))
+            .and_then(|image| Image::Rgb(image).encode_png());
 
         match rendered {
             Ok(png) => {

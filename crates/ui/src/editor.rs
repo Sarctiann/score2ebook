@@ -16,7 +16,7 @@ use score2ebook_core::model::{
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, render_all, render_page_crops};
 use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
-use score2ebook_core::render::encode_png;
+use score2ebook_core::render::Image;
 use score2ebook_core::scan;
 use score2ebook_core::selection::PageSelection;
 use score2ebook_core::textflow::{anchor_figures, FlowItem};
@@ -324,19 +324,21 @@ impl Editor {
             let page = self.page(index)?;
             let image = if page.kind == PageKind::Scanned {
                 let dpi = scan::image_dpi(&self.pdf, index as usize)?;
-                let raster = scan::deskewed_raster(&self.pdf, index as usize, dpi, page.skew_deg)?;
-                score2ebook_core::pdf::Gray8 {
-                    width: raster.width,
-                    height: raster.height,
-                    data: raster.data,
-                }
+                Image::Rgb(scan::deskewed_raster_color(
+                    &self.pdf,
+                    index as usize,
+                    dpi,
+                    page.skew_deg,
+                )?)
             } else {
                 let scale = PAGE_DPI / 72.0;
-                self.pdf
-                    .page(index as usize)?
-                    .pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0])?
+                Image::Rgb(
+                    self.pdf
+                        .page(index as usize)?
+                        .pixmap_color([scale, 0.0, 0.0, scale, 0.0, 0.0])?,
+                )
             };
-            encode_png(&image)
+            image.encode_png()
         })();
 
         match rendered {

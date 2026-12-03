@@ -75,6 +75,11 @@ pub fn build_scanned_fixture() -> NamedTempFile {
     build_scanned(false).expect("synthetic scan should build")
 }
 
+/// A scanned page with a red patch over the staff: a colour scan.
+pub fn build_colour_scan_fixture() -> NamedTempFile {
+    build_colour_scan().expect("synthetic colour scan should build")
+}
+
 /// The same scanned page with a blank image: a cover or an empty leaf.
 pub fn build_blank_scanned_fixture() -> NamedTempFile {
     build_scanned(true).expect("synthetic blank scan should build")
@@ -141,6 +146,43 @@ pub fn tesseract_has_spanish() -> bool {
                 .any(|line| line.trim() == "spa")
         })
         .unwrap_or(false)
+}
+
+fn build_colour_scan() -> Result<NamedTempFile> {
+    let mut source = PdfDocument::new();
+    let mut page = source.new_page(Size::A4)?;
+    let (font, _, _) = page.insert_font(&mut source, &InsertFontOptions::new("helv"))?;
+    let (title_font, _, _) = page.insert_font(&mut source, &InsertFontOptions::new("cour"))?;
+
+    let mut content = String::new();
+    spaced_text(&mut content, &title_font, 40.0, 40.0, 20.0, "CAPITULO UNO");
+    text_sized(&mut content, &font, 40.0, 100.0, 11.0, FILLER);
+    staff(&mut content, 40.0, 440.0, 300.0);
+    // A red patch over the staff, so a crop must keep it red.
+    content.push_str("1 0 0 rg 60 520 120 60 re f\n");
+    page.insert_contents(&mut source, content.as_bytes(), true)?;
+
+    let scale = 200.0 / 72.0;
+    let pixmap = page.to_pixmap(
+        &Matrix::new(scale, 0.0, 0.0, scale, 0.0, 0.0),
+        &Colorspace::device_rgb(),
+        false,
+        false,
+    )?;
+
+    let mut scanned = PdfDocument::new();
+    let mut scan_page = scanned.new_page(Size::A4)?;
+    scan_page.insert_image(
+        &mut scanned,
+        mupdf::Rect::new(0.0, 0.0, 595.0, 842.0),
+        PageImageSource::Pixmap(&pixmap),
+        InsertImageOptions::default(),
+    )?;
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    scanned.save(path)?;
+    Ok(file)
 }
 
 fn build_scanned(blank: bool) -> Result<NamedTempFile> {

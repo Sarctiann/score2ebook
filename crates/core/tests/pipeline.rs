@@ -1,8 +1,9 @@
 mod common;
 
-use score2ebook_core::model::PageKind;
+use score2ebook_core::model::{ColorMode, PageKind};
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::{build_epub, detect, Options};
+use score2ebook_core::pipeline::{build_epub, detect, detect_pages, render_page_crops, Options};
+use score2ebook_core::render::Image;
 use score2ebook_core::report;
 
 #[test]
@@ -365,4 +366,41 @@ fn render_all_yields_one_crop_per_region() {
     let crops = score2ebook_core::pipeline::render_all(&pdf, &doc, &Options::default()).unwrap();
     assert_eq!(crops.len(), 1);
     assert_eq!(crops[0].1.width(), 1400);
+}
+
+#[test]
+fn a_scanned_page_keeps_its_colour() {
+    let f = common::build_colour_scan_fixture();
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let options = Options {
+        color_mode: ColorMode::Srgb,
+        ..Options::default()
+    };
+    let doc = detect_pages(&pdf, &options, None).unwrap();
+    assert_eq!(doc.pages[0].kind, PageKind::Scanned);
+
+    let crops = render_page_crops(&pdf, &doc.pages[0], &options).unwrap();
+    let rgb = crops
+        .iter()
+        .find_map(|crop| match crop {
+            Image::Rgb(rgb) => Some(rgb),
+            Image::Gray(_) => None,
+        })
+        .expect("a colour crop");
+    assert!(
+        rgb.data
+            .chunks_exact(3)
+            .any(|px| px[0] > 150 && px[1] < 90 && px[2] < 90),
+        "the scan lost its colour"
+    );
+}
+
+#[test]
+fn a_scanned_page_stays_gray_by_default() {
+    let f = common::build_colour_scan_fixture();
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let options = Options::default();
+    let doc = detect_pages(&pdf, &options, None).unwrap();
+    let crops = render_page_crops(&pdf, &doc.pages[0], &options).unwrap();
+    assert!(crops.iter().all(|crop| matches!(crop, Image::Gray(_))));
 }

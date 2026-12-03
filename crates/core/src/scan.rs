@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 
-use crate::pdf::PdfDoc;
+use crate::pdf::{PdfDoc, Rgb8};
 use crate::raster::{Raster, SCAN_INK_THRESHOLD};
 use crate::render::{compose, rotate, scale_matrix, translate};
 
@@ -112,6 +112,31 @@ pub fn deskewed_raster(
         scale,
         ink_threshold: SCAN_INK_THRESHOLD,
     })
+}
+
+/// Colour version of `deskewed_raster`: the same geometry, three channels, so a
+/// colour scan keeps its colour in the colour output modes.
+pub fn deskewed_raster_color(
+    pdf: &PdfDoc,
+    page: usize,
+    dpi: f32,
+    skew_deg: f32,
+) -> Result<Rgb8> {
+    let doc_page = pdf.page(page)?;
+    let (width_pt, height_pt) = doc_page.size();
+    let (rotated_w, rotated_h) = rotated_size((width_pt, height_pt), skew_deg);
+    let scale = dpi / 72.0;
+    let width_px = (rotated_w * scale).ceil().max(1.0) as u32;
+    let height_px = (rotated_h * scale).ceil().max(1.0) as u32;
+
+    let centre = (width_pt / 2.0, height_pt / 2.0);
+    let mut matrix = translate(0.0, 0.0);
+    matrix = compose(matrix, translate(centre.0, centre.1));
+    matrix = compose(matrix, rotate(skew_deg));
+    matrix = compose(matrix, translate(-centre.0, -centre.1));
+    matrix = compose(matrix, scale_matrix(scale));
+
+    doc_page.pixmap_region_color(matrix, width_px, height_px)
 }
 
 /// Paints the outer margins white: spiral holes and page numbers live there.

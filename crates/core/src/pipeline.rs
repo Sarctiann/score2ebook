@@ -194,23 +194,29 @@ pub fn render_page_crops(
 
     let scale = opts.dpi / 72.0;
     let scanned = page.kind == PageKind::Scanned;
-    let color = !scanned && opts.color_mode != ColorMode::Grayscale;
+    let color = opts.color_mode != ColorMode::Grayscale;
 
     // One page render for every crop on the page. Skewed systems still take the
     // per-region path, because their matrix is not an axis-aligned crop. Scans
     // come from the deskewed canvas, already straight, and stay grayscale.
     let (pixels, page_scale, native_dpi) = if scanned {
         let dpi = scan::image_dpi(pdf, page.index as usize)?;
-        let raster = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
-        (
-            Pixels::Gray(Gray8 {
-                width: raster.width,
-                height: raster.height,
-                data: raster.data,
-            }),
-            raster.scale,
-            dpi,
-        )
+        if color {
+            let rgb =
+                scan::deskewed_raster_color(pdf, page.index as usize, dpi, page.skew_deg)?;
+            (Pixels::Rgb(rgb), dpi / 72.0, dpi)
+        } else {
+            let raster = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
+            (
+                Pixels::Gray(Gray8 {
+                    width: raster.width,
+                    height: raster.height,
+                    data: raster.data,
+                }),
+                raster.scale,
+                dpi,
+            )
+        }
     } else if color {
         (
             Pixels::Rgb(pdf.page(page.index as usize)?.pixmap_color([
