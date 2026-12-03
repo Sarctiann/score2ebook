@@ -80,7 +80,10 @@ use it for the checks above instead of loading the EPUB on the device.
 ## Scanned quality
 
 - [ ] Sample OCR errors on prose pages and decide between `tessdata_fast` and
-      `tessdata_best`.
+      `tessdata_best`. The scanned cover is a known miss: its display title
+      (`TEORÍA`) and the script line ("El Autor …") do not reach the OCR. The
+      cover ships as an image so the book is unaffected; the same decorative
+      fonts may appear inside scanned pages.
 - [ ] Some low-contrast systems are missed (the top example on printed page 89
       is one). Tune the run threshold, band or per-page binarisation.
 - [ ] Scans vary between 150 and 200 dpi; narrow systems stop below the 1400 px

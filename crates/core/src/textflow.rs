@@ -76,7 +76,16 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                 // A negative gap means the next line sits *above* this block: never
                 // merge upwards.
                 let gap_ok = (0.0..=line.rect.height() * 0.75).contains(&gap);
-                let indent = (line.rect.x0 - block.rect.x0).abs() <= line.rect.height() * 1.5;
+                // Centred headings indent their second line; allow a wider x
+                // shift when both lines are title-sized.
+                let tall = line.rect.height() >= min_heading_height
+                    && min_heights.last().is_some_and(|other| *other >= min_heading_height);
+                let tolerance = if tall {
+                    line.rect.height() * 3.0
+                } else {
+                    line.rect.height() * 1.5
+                };
+                let indent = (line.rect.x0 - block.rect.x0).abs() <= tolerance;
                 // A wrapped list item is indented past its bullet; a new
                 // paragraph starts on the same left edge.
                 let continuation = block.kind == BlockKind::ListItem
@@ -120,7 +129,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
     let median = median_prose_height(&blocks, &min_heights);
     if median > 0.0 {
         for index in 0..blocks.len() {
-            if blocks[index].kind != BlockKind::Prose || line_counts[index] != 1 {
+            if blocks[index].kind != BlockKind::Prose || line_counts[index] > 3 {
                 continue;
             }
             if min_heights[index] < median * 1.15 {
@@ -470,12 +479,27 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
 
     let mut kept = Vec::with_capacity(words.len());
     let mut caps = Vec::new();
-    for word in words {
-        let is_cap = word.text.chars().count() == 1
-            && word.text.chars().next().is_some_and(|ch| ch.is_alphabetic())
-            && word.rect.height() >= median * 2.5
-            && word.rect.height() >= 20.0;
-        if is_cap {
+    let all = words.clone();
+    for (index, word) in words.into_iter().enumerate() {
+        let single = word.text.chars().count() == 1
+            && word.text.chars().next().is_some_and(|ch| ch.is_alphabetic());
+        if !single || word.rect.height() < median * 2.5 || word.rect.height() < 20.0 {
+            kept.push(word);
+            continue;
+        }
+
+        // A drop cap towers over the line it sits in; a lone letter of a title
+        // (the "y" of a heading) is the same size as its neighbours.
+        let neighbour = all
+            .iter()
+            .enumerate()
+            .filter(|(other_index, _)| *other_index != index)
+            .filter(|(_, other)| {
+                (other.rect.y1.min(word.rect.y1) - other.rect.y0.max(word.rect.y0)) > 0.0
+            })
+            .map(|(_, other)| other.rect.height())
+            .fold(0.0f32, f32::max);
+        if neighbour > 0.0 && word.rect.height() >= neighbour * 2.0 {
             caps.push(word);
         } else {
             kept.push(word);

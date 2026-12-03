@@ -504,3 +504,38 @@ fn a_line_of_punctuation_is_furniture() {
     let blocks = build_blocks(words, (595.0, 842.0));
     assert!(blocks.is_empty(), "{blocks:?}");
 }
+
+#[test]
+fn a_title_letter_of_normal_size_is_not_a_drop_cap() {
+    let mut words = long_body(200.0);
+    for (text, x0, x1) in [
+        ("Nota", 289.6, 338.1),
+        ("sobre", 343.7, 396.8),
+        ("la", 402.3, 422.6),
+        ("terminología", 428.1, 558.3),
+        ("y", 563.9, 576.1),
+    ] {
+        words.push(word(text, x0, x1, 65.8, 93.3));
+    }
+    for (text, x0, x1) in [
+        ("las", 345.7, 374.0),
+        ("cifras", 379.6, 433.6),
+        ("de", 439.2, 462.9),
+        ("los", 468.5, 495.0),
+        ("acordes", 500.6, 576.0),
+    ] {
+        words.push(word(text, x0, x1, 95.8, 123.3));
+    }
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    let title = blocks
+        .iter()
+        .find(|block| block.text.starts_with("Nota"))
+        .expect("the title");
+    assert_eq!(
+        title.text, "Nota sobre la terminología y las cifras de los acordes",
+        "{:?}",
+        blocks
+    );
+    assert_eq!(title.kind, BlockKind::Subheading, "{:?}", blocks);
+}
