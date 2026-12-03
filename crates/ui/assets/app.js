@@ -158,6 +158,7 @@ async function boot() {
 
   if (state.meta.settings) fillSettings(state.meta.settings);
   if (state.meta.editor) {
+    $("settings-path").textContent = state.meta.settings_path || "(unavailable)";
     $("project-path").textContent = state.meta.project || "(none)";
     $("output-path").textContent = state.meta.output;
   }
@@ -199,6 +200,7 @@ function bindEditor() {
   $("delete").onclick = () => deleteSelected();
   $("export").onclick = () => exportBook();
   $("save-settings").onclick = () => saveSettings();
+  $("save-defaults").onclick = () => saveSettings(true);
   $("redetect").onclick = () => redetect();
 
   $("overlay").addEventListener("pointerdown", (event) => {
@@ -773,7 +775,7 @@ function fillSettings(settings) {
   }
 }
 
-async function saveSettings() {
+async function saveSettings(persist = false) {
   const settings = {
     target_width_px: Number($("setting-width").value),
     dpi: Number($("setting-dpi").value),
@@ -803,9 +805,14 @@ async function saveSettings() {
   try {
     const data = await api("PUT", "/api/settings", settings);
     state.meta.settings = data.settings;
-    setStatus("settings saved", "success");
     // Crops carry a revision: reload the page so the preview picks the new mode.
     await selectPage(state.current);
+    if (persist) {
+      const saved = await api("POST", "/api/settings/save", {});
+      setStatus(`preferences saved to ${saved.path}`, "success");
+    } else {
+      setStatus("settings applied", "success");
+    }
   } catch (error) {
     setStatus(error.message, "error");
   }

@@ -36,6 +36,7 @@ pub struct Editor {
     settings: Settings,
     project_path: Option<PathBuf>,
     out_path: PathBuf,
+    settings_path: Option<PathBuf>,
     selection: Option<PageSelection>,
     revisions: HashMap<u32, u32>,
     crops: HashMap<(u32, u32, u32), Vec<u8>>,
@@ -56,6 +57,7 @@ impl Editor {
             settings,
             project_path,
             out_path,
+            settings_path: score2ebook_core::project::settings_path(),
             selection: None,
             revisions: HashMap::new(),
             crops: HashMap::new(),
@@ -65,6 +67,12 @@ impl Editor {
 
     pub fn with_selection(mut self, selection: Option<PageSelection>) -> Self {
         self.selection = selection;
+        self
+    }
+
+    /// Overrides where "Save Settings" writes the preferences.
+    pub fn with_settings_path(mut self, path: PathBuf) -> Self {
+        self.settings_path = Some(path);
         self
     }
 
@@ -93,6 +101,7 @@ impl Editor {
             ),
             ("GET", "/api/meta") => Response::json(self.meta()),
             ("PUT", "/api/settings") => self.set_settings(body),
+            ("POST", "/api/settings/save") => self.save_preferences(),
             ("POST", "/api/detect") => self.detect(),
             ("POST", "/api/export") => self.export(),
             _ if path.starts_with("/api/page/") => self.page_route(method, path, body),
@@ -137,6 +146,7 @@ impl Editor {
             "settings": self.settings,
             "project": self.project_path.as_ref().map(|path| path.display().to_string()),
             "output": self.out_path.display().to_string(),
+            "settings_path": self.settings_path.as_ref().map(|path| path.display().to_string()),
             "read_only": false,
             "editor": true,
         })
@@ -584,6 +594,16 @@ impl Editor {
     fn bump_revision(&mut self, index: u32) {
         *self.revisions.entry(index).or_insert(0) += 1;
         self.crops.retain(|(page, _, _), _| *page != index);
+    }
+
+    fn save_preferences(&self) -> Response {
+        let Some(path) = self.settings_path.as_ref() else {
+            return Response::text(500, "no preferences path");
+        };
+        match score2ebook_core::project::save_settings(path, &self.settings) {
+            Ok(()) => Response::json(json!({ "path": path.display().to_string() })),
+            Err(error) => Response::text(500, format!("saving preferences: {error:#}")),
+        }
     }
 
     fn save_project(&self) -> Result<()> {

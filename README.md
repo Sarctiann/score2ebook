@@ -79,6 +79,11 @@ Settings also carries the text style: line height plus one entry per role
 optional divider and a colour. A separate divider block sets the rule width,
 thickness and colour. Everything is written into the EPUB stylesheet.
 
+**Apply settings** updates the open project. **Save Settings** also stores the
+values in `$XDG_CONFIG_HOME/score2ebook/settings.json` (usually
+`~/.config/score2ebook/settings.json`), so the next project and later CLI runs
+start from them. `SCORE2EBOOK_CONFIG_DIR` overrides that directory.
+
 In edit mode the inspector is the third view of the page: hovering a text block
 highlights it in the PDF, the inspector and the EPUB result, and clicking one
 opens the inspector, scrolls to the block and puts the caret in its text. Crops

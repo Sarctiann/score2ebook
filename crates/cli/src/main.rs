@@ -224,7 +224,7 @@ fn convert(
     };
     let mut settings = reused
         .as_ref()
-        .map_or_else(Settings::default, |project: &Project| project.settings.clone());
+        .map_or_else(Settings::load_default, |project: &Project| project.settings.clone());
     if let Some(value) = dpi {
         settings.dpi = value;
     }
@@ -313,7 +313,7 @@ fn edit(
 
     let mut settings = reused
         .as_ref()
-        .map_or_else(Settings::default, |project| project.settings.clone());
+        .map_or_else(Settings::load_default, |project| project.settings.clone());
     if let Some(value) = dpi {
         settings.dpi = value;
     }

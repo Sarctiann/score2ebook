@@ -296,3 +296,28 @@ fn text_can_be_edited_from_the_editor() {
 
     assert_eq!(editor.respond("PUT", "/api/page/0/text", b"[]").status, 400);
 }
+
+#[test]
+fn save_settings_persists_preferences_outside_the_project() {
+    let (dir, editor) = editor();
+    let prefs = dir.path().join("prefs").join("settings.json");
+    let mut editor = editor.with_settings_path(prefs.clone());
+
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["settings_path"], prefs.display().to_string());
+
+    let mut settings = meta["settings"].clone();
+    settings["target_width_px"] = serde_json::json!(1234);
+    let body = serde_json::to_vec(&settings).unwrap();
+    assert_eq!(editor.respond("PUT", "/api/settings", &body).status, 200);
+
+    let response = editor.respond("POST", "/api/settings/save", &[]);
+    assert_eq!(response.status, 200);
+    let saved: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(saved["path"], prefs.display().to_string());
+
+    let stored: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&prefs).unwrap()).unwrap();
+    assert_eq!(stored["target_width_px"], 1234);
+}

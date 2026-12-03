@@ -1,7 +1,7 @@
 //! The `<name>.score2ebook.json` project file: the pipeline's decisions, saved
 //! so a re-export never has to re-detect.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,44 @@ use crate::model::{ColorMode, Document};
 use crate::pipeline::Options;
 
 pub const PROJECT_VERSION: u32 = 1;
+
+/// Where the app keeps the preferences that outlive a single project:
+/// `$XDG_CONFIG_HOME/score2ebook/settings.json`, or `~/.config/...` when unset.
+/// `SCORE2EBOOK_CONFIG_DIR` overrides the directory, which keeps tests and
+/// portable installs away from the user's home.
+pub fn settings_path() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("SCORE2EBOOK_CONFIG_DIR") {
+        return Some(PathBuf::from(dir).join("settings.json"));
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(base.join("score2ebook").join("settings.json"))
+}
+
+/// Reads the stored preferences, falling back to the built-in defaults when the
+/// file is absent or unreadable. Preferences never block a conversion.
+pub fn load_settings(path: &Path) -> Settings {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Writes the preferences through a sibling temp file, like the project.
+pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)
+            .with_context(|| format!("creating {}", dir.display()))?;
+    }
+    let json = serde_json::to_string_pretty(settings)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path)
+        .with_context(|| format!("moving {} into place", tmp.display()))?;
+    Ok(())
+}
 
 /// Render and detection knobs that survive in the project and are exposed by
 /// the review app. PNG compression is deliberately absent: it is an invariant.
@@ -129,6 +167,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Preferences saved by the app, or the built-in defaults.
+    pub fn load_default() -> Self {
+        settings_path().map_or_else(Self::default, |path| load_settings(&path))
+    }
+
     pub fn to_options(&self) -> Options {
         Options {
             dpi: self.dpi,

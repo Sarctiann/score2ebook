@@ -206,3 +206,19 @@ fn rect_centre_expand_and_area() {
     assert_eq!(r.area(), 800.0);
     assert_eq!(r.expand(5.0, 2.0), Rect::new(5.0, 18.0, 35.0, 62.0));
 }
+
+#[test]
+fn preferences_round_trip_and_fall_back_to_defaults() {
+    use score2ebook_core::project::{load_settings, save_settings};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nested").join("settings.json");
+    assert_eq!(load_settings(&path), Settings::default());
+
+    let mut settings = Settings::default();
+    settings.target_width_px = 1200;
+    settings.text.h2.bold = false;
+    settings.text.divider.weight = 2.5;
+    save_settings(&path, &settings).unwrap();
+    assert_eq!(load_settings(&path), settings);
+}
