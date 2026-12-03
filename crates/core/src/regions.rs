@@ -72,6 +72,21 @@ pub fn build_regions(
         let rect = extend_over_annotations(rect, staffs, column.width(), system_height(system), text);
         let rect = snap_rect(rect, staffs, column.width(), text);
 
+        // Neighbouring systems split the gap between them: their crops must not
+        // overlap, and a label just above the next staff belongs to it.
+        let up_limit = index.checked_sub(1).and_then(|prev| systems.get(prev)).map(|prev| {
+            (staff_bounds(prev).y1 + staffs.y0) / 2.0
+        });
+        let down_limit = systems.get(index + 1).map(|next| {
+            (staffs.y1 + staff_bounds(next).y0) / 2.0
+        });
+        let rect = Rect::new(
+            rect.x0,
+            up_limit.map_or(rect.y0, |limit| rect.y0.max(limit)),
+            rect.x1,
+            down_limit.map_or(rect.y1, |limit| rect.y1.min(limit)),
+        );
+
         regions.push(Region {
             id: regions.len() as u32 + 1,
             kind: RegionKind::Score,
@@ -295,7 +310,7 @@ fn system_height(system: &System) -> f32 {
 /// The staves' own extent. `build_system` widens a narrow system to its column,
 /// and that widening is how side prose ends up inside the crop, so the snap
 /// measures against the staves, not the system rect.
-fn staff_bounds(system: &System) -> Rect {
+pub(crate) fn staff_bounds(system: &System) -> Rect {
     let mut staves = system.staves.iter();
     let Some(first) = staves.next() else {
         return system.rect;

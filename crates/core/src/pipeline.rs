@@ -12,7 +12,7 @@ use crate::model::{
 use crate::ocr;
 use crate::pdf::{Gray8, PdfDoc, Rgb8};
 use crate::raster::page_raster;
-use crate::regions::{attach_captions, build_regions};
+use crate::regions::{attach_captions, build_regions, staff_bounds};
 use crate::render::{
     apply_kaleido, crop_from_page, crop_from_page_color, render_region,
     render_region_color, Image,
@@ -158,7 +158,7 @@ pub fn detect_pages(
         // One region per system. A system that crosses the gutter gets the union
         // of the columns it touches, not a single column's clamp.
         let mut regions: Vec<Region> = Vec::new();
-        for system in &systems {
+        for (index, system) in systems.iter().enumerate() {
             let (cx, _) = system.rect.centre();
             let column = columns
                 .iter()
@@ -167,10 +167,25 @@ pub fn detect_pages(
                 .copied()
                 .unwrap_or(Rect::new(0.0, 0.0, size.0, size.1));
 
+            let staffs = staff_bounds(system);
+            let up_limit = index
+                .checked_sub(1)
+                .and_then(|prev| systems.get(prev))
+                .map(|prev| (staff_bounds(prev).y1 + staffs.y0) / 2.0);
+            let down_limit = systems
+                .get(index + 1)
+                .map(|next| (staffs.y1 + staff_bounds(next).y0) / 2.0);
+
             let system_slice = std::slice::from_ref(system);
             for mut region in build_regions(system_slice, &raw_blocks, column, &raster) {
                 region.id = regions.len() as u32 + 1;
                 region.system_ids = vec![region.system_ids.first().copied().unwrap_or(0)];
+                region.rect = Rect::new(
+                    region.rect.x0,
+                    up_limit.map_or(region.rect.y0, |limit| region.rect.y0.max(limit)),
+                    region.rect.x1,
+                    down_limit.map_or(region.rect.y1, |limit| region.rect.y1.min(limit)),
+                );
                 regions.push(region);
             }
         }

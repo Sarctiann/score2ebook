@@ -198,3 +198,19 @@ fn the_region_takes_analysis_labels_below_the_staff() {
         "the prose must stay text"
     );
 }
+
+#[test]
+fn stacked_systems_do_not_share_crop_space() {
+    let f = common::build_fixture(common::FixtureKind::CloselyStackedStaves);
+    let parts = parts_of(f.path());
+    assert_eq!(parts.systems.len(), 2, "two separate systems");
+    let regions = build_regions(&parts.systems, &parts.text, parts.column, &parts.raster);
+
+    assert_eq!(regions.len(), 2);
+    assert!(
+        regions[0].rect.y1 <= regions[1].rect.y0 + 0.01,
+        "crops overlap: {:?} {:?}",
+        regions[0].rect,
+        regions[1].rect
+    );
+}

@@ -33,6 +33,8 @@ pub enum FixtureKind {
     WithAnalysisBelow,
     /// Two staves 120 pt apart: too far to merge, close enough to share a column.
     TwoStaves,
+    /// Two separate systems 62 pt apart: their crop caps would overlap.
+    CloselyStackedStaves,
     /// Two staves 120 pt apart joined by a barline through the gap.
     TwoStavesJoinedByBar,
     /// Two staves whose x ranges barely overlap, with a barline only under the
@@ -294,6 +296,11 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
             staff(&mut content, 40.0, 440.0, 300.0);
             staff(&mut content, 40.0, 440.0, 420.0);
+        }
+        FixtureKind::CloselyStackedStaves => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            staff(&mut content, 40.0, 440.0, 390.0);
         }
         FixtureKind::TwoStavesJoinedByBar => {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
