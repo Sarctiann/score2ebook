@@ -22,6 +22,20 @@ pub enum Image {
 }
 
 impl Image {
+    pub fn width(&self) -> u32 {
+        match self {
+            Image::Gray(image) => image.width,
+            Image::Rgb(image) => image.width,
+        }
+    }
+
+    pub fn height(&self) -> u32 {
+        match self {
+            Image::Gray(image) => image.height,
+            Image::Rgb(image) => image.height,
+        }
+    }
+
     pub fn encode_png(&self) -> Result<Vec<u8>> {
         match self {
             Image::Gray(image) => encode_png(image),

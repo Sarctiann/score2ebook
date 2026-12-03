@@ -292,7 +292,7 @@ fn a_scanned_page_yields_text_and_a_crop() {
 
     let crops = score2ebook_core::pipeline::render_all(&pdf, &doc, &Options::default()).unwrap();
     assert!(!crops.is_empty());
-    assert_eq!(crops[0].1.width, 1400);
+    assert_eq!(crops[0].1.width(), 1400);
 }
 
 #[test]
@@ -364,5 +364,5 @@ fn render_all_yields_one_crop_per_region() {
     let doc = detect(&pdf, &Options::default()).unwrap();
     let crops = score2ebook_core::pipeline::render_all(&pdf, &doc, &Options::default()).unwrap();
     assert_eq!(crops.len(), 1);
-    assert_eq!(crops[0].1.width, 1400);
+    assert_eq!(crops[0].1.width(), 1400);
 }

@@ -53,13 +53,13 @@ fn converts_a_sample_of_a_scanned_book() {
         // A narrow region is capped at 1.5× its native width, so it can land
         // below the 1400 px target; it must never exceed it.
         assert!(
-            (800..=1400).contains(&crop.width),
+            (800..=1400).contains(&crop.width()),
             "crop {id} is {} px wide",
-            crop.width
+            crop.width()
         );
     }
     assert!(
-        crops.iter().any(|(_, crop)| crop.width == 1400),
+        crops.iter().any(|(_, crop)| crop.width() == 1400),
         "no crop reached the target width"
     );
 
