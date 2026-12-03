@@ -71,6 +71,7 @@ pub fn build_regions(
         let rect = snap_rect(rect, staffs, column.width(), text);
         let rect = extend_over_annotations(rect, staffs, column.width(), system_height(system), text);
         let rect = snap_rect(rect, staffs, column.width(), text);
+        let rect = grow_left_labels(rect, staffs, column.width(), system_height(system), text);
 
         // Neighbouring systems split the gap between them: their crops must not
         // overlap, and a label just above the next staff belongs to it.
@@ -350,6 +351,39 @@ fn grow_over(rect: Rect, block: Rect) -> Option<Rect> {
         .map(|(_, candidate)| candidate)
 }
 
+/// A Roman numeral, an instrument name or a tempo mark sits just left of the
+/// staff. It belongs to the image: grow the left edge over short labels that
+/// overlap the staff vertically.
+fn grow_left_labels(
+    mut rect: Rect,
+    staffs: Rect,
+    column_width: f32,
+    staff_height: f32,
+    blocks: &[TextBlock],
+) -> Rect {
+    let reach = staff_height * 1.5;
+    let max_width = column_width * 0.2;
+
+    for block in blocks {
+        if block.kind == BlockKind::Caption {
+            continue;
+        }
+        let overlap = block.rect.y1.min(staffs.y1) - block.rect.y0.max(staffs.y0);
+        if overlap < block.rect.height() * 0.5 {
+            continue;
+        }
+        if block.rect.width() > max_width {
+            continue;
+        }
+        let gap = rect.x0 - block.rect.x1;
+        if (-1.0..=reach).contains(&gap) {
+            rect.x0 = rect.x0.min(block.rect.x0 - 1.0);
+        }
+    }
+
+    rect
+}
+
 /// Analysis labels below the staff are notation too: extend the crop over the
 /// nearest narrow block, one at a time, until a wide block (prose) or the reach
 /// limit stops it. Only blocks below the current edge count: a caption above
@@ -563,6 +597,24 @@ mod tests {
 
         let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[label]);
         assert!(snapped.y1 >= 220.0, "label still clipped: {snapped:?}");
+    }
+
+    #[test]
+    fn a_left_label_joins_the_crop() {
+        let rect = Rect::new(60.0, 90.0, 320.0, 210.0);
+        let label = block(BlockKind::Prose, 30.0, 120.0, 55.0, 130.0);
+
+        let grown = grow_left_labels(rect, SYSTEM, 500.0, 20.0, &[label]);
+        assert!(grown.x0 <= 30.0, "{grown:?}");
+    }
+
+    #[test]
+    fn wide_prose_on_the_left_stays_out() {
+        let rect = Rect::new(60.0, 90.0, 320.0, 210.0);
+        let prose = block(BlockKind::Prose, 0.0, 120.0, 200.0, 130.0);
+
+        let grown = grow_left_labels(rect, SYSTEM, 500.0, 20.0, &[prose]);
+        assert_eq!(grown, rect);
     }
 
     #[test]
