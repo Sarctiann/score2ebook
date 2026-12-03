@@ -110,6 +110,7 @@ impl Editor {
             ("GET", PageRoute::Page(index)) => self.page_json(index),
             ("GET", PageRoute::Preview(index)) => self.page_preview(index),
             ("PUT", PageRoute::Regions(index)) => self.set_regions(index, body),
+            ("PUT", PageRoute::Text(index)) => self.set_text(index, body),
             ("GET", PageRoute::Crop(index, id)) => self.crop(index, id),
             _ => Response::text(405, "method not allowed"),
         }
@@ -170,15 +171,18 @@ impl Editor {
 
         for item in anchor_figures(&page.text, &order, &page.regions) {
             match item {
-                FlowItem::Text { block } => {
-                    let block = &page.text[block];
+                FlowItem::Text { block: block_index } => {
+                    let block = &page.text[block_index];
 
                     if block.kind == BlockKind::ListItem {
                         if !in_list {
                             body.push_str("    <ul>\n");
                             in_list = true;
                         }
-                        body.push_str(&format!("    <li>{}</li>\n", escape(&block.text)));
+                        body.push_str(&format!(
+                            "    <li data-block=\"{block_index}\">{}</li>\n",
+                            escape(&block.text)
+                        ));
                         continue;
                     }
 
@@ -189,21 +193,29 @@ impl Editor {
 
                     let text = escape(&block.text);
                     match block.kind {
-                        BlockKind::Heading => body.push_str(&format!("    <h2>{text}</h2>\n")),
+                        BlockKind::Heading => {
+                            body.push_str(&format!("    <h2 data-block=\"{block_index}\">{text}</h2>\n"));
+                        }
                         BlockKind::Subheading => {
-                            body.push_str(&format!("    <h3>{text}</h3>\n"));
+                            body.push_str(&format!("    <h3 data-block=\"{block_index}\">{text}</h3>\n"));
                         }
                         BlockKind::Caption => {
-                            body.push_str(&format!("    <p class=\"caption\">{text}</p>\n"));
+                            body.push_str(&format!(
+                                "    <p class=\"caption\" data-block=\"{block_index}\">{text}</p>\n"
+                            ));
                         }
                         BlockKind::Note => {
-                            body.push_str(&format!("    <aside class=\"note\">{text}</aside>\n"));
+                            body.push_str(&format!(
+                                "    <aside class=\"note\" data-block=\"{block_index}\">{text}</aside>\n"
+                            ));
                         }
                         BlockKind::Footnote => {
-                            body.push_str(&format!("    <p class=\"footnote\">{text}</p>\n"));
+                            body.push_str(&format!(
+                                "    <p class=\"footnote\" data-block=\"{block_index}\">{text}</p>\n"
+                            ));
                         }
                         BlockKind::RunningHeader => {}
-                        _ => body.push_str(&format!("    <p>{text}</p>\n")),
+                        _ => body.push_str(&format!("    <p data-block=\"{block_index}\">{text}</p>\n")),
                     }
                 }
                 FlowItem::Figure { region } => {
@@ -218,8 +230,8 @@ impl Editor {
                         "Sistema musical"
                     };
                     body.push_str(&format!(
-                        "    <p><img src=\"/api/page/{index}/regions/{}.png?rev={revision}\" alt=\"{alt}\"/></p>\n",
-                        region.id
+                        "    <p data-region=\"{}\"><img src=\"/api/page/{index}/regions/{}.png?rev={revision}\" alt=\"{alt}\"/></p>\n",
+                        region.id, region.id
                     ));
                 }
             }
@@ -399,6 +411,36 @@ impl Editor {
         }
     }
 
+    fn set_text(&mut self, index: u32, body: &[u8]) -> Response {
+        let texts: Vec<String> = match serde_json::from_slice(body) {
+            Ok(texts) => texts,
+            Err(error) => return Response::text(400, format!("invalid text: {error}")),
+        };
+
+        let Ok(page) = self.page_mut(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        if texts.len() != page.text.len() {
+            return Response::text(
+                400,
+                format!(
+                    "expected {} texts, got {}",
+                    page.text.len(),
+                    texts.len()
+                ),
+            );
+        }
+        for (block, text) in page.text.iter_mut().zip(texts) {
+            block.text = text;
+        }
+
+        self.bump_revision(index);
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        self.page_json(index)
+    }
+
     fn set_settings(&mut self, body: &[u8]) -> Response {
         let settings: Settings = match serde_json::from_slice(body) {
             Ok(settings) => settings,
@@ -551,6 +593,7 @@ enum PageRoute {
     Page(u32),
     Preview(u32),
     Regions(u32),
+    Text(u32),
     Crop(u32, u32),
 }
 
@@ -563,6 +606,7 @@ impl PageRoute {
         match parts.next() {
             None => Some(Self::Page(index)),
             Some("preview") => Some(Self::Preview(index)),
+            Some("text") => Some(Self::Text(index)),
             Some("regions") => match parts.next() {
                 None => Some(Self::Regions(index)),
                 Some(file) => {

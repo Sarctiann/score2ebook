@@ -242,3 +242,52 @@ fn invalid_text_style_is_rejected() {
     let settings = br##"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"grayscale","text":{"line_height":3.0,"h2_size":1.45,"h3_size":1.12,"note_size":0.9,"footnote_size":0.85,"caption_size":0.9,"secondary_color":"#555555","notes_italic":true,"captions_italic":true}}"##;
     assert_eq!(editor.respond("PUT", "/api/settings", settings).status, 400);
 }
+
+#[test]
+fn text_can_be_edited_from_the_editor() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChordsAndProse);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    );
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    let revision = page["revision"].as_u64().unwrap();
+    let mut texts: Vec<String> = page["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect();
+    texts[0] = "texto corregido".to_owned();
+
+    let body = serde_json::to_string(&texts).unwrap();
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/text", body.as_bytes())
+            .status,
+        200
+    );
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    assert_eq!(page["text"][0]["text"], "texto corregido");
+    assert!(page["revision"].as_u64().unwrap() > revision);
+
+    let preview = editor.respond("GET", "/api/page/0/preview", &[]);
+    assert!(
+        String::from_utf8_lossy(&preview.body).contains("data-block=\"0\""),
+        "the preview must tag blocks for linking"
+    );
+
+    assert_eq!(editor.respond("PUT", "/api/page/0/text", b"[]").status, 400);
+}

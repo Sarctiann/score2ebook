@@ -78,6 +78,11 @@ Settings also carries the text style: line height, heading, note, footnote and
 caption sizes, the secondary grey and the note/caption italics, all written into
 the EPUB stylesheet.
 
+In edit mode the inspector is the third view of the page: hovering a text block
+highlights it in the PDF, the inspector and the EPUB result, and clicking one
+opens the inspector, scrolls to the block and puts the caret in its text. The
+result pane hides its scrollbar.
+
 The first run detects the book and writes `book.score2ebook.json`; every box
 edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`
 regions are kept apart in the project. Settings (target width, crop dpi, screen

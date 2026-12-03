@@ -6,6 +6,7 @@ const state = {
   mode: "select",
   preset: null,
   orientation: "portrait",
+  hovered: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -107,7 +108,10 @@ async function boot() {
     writeReadingStyle();
     applyReadingStyle();
   };
-  $("epub").addEventListener("load", applyReadingStyle);
+  $("epub").addEventListener("load", () => {
+    applyReadingStyle();
+    wirePreview();
+  });
 
   state.meta = await api("GET", "/api/meta");
   const previewAtRoot = location.pathname !== "/edit";
@@ -203,9 +207,34 @@ function bindEditor() {
       addRegion(event);
       return;
     }
+    const at = point(event);
+    const index = state.page?.text.findIndex(
+      (block) =>
+        at.x >= block.rect.x0 &&
+        at.x <= block.rect.x1 &&
+        at.y >= block.rect.y0 &&
+        at.y <= block.rect.y1
+    );
+    if (index !== undefined && index >= 0) {
+      focusBlock(index);
+      return;
+    }
     state.selectedId = null;
     renderOverlays();
   });
+  $("overlay").addEventListener("pointermove", (event) => {
+    if (!state.page || state.page.text.length === 0) return;
+    const at = point(event);
+    const index = state.page.text.findIndex(
+      (block) =>
+        at.x >= block.rect.x0 &&
+        at.x <= block.rect.x1 &&
+        at.y >= block.rect.y0 &&
+        at.y <= block.rect.y1
+    );
+    setHovered(index < 0 ? null : index);
+  });
+  $("overlay").addEventListener("pointerleave", () => setHovered(null));
 }
 
 function toggleSidebar(force) {
@@ -374,13 +403,14 @@ function renderOverlays() {
     styleBox(element, block.rect);
     overlay.append(element);
   }
-  for (const block of state.page.text) {
+  state.page.text.forEach((block, index) => {
     const element = document.createElement("div");
     element.className = "text";
+    element.dataset.block = index;
     element.title = `${block.kind}: ${block.text}`;
     styleBox(element, block.rect);
     overlay.append(element);
-  }
+  });
   for (const region of state.page.regions) {
     overlay.append(buildRegion(region));
   }
@@ -546,24 +576,141 @@ async function deleteSelected() {
 function renderText() {
   const box = $("text");
   box.innerHTML = "";
-  const add = (title, blocks) => {
+  if (!state.page) return;
+
+  const add = (title, blocks, editable) => {
     const heading = document.createElement("h3");
     heading.textContent = `${title} (${blocks.length})`;
     box.append(heading);
-    for (const block of blocks) {
+    blocks.forEach((block, index) => {
       const row = document.createElement("div");
       row.className = "text-block";
+      if (editable) row.dataset.block = index;
       const kind = document.createElement("span");
       kind.className = "kind";
       kind.textContent = block.kind;
-      const text = document.createElement("span");
-      text.textContent = block.text;
-      row.append(kind, text);
+      const value = document.createElement("div");
+      value.className = "text-value";
+      value.textContent = block.text;
+      if (editable && !state.meta.read_only) {
+        value.contentEditable = "true";
+        value.spellcheck = false;
+        value.dataset.index = index;
+        value.addEventListener("focus", () => value.classList.add("editing"));
+        value.addEventListener("blur", () => {
+          value.classList.remove("editing");
+          saveText(index, value.textContent);
+        });
+      }
+      row.append(kind, value);
+      row.addEventListener("mouseenter", () => setHovered(editable ? index : null));
+      row.addEventListener("mouseleave", () => setHovered(null));
       box.append(row);
-    }
+    });
   };
-  add("Text", state.page.text);
-  add("Absorbed (inside the image)", state.page.absorbed);
+
+  if (!state.meta.read_only) {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "Click a block to edit its text.";
+    box.append(hint);
+  }
+  add("Text", state.page.text, true);
+  add("Absorbed (inside the image)", state.page.absorbed, false);
+}
+
+function setHovered(index) {
+  if (state.hovered === index) return;
+  if (state.hovered !== null) highlightBlock(state.hovered, false);
+  state.hovered = index;
+  if (state.hovered !== null) highlightBlock(state.hovered, true);
+}
+
+function highlightBlock(index, on) {
+  document
+    .querySelectorAll(`[data-block="${index}"]`)
+    .forEach((element) => element.classList.toggle("highlight", on));
+  const doc = $("epub").contentDocument;
+  doc?.querySelectorAll(`[data-block="${index}"]`).forEach((element) => {
+    element.classList.toggle("s2e-highlight", on);
+  });
+}
+
+function wirePreview() {
+  const frame = $("epub");
+  const doc = frame.contentDocument;
+  if (!doc || !doc.head) return;
+  const style = doc.createElement("style");
+  style.textContent =
+    ".s2e-highlight { outline: 2px solid #e67e22; outline-offset: 2px; background: rgba(230, 126, 34, .12); }" +
+    "@keyframes s2e-pulse { 0% { box-shadow: 0 0 0 0 rgba(230,126,34,.65); } 70% { box-shadow: 0 0 0 8px rgba(230,126,34,0); } 100% { box-shadow: 0 0 0 0 rgba(230,126,34,0); } }" +
+    ".s2e-pulse { animation: s2e-pulse 0.8s ease-out 2; }" +
+    "html, body { scrollbar-width: none; -ms-overflow-style: none; }" +
+    "html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }";
+  doc.head.append(style);
+  doc.querySelectorAll("[data-block]").forEach((element) => {
+    const index = Number(element.getAttribute("data-block"));
+    element.addEventListener("mouseenter", () => setHovered(index));
+    element.addEventListener("mouseleave", () => setHovered(null));
+    element.addEventListener("click", (event) => {
+      event.preventDefault();
+      focusBlock(index);
+    });
+  });
+}
+
+function focusBlock(index) {
+  if (state.meta.read_only || !state.page?.text[index]) return;
+  toggleSidebar(true);
+  showTab("text");
+  const row = document.querySelector(`#text .text-block[data-block="${index}"]`);
+  if (!row) return;
+
+  row.scrollIntoView({ behavior: "smooth", block: "center" });
+  const value = row.querySelector(".text-value");
+  if (value && value.isContentEditable) {
+    value.focus();
+    const range = document.createRange();
+    range.selectNodeContents(value);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+  pulseBlock(index);
+}
+
+function pulseBlock(index) {
+  const pulse = (element, className) => {
+    element.classList.add(className);
+    setTimeout(() => element.classList.remove(className), 1600);
+  };
+  document
+    .querySelectorAll(`[data-block="${index}"]`)
+    .forEach((element) => pulse(element, "pulse"));
+  const doc = $("epub").contentDocument;
+  doc?.querySelectorAll(`[data-block="${index}"]`).forEach((element) =>
+    pulse(element, "s2e-pulse")
+  );
+}
+
+async function saveText(index, text) {
+  const block = state.page?.text[index];
+  if (!block || block.text === text) return;
+  block.text = text;
+  try {
+    const page = await api(
+      "PUT",
+      `/api/page/${state.current}/text`,
+      state.page.text.map((item) => item.text)
+    );
+    state.page = page;
+    renderPreview();
+    setStatus("text saved", "success");
+  } catch (error) {
+    setStatus(error.message, "error");
+    await reloadPage();
+  }
 }
 
 function fillSettings(settings) {
