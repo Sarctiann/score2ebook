@@ -43,17 +43,28 @@ Options: `--format epub|cbz|both`, `--dpi N` (native render dpi for crops),
 `--color-mode grayscale|srgb|kaleido3` (default grayscale; `srgb` for tablets,
 `kaleido3` pre-compensates saturation and contrast for a colour e-ink panel).
 
+`convert` also accepts a `.S2E` bundle instead of a PDF. It reuses the stored
+pages and decisions, so it never re-detects:
+
+```bash
+cargo run --release -p s2e -- convert book.S2E --out book.epub
+```
+
+`--pages` and `--project` do not apply to a bundle: the bundle already carries
+both.
+
 ## Preview
 
 `s2e preview` serves a local, read-only page with the PDF page on the left and
 the EPUB content it produced on the right, scrolled to that page. Device
 buttons switch between 6", 7" and 10" viewports, portrait or landscape. The
-result opens at the device's real size (its diagonal, at CSS 96 dpi); when the
-pane cannot hold it, the frame scales down and a badge reports the percentage.
-The expand button fits the pane instead, upscaling when there is room.
+result opens fitted to the pane; the expand button switches to the device's
+real size (its diagonal, at CSS 96 dpi), and when that does not fit a badge
+reports the percentage instead of silently shrinking it.
 
 ```bash
 cargo run --release -p s2e -- preview book.pdf --pages 100-125
+cargo run --release -p s2e -- preview book.S2E
 ```
 
 It prints the URL and waits; the browser is not opened for you. Both preview
@@ -76,10 +87,14 @@ those decisions.
 
 ```bash
 cargo run --release -p s2e -- edit book.pdf --pages 100-110
+cargo run --release -p s2e -- edit book.S2E
 ```
 
 The server prints one URL. `/` is the read-only preview and `/edit` is the
-editor; both share the layout, and the header link switches between them. The
+editor; both share the layout, and both have the mode, save and export buttons
+in the header. The sidebar repeats the mode switch next to its close button.
+The current page and inspector tab live in the URL (`?page=10&insTab=settings`),
+so a refresh or a mode switch lands where you were. The
 inspector (Text and Settings) is available in the preview too, read-only: it
 shows what detection kept and absorbed, and the project settings it used.
 Settings also carries the text style: line height plus one entry per role
@@ -110,7 +125,8 @@ A project can also be one portable file: `book.S2E` is a ZIP with
 preview and UI choices. `s2e edit`, `s2e preview` and `s2e convert` accept it
 wherever they accept a PDF. Edits keep autosaving the extracted working copy;
 the disk button (with a dot when there are unsaved bundle changes) rewrites the
-ZIP, and Export writes it too.
+ZIP, and Export writes it too. `s2eUI` still asks for a PDF; it does not open
+`.S2E` bundles yet.
 The desktop version is `s2eUI`; see Distributables.
 
 ## Distributables
