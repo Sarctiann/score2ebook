@@ -414,7 +414,14 @@ fn prose_beside_a_system_becomes_a_note() {
     let note = page
         .text
         .iter()
-        .find(|block| block.text.contains("nota al margen"))
+        .find(|block| block.text.contains("Nota al margen"))
         .expect("the side note survived");
     assert_eq!(note.kind, score2ebook_core::model::BlockKind::Note);
+
+    let word = page
+        .text
+        .iter()
+        .find(|block| block.text.trim() == "mayor")
+        .expect("the stray word survived");
+    assert_eq!(word.kind, score2ebook_core::model::BlockKind::Prose);
 }

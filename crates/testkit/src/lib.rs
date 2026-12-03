@@ -275,7 +275,8 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
         FixtureKind::StaffWithSideNote => {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
             staff(&mut content, 40.0, 300.0, 300.0);
-            text(&mut content, &font, 340.0, 300.0, "nota al margen del ejemplo");
+            text(&mut content, &font, 340.0, 300.0, "Nota al margen del ejemplo");
+            text(&mut content, &font, 340.0, 320.0, "mayor");
         }
         FixtureKind::TwoStaves => {
             text(&mut content, &font, COLUMN_LEFT, 150.0, FILLER);

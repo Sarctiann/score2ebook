@@ -57,6 +57,22 @@ fn body(y0: f32) -> Vec<Word> {
     ]
 }
 
+
+fn long_body(y0: f32) -> Vec<Word> {
+    let mut words = Vec::new();
+    let mut x = 40.0;
+    for token in [
+        "musica", "teoria", "armonia", "escalas", "acordes", "intervalos", "cadencia",
+        "modulacion", "ritmo", "compas", "melodia", "improvisacion", "progresion",
+        "tonalidad", "semitono",
+    ] {
+        let width = token.chars().count() as f32 * 5.5;
+        words.push(word(token, x, x + width - 1.5, y0, y0 + 9.0));
+        x += width;
+    }
+    words
+}
+
 fn spaced(text: &str, x: f32, y0: f32, height: f32) -> Vec<Word> {
     let mut words = Vec::new();
     let mut x = x;
@@ -415,11 +431,7 @@ fn bullet_lines_become_list_items_without_their_marker() {
 
 #[test]
 fn a_tall_short_line_is_a_subheading() {
-    let mut words = Vec::new();
-    for line in 0..3 {
-        let y = 200.0 + line as f32 * 12.0;
-        words.extend(body(y));
-    }
+    let mut words = long_body(200.0);
     words.push(word("El modo lidio", 40.0, 160.0, 260.0, 274.0));
     words.extend(body(300.0));
 
@@ -433,12 +445,19 @@ fn a_tall_short_line_is_a_subheading() {
 
 #[test]
 fn a_short_body_line_is_not_a_subheading() {
-    let mut words = Vec::new();
-    for line in 0..3 {
-        let y = 200.0 + line as f32 * 12.0;
-        words.extend(body(y));
-    }
+    let mut words = long_body(200.0);
     words.push(word("nota corta", 40.0, 110.0, 250.0, 259.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(blocks.iter().all(|block| block.kind != BlockKind::Subheading));
+}
+
+#[test]
+fn a_drop_cap_line_is_not_a_subheading() {
+    let mut words = long_body(200.0);
+    words.push(word("A", 40.0, 48.0, 250.0, 264.0));
+    words.push(word("si", 50.0, 62.0, 255.0, 264.0));
+    words.push(word("como", 64.0, 90.0, 255.0, 264.0));
 
     let blocks = build_blocks(words, (595.0, 842.0));
     assert!(blocks.iter().all(|block| block.kind != BlockKind::Subheading));

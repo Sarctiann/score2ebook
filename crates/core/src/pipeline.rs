@@ -53,6 +53,20 @@ fn mark_side_notes(blocks: &mut [TextBlock], systems: &[System]) {
             continue;
         }
 
+        // A lone word or a lowercase continuation beside a system is a wrapped
+        // line of the body text, not a note of its own.
+        let starts_sentence = block
+            .text
+            .trim_start()
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_uppercase());
+        if !starts_sentence
+            || (block.text.split_whitespace().count() < 2 && block.rect.width() < 80.0)
+        {
+            continue;
+        }
+
         let beside = systems.iter().any(|system| {
             let vertical =
                 block.rect.y1.min(system.rect.y1) - block.rect.y0.max(system.rect.y0);
