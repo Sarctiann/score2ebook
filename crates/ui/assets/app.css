@@ -81,6 +81,11 @@ header > .group {
 #page-input { width: 74px; }
 #font-family { max-width: 86px; }
 #font-size { width: 58px; }
+.scale-badge {
+  font-size: 11px; font-variant-numeric: tabular-nums; padding: 2px 5px;
+  border-radius: 4px; background: var(--surface-alt); color: var(--muted);
+}
+.scale-badge.warn { color: #b26a00; background: rgba(230, 184, 0, .16); }
 .spacer { flex: 1; }
 .kind, .status {
   color: var(--muted); font-size: 11px; text-transform: uppercase;

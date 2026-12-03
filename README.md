@@ -47,7 +47,10 @@ Options: `--format epub|cbz|both`, `--dpi N` (native render dpi for crops),
 
 `s2e preview` serves a local, read-only page with the PDF page on the left and
 the EPUB content it produced on the right, scrolled to that page. Device
-buttons switch between 6", 7" and 10" viewports, portrait or landscape.
+buttons switch between 6", 7" and 10" viewports, portrait or landscape. The
+result opens at the device's real size (its diagonal, at CSS 96 dpi); when the
+pane cannot hold it, the frame scales down and a badge reports the percentage.
+The expand button fits the pane instead, upscaling when there is room.
 
 ```bash
 cargo run --release -p s2e -- preview book.pdf --pages 100-125

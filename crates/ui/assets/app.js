@@ -6,6 +6,7 @@ const state = {
   mode: "select",
   preset: null,
   orientation: "portrait",
+  viewportFit: false,
   hovered: null,
 };
 
@@ -57,6 +58,14 @@ function applyTheme(choice, persist) {
     button.classList.toggle("active", button.dataset.themeChoice === choice);
   });
   if (persist) writeThemeChoice(choice);
+}
+
+function readViewportFit() {
+  return /(?:^|; )s2e-viewport-fit=1/.test(document.cookie);
+}
+
+function writeViewportFit(fit) {
+  document.cookie = `s2e-viewport-fit=${fit ? 1 : 0}; path=/; max-age=31536000; SameSite=Lax`;
 }
 
 function readReadingTheme() {
@@ -188,6 +197,14 @@ async function boot() {
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
   $("page-input").onchange = () => jump(Number($("page-input").value));
+  state.viewportFit = readViewportFit();
+  updateFitButton();
+  $("fit-view").onclick = () => {
+    state.viewportFit = !state.viewportFit;
+    writeViewportFit(state.viewportFit);
+    updateFitButton();
+    applyViewport();
+  };
   $("orientation").onclick = () => {
     state.orientation = state.orientation === "portrait" ? "landscape" : "portrait";
     $("orientation").title = state.orientation === "portrait" ? "Landscape" : "Portrait";
@@ -392,27 +409,57 @@ function fitPage() {
   wrap.style.height = `${Math.round(image.naturalHeight * scale)}px`;
 }
 
+/// CSS treats an inch as 96 pixels; the device panel is 3:4 like the presets.
+const CSS_DPI = 96;
+
+function updateFitButton() {
+  const button = $("fit-view");
+  button.classList.toggle("active", state.viewportFit);
+  button.title = state.viewportFit ? "Actual size" : "Fit to available space";
+  button.setAttribute("aria-label", button.title);
+}
+
 function applyViewport() {
   const preset =
     state.meta.presets.find((candidate) => candidate.id === state.preset) ||
     state.meta.presets[0];
-  const width = state.orientation === "portrait" ? preset.width : preset.height;
-  const height = state.orientation === "portrait" ? preset.height : preset.width;
+  const landscape = state.orientation === "landscape";
+  const width = landscape ? preset.height : preset.width;
+  const height = landscape ? preset.width : preset.height;
+
+  // The selected inches are the panel diagonal; the presets are 3:4, so the
+  // real footprint follows from that aspect.
+  const aspect = preset.width / preset.height;
+  const panelHeight = (Number(preset.id) * CSS_DPI) / Math.sqrt(1 + aspect * aspect);
+  const panelWidth = panelHeight * aspect;
+  const physicalWidth = landscape ? panelHeight : panelWidth;
+  const physicalHeight = landscape ? panelWidth : panelHeight;
+  const natural = Math.min(physicalWidth / width, physicalHeight / height);
 
   const frame = $("epub");
   const wrap = $("frame-wrap");
   const pane = frame.closest(".pane");
-  const ratio = Math.min(
-    1,
+  const fit = Math.min(
     (pane.clientWidth - 28) / width,
     (pane.clientHeight - 28) / height
   );
+  const scale = state.viewportFit ? fit : Math.min(natural, fit);
+  const physical = Math.round((scale / natural) * 100);
 
   frame.style.width = width + "px";
   frame.style.height = height + "px";
-  frame.style.transform = `scale(${ratio})`;
-  wrap.style.width = Math.round(width * ratio) + "px";
-  wrap.style.height = Math.round(height * ratio) + "px";
+  frame.style.transform = `scale(${scale})`;
+  wrap.style.width = Math.round(width * scale) + "px";
+  wrap.style.height = Math.round(height * scale) + "px";
+
+  const badge = $("scale-badge");
+  badge.hidden = Math.abs(physical - 100) < 1;
+  badge.textContent = `${physical}%`;
+  badge.classList.toggle("warn", physical < 100);
+  badge.title =
+    physical < 100
+      ? `Scaled to ${physical}% to fit the pane; the device is ${preset.id}″`
+      : `Shown at ${physical}% of the ${preset.id}″ device`;
 }
 
 function move(delta) {
