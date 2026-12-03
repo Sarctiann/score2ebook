@@ -28,6 +28,11 @@ pub enum FixtureKind {
     ProseOnly,
     /// Two staves 120 pt apart: too far to merge, close enough to share a column.
     TwoStaves,
+    /// Two staves 120 pt apart joined by a barline through the gap.
+    TwoStavesJoinedByBar,
+    /// Two staves whose x ranges barely overlap, with a barline only under the
+    /// lower one: it must not join them.
+    TwoStavesBarOutsideOverlap,
     /// A single page-wide horizontal rule and nothing else.
     Rule,
     /// Two columns split by a 25 pt gutter.
@@ -228,6 +233,18 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             staff(&mut content, 40.0, 440.0, 300.0);
             staff(&mut content, 40.0, 440.0, 420.0);
         }
+        FixtureKind::TwoStavesJoinedByBar => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            staff(&mut content, 40.0, 440.0, 420.0);
+            vrule(&mut content, 240.0, 300.0, 448.0);
+        }
+        FixtureKind::TwoStavesBarOutsideOverlap => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 300.0, 300.0);
+            staff(&mut content, 200.0, 440.0, 420.0);
+            vrule(&mut content, 360.0, 328.0, 420.0);
+        }
         FixtureKind::Rule => {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
         }
@@ -364,6 +381,13 @@ fn spaced_text(content: &mut String, font: &str, x: f32, y_top: f32, size: f32, 
 fn rule(content: &mut String, x0: f32, x1: f32, y_top: f32) {
     let y = PAGE_HEIGHT - y_top - 1.0;
     content.push_str(&format!("{x0} {y} {} 1 re f\n", x1 - x0));
+}
+
+/// A 1 pt vertical rule from `y0_top` to `y1_top`, both measured from the page
+/// top like the staff lines.
+fn vrule(content: &mut String, x: f32, y0_top: f32, y1_top: f32) {
+    let y = PAGE_HEIGHT - y1_top;
+    content.push_str(&format!("{x} {y} 1 {} re f\n", y1_top - y0_top));
 }
 
 fn staff(content: &mut String, x0: f32, x1: f32, y_top: f32) {

@@ -157,3 +157,17 @@ fn prose_between_systems_blocks_the_merge() {
         "prose between the staves must keep them apart"
     );
 }
+
+#[test]
+fn staves_joined_by_a_barline_form_one_system() {
+    let f = common::build_fixture(common::FixtureKind::TwoStavesJoinedByBar);
+    let systems = systems_of(f.path());
+    assert_eq!(systems.len(), 1, "{systems:?}");
+    assert_eq!(systems[0].staves.len(), 2);
+}
+
+#[test]
+fn a_barline_outside_the_shared_range_does_not_join() {
+    let f = common::build_fixture(common::FixtureKind::TwoStavesBarOutsideOverlap);
+    assert_eq!(systems_of(f.path()).len(), 2);
+}

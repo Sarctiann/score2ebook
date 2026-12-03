@@ -18,6 +18,11 @@ const SCREEN_BUDGET: f32 = 0.55;
 const MIN_WIDTH_FRACTION: f32 = 0.60;
 /// Two halves of one system are at most this far apart across a gutter.
 const GUTTER_MAX_PT: f32 = 40.0;
+/// A barline covers most of the gutter; a scan can break it by a pixel or two.
+const BAR_MIN_COVERAGE: f32 = 0.80;
+const BAR_MAX_GAP_PX: u32 = 2;
+/// A run wider than this is a filled block or a thick rule, not a bar.
+const BAR_MAX_WIDTH_PT: f32 = 3.0;
 
 pub fn group_systems(staves: Vec<Staff>, column: Rect, raster: &Raster) -> Vec<System> {
     group_systems_with_gap(staves, column, raster, GROUP_GAP_STAFF_HEIGHTS)
@@ -36,7 +41,8 @@ pub fn group_systems_with_gap(
         let joins_last = groups.last().is_some_and(|group| {
             group.last().is_some_and(|last| {
                 x_overlap(last, &staff) >= 0.80
-                    && staff.ys[0] - last.ys[4] <= gap_staff_heights * staff_height(last)
+                    && (staff.ys[0] - last.ys[4] <= gap_staff_heights * staff_height(last)
+                        || joined_by_bar(raster, last, &staff))
             })
         });
 
@@ -185,4 +191,60 @@ fn x_overlap(a: &Staff, b: &Staff) -> f32 {
     } else {
         overlap / shortest
     }
+}
+
+/// A barline or a straight bracket bridges the gutter between two staves. Look
+/// for a dark vertical run in their shared x range: it must cover most of the
+/// gutter and stay bar-thin (a filled block is not a bar).
+fn joined_by_bar(raster: &Raster, upper: &Staff, lower: &Staff) -> bool {
+    let shared = upper.x1.min(lower.x1) - upper.x0.max(lower.x0);
+    let narrower = (upper.x1 - upper.x0).min(lower.x1 - lower.x0);
+    if shared <= 0.0 || shared / narrower.max(f32::EPSILON) < 0.5 {
+        return false;
+    }
+
+    let scale = raster.scale;
+    let band_top = (upper.ys[4] * scale).ceil().max(0.0) as u32;
+    let band_bottom = (lower.ys[0] * scale)
+        .floor()
+        .min((raster.height - 1) as f32) as u32;
+    if band_bottom <= band_top + 2 {
+        return false;
+    }
+
+    let px0 = (upper.x0.max(lower.x0) * scale).floor().max(0.0) as u32;
+    let px1 = (upper.x1.min(lower.x1) * scale).ceil().min(raster.width as f32) as u32;
+    let band = band_bottom - band_top;
+    let mut run_start: Option<u32> = None;
+    let mut widest = 0;
+
+    for x in px0..px1 {
+        let mut dark = 0;
+        let mut gap = 0;
+        let mut broken = false;
+
+        for y in band_top..band_bottom {
+            let value = raster.data[(y * raster.width + x) as usize];
+            if value < raster.ink_threshold {
+                dark += 1;
+                gap = 0;
+            } else {
+                gap += 1;
+                if gap > BAR_MAX_GAP_PX {
+                    broken = true;
+                    break;
+                }
+            }
+        }
+
+        let qualifies = !broken && dark as f32 >= BAR_MIN_COVERAGE * band as f32;
+        if qualifies {
+            let start = *run_start.get_or_insert(x);
+            widest = widest.max(x + 1 - start);
+        } else {
+            run_start = None;
+        }
+    }
+
+    widest > 0 && (widest as f32 / scale) <= BAR_MAX_WIDTH_PT
 }
