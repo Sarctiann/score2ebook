@@ -69,15 +69,6 @@ function applyTheme(choice, persist) {
   if (persist) writeThemeChoice(choice);
 }
 
-function readViewportFit() {
-  // Fit is the default; only an explicit "actual size" choice turns it off.
-  return !/(?:^|; )s2e-viewport-fit=0/.test(document.cookie);
-}
-
-function writeViewportFit(fit) {
-  document.cookie = `s2e-viewport-fit=${fit ? 1 : 0}; path=/; max-age=31536000; SameSite=Lax`;
-}
-
 function readReadingTheme() {
   const match = document.cookie.match(/(?:^|; )s2e-reading-theme=(light|dark)/);
   return match ? match[1] : "light";
@@ -228,7 +219,7 @@ async function boot() {
   state.preset = state.meta.presets.some((preset) => preset.id === ui.preset)
     ? ui.preset
     : state.meta.presets[0].id;
-  state.viewportFit = typeof ui.fit === "boolean" ? ui.fit : readViewportFit();
+  state.viewportFit = typeof ui.fit === "boolean" ? ui.fit : true;
   state.orientation = ui.orientation === "landscape" ? "landscape" : "portrait";
   buildPresets();
   applyProjectUi(ui);
@@ -240,7 +231,6 @@ async function boot() {
   updateOrientationButton();
   $("fit-view").onclick = () => {
     state.viewportFit = !state.viewportFit;
-    writeViewportFit(state.viewportFit);
     updateFitButton();
     applyViewport();
     queueUiSave();
@@ -498,7 +488,7 @@ function applyProjectUi(ui) {
 }
 
 function queueUiSave() {
-  if (!state.meta?.editor || state.meta.read_only) return;
+  if (!state.meta?.editor) return;
   clearTimeout(uiSaveTimer);
   uiSaveTimer = setTimeout(saveUiSettings, 400);
 }
