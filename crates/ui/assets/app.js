@@ -134,8 +134,8 @@ async function boot() {
   if (!state.meta.read_only) {
     bindEditor();
     fillSettings(state.meta.settings);
-    $("paths").textContent = `project: ${state.meta.project || "(none)"}\noutput: ${state.meta.output}`;
-    $("paths").style.whiteSpace = "pre-wrap";
+    $("project-path").textContent = state.meta.project || "(none)";
+    $("output-path").textContent = state.meta.output;
   }
 
   $("page-image").addEventListener("load", () => {
