@@ -6,8 +6,8 @@ use crate::classify::{classify, probe};
 use crate::columns::detect_columns;
 use crate::epub::{Chapter, ChapterItem, EpubBook};
 use crate::model::{
-    BlockKind, ColorMode, Document, Meta, Page as ModelPage, PageKind, Rect, Region, System,
-    TextBlock,
+    BlockKind, ColorMode, Document, Meta, Page as ModelPage, PageKind, Rect, Region, RegionKind,
+    System, TextBlock,
 };
 use crate::ocr;
 use crate::pdf::{Gray8, PdfDoc, Rgb8};
@@ -434,15 +434,21 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
                 }
                 FlowItem::Figure { region } => {
                     let crop_id = (base + region) as u32;
+                    let figure = &page.regions[region];
                     let (_, image) = crops
                         .iter()
                         .find(|(id, _)| *id == crop_id)
                         .ok_or_else(|| anyhow::anyhow!("missing crop for region {crop_id}"))?;
                     let png = image.encode_png()?;
+                    let alt = if figure.kind == RegionKind::Figure {
+                        "Figura"
+                    } else {
+                        "Sistema musical"
+                    };
                     current.items.push(ChapterItem::Image {
                         id: format!("r{crop_id}"),
                         png,
-                        alt: "Sistema musical".to_owned(),
+                        alt: alt.to_owned(),
                         page: page.index,
                     });
                 }

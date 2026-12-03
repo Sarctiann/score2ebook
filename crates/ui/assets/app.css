@@ -110,6 +110,8 @@ main {
   background: rgba(42, 157, 111, .10); cursor: move;
 }
 .region.selected { border-color: #e67e22; background: rgba(230, 126, 34, .12); }
+.region.figure { border-color: #2b7cff; background: rgba(43, 124, 255, .08); }
+.region.figure.selected { border-color: #e67e22; background: rgba(230, 126, 34, .12); }
 .region .handle {
   position: absolute; width: 9px; height: 9px; background: #2a9d6f;
   border: 1px solid #ffffff; border-radius: 2px;

@@ -170,6 +170,7 @@ function buildPresets() {
 function bindEditor() {
   $("mode-select").onclick = () => setMode("select");
   $("mode-add").onclick = () => setMode("add");
+  $("mode-figure").onclick = () => setMode("figure");
   $("delete").onclick = () => deleteSelected();
   $("export").onclick = () => exportBook();
   $("sidebar-toggle").onclick = () => toggleSidebar();
@@ -181,7 +182,7 @@ function bindEditor() {
   });
   $("overlay").addEventListener("pointerdown", (event) => {
     if (event.target !== $("overlay")) return;
-    if (state.mode === "add") {
+    if (state.mode === "add" || state.mode === "figure") {
       addRegion(event);
       return;
     }
@@ -332,7 +333,8 @@ function setMode(mode) {
   state.mode = mode;
   $("mode-select").classList.toggle("active", mode === "select");
   $("mode-add").classList.toggle("active", mode === "add");
-  $("overlay").style.cursor = mode === "add" ? "crosshair" : "";
+  $("mode-figure").classList.toggle("active", mode === "figure");
+  $("overlay").style.cursor = mode === "select" ? "" : "crosshair";
 }
 
 function styleBox(element, rect) {
@@ -369,7 +371,10 @@ function renderOverlays() {
 
 function buildRegion(region) {
   const element = document.createElement("div");
-  element.className = "region" + (region.id === state.selectedId ? " selected" : "");
+  element.className =
+    "region" +
+    (region.kind === "figure" ? " figure" : "") +
+    (region.id === state.selectedId ? " selected" : "");
   element.dataset.id = region.id;
   styleBox(element, region.rect);
 
@@ -462,15 +467,17 @@ function startDrag(event, region, mode, element, isNew) {
 
 function addRegion(event) {
   const start = point(event);
+  const kind = state.mode === "figure" ? "figure" : "score";
   const region = {
     id: 0,
+    kind,
     rect: { x0: start.x, y0: start.y, x1: start.x, y1: start.y },
     system_ids: [],
     caption: null,
     source: "manual",
   };
   const element = document.createElement("div");
-  element.className = "region selected";
+  element.className = "region selected" + (kind === "figure" ? " figure" : "");
   element.dataset.id = "0";
   styleBox(element, region.rect);
   $("overlay").append(element);
@@ -482,14 +489,13 @@ async function saveRegions() {
   setStatus("saving…");
   try {
     const adding = state.selectedId === 0;
-    const data = await api("PUT", `/api/page/${state.current}/regions`, state.page.regions);
-    state.page.regions = data.regions;
-    state.page.revision = data.revision;
+    await api("PUT", `/api/page/${state.current}/regions`, state.page.regions);
+    // The server re-absorbs the text a figure covers, so reload the page.
+    state.page = await api("GET", `/api/page/${state.current}`);
     if (adding && state.page.regions.length) {
       state.selectedId = state.page.regions[state.page.regions.length - 1].id;
-    } else {
-      const stillThere = state.page.regions.some((region) => region.id === state.selectedId);
-      if (!stillThere) state.selectedId = null;
+    } else if (!state.page.regions.some((region) => region.id === state.selectedId)) {
+      state.selectedId = null;
     }
     renderOverlays();
     renderText();

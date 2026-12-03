@@ -117,3 +117,62 @@ fn a_crop_is_served_after_an_edit() {
     assert_eq!(response.status, 200);
     assert_eq!(&response.body[..8], b"\x89PNG\r\n\x1a\n");
 }
+
+#[test]
+fn a_figure_absorbs_text_and_releases_it_when_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChordsAndProse);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    );
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    let rect = page["text"][0]["rect"].clone();
+    let text = page["text"][0]["text"].clone();
+
+    let figure = format!(
+        r#"[{{"id":99,"kind":"figure","rect":{{"x0":{},"y0":{},"x1":{},"y1":{}}},"system_ids":[],"caption":null,"source":"manual"}}]"#,
+        rect["x0"].as_f64().unwrap() - 10.0,
+        rect["y0"].as_f64().unwrap() - 10.0,
+        rect["x1"].as_f64().unwrap() + 10.0,
+        rect["y1"].as_f64().unwrap() + 10.0
+    );
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/regions", figure.as_bytes())
+            .status,
+        200
+    );
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    assert!(
+        page["text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|block| block["text"] != text),
+        "the covered block must leave the text flow"
+    );
+    assert!(!page["absorbed"].as_array().unwrap().is_empty());
+
+    assert_eq!(editor.respond("PUT", "/api/page/0/regions", b"[]").status, 200);
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    assert!(
+        page["text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|block| block["text"] == text),
+        "removing the figure must return the text"
+    );
+}

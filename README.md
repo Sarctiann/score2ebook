@@ -61,9 +61,10 @@ choice is remembered across preview, edit and `s2eUI`.
 
 `s2e preview` and `s2e edit` share one layout: the PDF page fitted on the left
 and the EPUB result on the right, always read-only, at 6"/7"/10" in portrait or
-landscape. Edit mode adds draggable and resizable region boxes, text and
-absorbed-block overlays, a Text/Settings drawer, and Export; the right column
-never accepts edits.
+landscape. Edit mode adds draggable and resizable region boxes, an **Add figure** mode
+that marks a drawing or photo as one image and absorbs the text it covers, text
+and absorbed-block overlays, a collapsible inspector, and Export; the right
+column never accepts edits.
 
 ```bash
 cargo run --release -p s2e -- edit book.pdf --pages 100-110

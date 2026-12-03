@@ -19,7 +19,7 @@ use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
 use score2ebook_core::render::Image;
 use score2ebook_core::scan;
 use score2ebook_core::selection::PageSelection;
-use score2ebook_core::textflow::{anchor_figures, FlowItem};
+use score2ebook_core::textflow::{absorb, anchor_figures, FlowItem};
 use serde_json::json;
 
 use crate::http::{self, Response};
@@ -210,8 +210,13 @@ impl Editor {
                         in_list = false;
                     }
                     let region = &page.regions[region];
+                    let alt = if region.kind == score2ebook_core::model::RegionKind::Figure {
+                        "Figura"
+                    } else {
+                        "Sistema musical"
+                    };
                     body.push_str(&format!(
-                        "    <p><img src=\"/api/page/{index}/regions/{}.png?rev={revision}\" alt=\"Sistema musical\"/></p>\n",
+                        "    <p><img src=\"/api/page/{index}/regions/{}.png?rev={revision}\" alt=\"{alt}\"/></p>\n",
                         region.id
                     ));
                 }
@@ -293,6 +298,17 @@ impl Editor {
             }
 
             page.regions = incoming;
+
+            // A region owns the text it covers: rebuild the split from the kept
+            // and absorbed blocks so a new figure takes effect and a removed one
+            // gives its text back.
+            let mut blocks = std::mem::take(&mut page.text);
+            blocks.extend(std::mem::take(&mut page.absorbed));
+            let (kept, dropped) = absorb(blocks, &page.regions);
+            page.text = kept;
+            page.absorbed_blocks = dropped.len() as u32;
+            page.absorbed = dropped;
+
             page.regions.clone()
         };
 
