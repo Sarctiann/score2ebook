@@ -456,21 +456,31 @@ impl Editor {
             return Response::text(400, "screen height must be 400..5000");
         }
         let text = &settings.text;
-        let sizes = [
-            text.h2_size,
-            text.h3_size,
-            text.note_size,
-            text.footnote_size,
-            text.caption_size,
-        ];
         if !(1.0..=2.0).contains(&text.line_height) {
             return Response::text(400, "line height must be 1.0..2.0");
         }
-        if sizes.iter().any(|size| !(0.6..=2.0).contains(size)) {
-            return Response::text(400, "text sizes must be 0.6..2.0");
+        for (name, entry) in [
+            ("h2", &text.h2),
+            ("h3", &text.h3),
+            ("note", &text.note),
+            ("footnote", &text.footnote),
+            ("caption", &text.caption),
+        ] {
+            if !(0.6..=2.0).contains(&entry.size) {
+                return Response::text(400, format!("{name} size must be 0.6..2.0"));
+            }
+            if !is_hex_color(&entry.color) {
+                return Response::text(400, format!("{name} colour must be #rrggbb"));
+            }
         }
-        if !is_hex_color(&text.secondary_color) {
-            return Response::text(400, "secondary colour must be #rrggbb");
+        if !(10.0..=100.0).contains(&text.divider.width) {
+            return Response::text(400, "divider width must be 10..100");
+        }
+        if !(0.5..=8.0).contains(&text.divider.weight) {
+            return Response::text(400, "divider weight must be 0.5..8");
+        }
+        if !is_hex_color(&text.divider.color) {
+            return Response::text(400, "divider colour must be #rrggbb");
         }
 
         self.settings = settings;

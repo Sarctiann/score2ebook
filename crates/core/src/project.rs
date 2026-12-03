@@ -15,30 +15,93 @@ pub const PROJECT_VERSION: u32 = 1;
 /// the review app. PNG compression is deliberately absent: it is an invariant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct TextStyleEntry {
+    pub size: f32,
+    pub bold: bool,
+    pub italic: bool,
+    /// Adds a rule under the element.
+    pub divider: bool,
+    pub color: String,
+}
+
+impl Default for TextStyleEntry {
+    fn default() -> Self {
+        Self {
+            size: 1.0,
+            bold: false,
+            italic: false,
+            divider: false,
+            color: "#333333".to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DividerStyle {
+    /// Percentage of the text column.
+    pub width: f32,
+    /// Thickness in pixels.
+    pub weight: f32,
+    pub color: String,
+}
+
+impl Default for DividerStyle {
+    fn default() -> Self {
+        Self {
+            width: 100.0,
+            weight: 1.0,
+            color: "#bbbbbb".to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TextStyle {
     pub line_height: f32,
-    pub h2_size: f32,
-    pub h3_size: f32,
-    pub note_size: f32,
-    pub footnote_size: f32,
-    pub caption_size: f32,
-    pub secondary_color: String,
-    pub notes_italic: bool,
-    pub captions_italic: bool,
+    pub h2: TextStyleEntry,
+    pub h3: TextStyleEntry,
+    pub note: TextStyleEntry,
+    pub footnote: TextStyleEntry,
+    pub caption: TextStyleEntry,
+    pub divider: DividerStyle,
 }
 
 impl Default for TextStyle {
     fn default() -> Self {
         Self {
             line_height: 1.35,
-            h2_size: 1.45,
-            h3_size: 1.12,
-            note_size: 0.9,
-            footnote_size: 0.85,
-            caption_size: 0.9,
-            secondary_color: "#555555".to_owned(),
-            notes_italic: true,
-            captions_italic: true,
+            h2: TextStyleEntry {
+                size: 1.45,
+                bold: true,
+                color: "#222222".to_owned(),
+                ..TextStyleEntry::default()
+            },
+            h3: TextStyleEntry {
+                size: 1.12,
+                bold: true,
+                color: "#444444".to_owned(),
+                ..TextStyleEntry::default()
+            },
+            note: TextStyleEntry {
+                size: 0.9,
+                italic: true,
+                color: "#555555".to_owned(),
+                ..TextStyleEntry::default()
+            },
+            footnote: TextStyleEntry {
+                size: 0.85,
+                color: "#666666".to_owned(),
+                ..TextStyleEntry::default()
+            },
+            caption: TextStyleEntry {
+                size: 0.9,
+                italic: true,
+                color: "#555555".to_owned(),
+                ..TextStyleEntry::default()
+            },
+            divider: DividerStyle::default(),
         }
     }
 }

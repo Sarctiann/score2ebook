@@ -74,9 +74,10 @@ The server prints one URL. `/` is the read-only preview and `/edit` is the
 editor; both share the layout, and the header link switches between them. The
 inspector (Text and Settings) is available in the preview too, read-only: it
 shows what detection kept and absorbed, and the project settings it used.
-Settings also carries the text style: line height, heading, note, footnote and
-caption sizes, the secondary grey and the note/caption italics, all written into
-the EPUB stylesheet.
+Settings also carries the text style: line height plus one entry per role
+(heading, subheading, note, footnote, caption) with size, bold, italic, an
+optional divider and a colour. A separate divider block sets the rule width,
+thickness and colour. Everything is written into the EPUB stylesheet.
 
 In edit mode the inspector is the third view of the page: hovering a text block
 highlights it in the PDF, the inspector and the EPUB result, and clicking one

@@ -745,6 +745,8 @@ async function saveText(index, text) {
   }
 }
 
+const STYLE_ENTRIES = ["h2", "h3", "note", "footnote", "caption"];
+
 function fillSettings(settings) {
   $("setting-width").value = settings.target_width_px;
   $("setting-dpi").value = settings.dpi;
@@ -753,14 +755,21 @@ function fillSettings(settings) {
   if (settings.text) {
     const round = (value) => Number(value.toFixed(2));
     $("setting-line-height").value = round(settings.text.line_height);
-    $("setting-h2").value = round(settings.text.h2_size);
-    $("setting-h3").value = round(settings.text.h3_size);
-    $("setting-note").value = round(settings.text.note_size);
-    $("setting-footnote").value = round(settings.text.footnote_size);
-    $("setting-caption").value = round(settings.text.caption_size);
-    $("setting-secondary").value = settings.text.secondary_color;
-    $("setting-notes-italic").checked = settings.text.notes_italic;
-    $("setting-captions-italic").checked = settings.text.captions_italic;
+    for (const name of STYLE_ENTRIES) {
+      const entry = settings.text[name];
+      if (!entry) continue;
+      $(`setting-${name}-size`).value = round(entry.size);
+      $(`setting-${name}-bold`).checked = entry.bold;
+      $(`setting-${name}-italic`).checked = entry.italic;
+      $(`setting-${name}-divider`).checked = entry.divider;
+      $(`setting-${name}-color`).value = entry.color;
+    }
+    const divider = settings.text.divider;
+    if (divider) {
+      $("setting-divider-width").value = round(divider.width);
+      $("setting-divider-weight").value = round(divider.weight);
+      $("setting-divider-color").value = divider.color;
+    }
   }
 }
 
@@ -772,14 +781,23 @@ async function saveSettings() {
     color_mode: $("setting-color").value,
     text: {
       line_height: Number($("setting-line-height").value),
-      h2_size: Number($("setting-h2").value),
-      h3_size: Number($("setting-h3").value),
-      note_size: Number($("setting-note").value),
-      footnote_size: Number($("setting-footnote").value),
-      caption_size: Number($("setting-caption").value),
-      secondary_color: $("setting-secondary").value,
-      notes_italic: $("setting-notes-italic").checked,
-      captions_italic: $("setting-captions-italic").checked,
+      ...Object.fromEntries(
+        STYLE_ENTRIES.map((name) => [
+          name,
+          {
+            size: Number($(`setting-${name}-size`).value),
+            bold: $(`setting-${name}-bold`).checked,
+            italic: $(`setting-${name}-italic`).checked,
+            divider: $(`setting-${name}-divider`).checked,
+            color: $(`setting-${name}-color`).value,
+          },
+        ])
+      ),
+      divider: {
+        width: Number($("setting-divider-width").value),
+        weight: Number($("setting-divider-weight").value),
+        color: $("setting-divider-color").value,
+      },
     },
   };
   try {

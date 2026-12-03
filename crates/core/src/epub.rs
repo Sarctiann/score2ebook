@@ -107,36 +107,45 @@ pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
 /// The EPUB stylesheet for one text style. Sizes stay relative so the reader's
 /// own font size still rules.
 pub fn style_sheet(style: &crate::project::TextStyle) -> String {
-    let notes_italic = if style.notes_italic { "italic" } else { "normal" };
-    let captions_italic = if style.captions_italic { "italic" } else { "normal" };
-    let secondary = &style.secondary_color;
+    let mut css = format!(
+        "body {{ font-family: serif; line-height: {}; margin: 0 4%; }}\n\
+         h1 {{ font-size: 1.3em; }}\n\
+         h2 {{ margin: 1.6em 0 .5em; }}\n\
+         h3 {{ margin: 1.3em 0 .4em; }}\n\
+         p {{ margin: .45em 0; text-align: justify; }}\n",
+        style.line_height
+    );
 
-    format!(
-        r#"body {{ font-family: serif; line-height: {}; margin: 0 4%; }}
-h1 {{ font-size: 1.3em; }}
-h2 {{ font-size: {}em; margin: 1.6em 0 .5em; }}
-h3 {{ font-size: {}em; margin: 1.3em 0 .4em; color: {}; }}
-p {{ margin: .45em 0; text-align: justify; }}
-p.caption {{ font-style: {}; font-size: {}em; color: {}; }}
-p.footnote {{ font-size: {}em; color: {}; margin-top: 1em; }}
-aside.note {{ font-size: {}em; font-style: {}; color: {}; border-left: 2px solid #bbb; padding-left: .8em; margin: 1em 0; }}
-ul {{ margin: .6em 0 .4em 1.1em; padding: 0; }}
-li {{ margin: .25em 0; text-align: left; }}
-img {{ width: 100%; height: auto; }}
-"#,
-        style.line_height,
-        style.h2_size,
-        style.h3_size,
-        secondary,
-        captions_italic,
-        style.caption_size,
-        secondary,
-        style.footnote_size,
-        secondary,
-        style.note_size,
-        notes_italic,
-        secondary,
-    )
+    css.push_str(&entry_rule("h2", &style.h2, &style.divider));
+    css.push_str(&entry_rule("h3", &style.h3, &style.divider));
+    css.push_str(&entry_rule("aside.note", &style.note, &style.divider));
+    css.push_str(&entry_rule("p.footnote", &style.footnote, &style.divider));
+    css.push_str(&entry_rule("p.caption", &style.caption, &style.divider));
+    css.push_str("ul { margin: .6em 0 .4em 1.1em; padding: 0; }\n");
+    css.push_str("li { margin: .25em 0; text-align: left; }\n");
+    css.push_str("img { width: 100%; height: auto; }\n");
+    css
+}
+
+fn entry_rule(
+    selector: &str,
+    entry: &crate::project::TextStyleEntry,
+    divider: &crate::project::DividerStyle,
+) -> String {
+    let mut css = format!(
+        "{selector} {{ font-size: {}em; font-weight: {}; font-style: {}; color: {}; }}\n",
+        entry.size,
+        if entry.bold { "700" } else { "400" },
+        if entry.italic { "italic" } else { "normal" },
+        entry.color
+    );
+    if entry.divider {
+        css.push_str(&format!(
+            "{selector}::after {{ content: \"\"; display: block; width: {}%; height: {}px; background: {}; margin: .4em 0 0; }}\n",
+            divider.width, divider.weight, divider.color
+        ));
+    }
+    css
 }
 
 fn container_xml() -> String {

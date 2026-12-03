@@ -219,7 +219,7 @@ fn changing_the_colour_mode_refreshes_the_crops() {
 #[test]
 fn text_style_settings_reach_the_exported_stylesheet() {
     let (dir, mut editor) = editor();
-    let settings = br##"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"grayscale","text":{"line_height":1.5,"h2_size":1.8,"h3_size":1.2,"note_size":0.95,"footnote_size":0.8,"caption_size":0.85,"secondary_color":"#666666","notes_italic":false,"captions_italic":true}}"##;
+    let settings = br##"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"grayscale","text":{"line_height":1.5,"h2":{"size":1.8,"bold":true,"italic":false,"divider":true,"color":"#666666"},"h3":{"size":1.2,"bold":true,"italic":false,"divider":false,"color":"#444444"},"note":{"size":0.95,"bold":false,"italic":false,"divider":false,"color":"#555555"},"footnote":{"size":0.8,"bold":false,"italic":false,"divider":false,"color":"#666666"},"caption":{"size":0.85,"bold":false,"italic":true,"divider":false,"color":"#555555"},"divider":{"width":60,"weight":2,"color":"#123456"}}}"##;
     assert_eq!(editor.respond("PUT", "/api/settings", settings).status, 200);
 
     let response = editor.respond("POST", "/api/export", &[]);
@@ -234,12 +234,16 @@ fn text_style_settings_reach_the_exported_stylesheet() {
     assert!(css.contains("font-size: 1.8em"), "{css}");
     assert!(css.contains("#666666"), "{css}");
     assert!(css.contains("font-style: normal"), "{css}");
+    assert!(css.contains("h2::after"), "{css}");
+    assert!(css.contains("width: 60%"), "{css}");
+    assert!(css.contains("height: 2px"), "{css}");
+    assert!(css.contains("#123456"), "{css}");
 }
 
 #[test]
 fn invalid_text_style_is_rejected() {
     let (_dir, mut editor) = editor();
-    let settings = br##"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"grayscale","text":{"line_height":3.0,"h2_size":1.45,"h3_size":1.12,"note_size":0.9,"footnote_size":0.85,"caption_size":0.9,"secondary_color":"#555555","notes_italic":true,"captions_italic":true}}"##;
+    let settings = br##"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"grayscale","text":{"line_height":3.0,"h2":{"size":1.45,"bold":true,"italic":false,"divider":false,"color":"#222222"},"h3":{"size":1.12,"bold":true,"italic":false,"divider":false,"color":"#444444"},"note":{"size":0.9,"bold":false,"italic":true,"divider":false,"color":"#555555"},"footnote":{"size":0.85,"bold":false,"italic":false,"divider":false,"color":"#666666"},"caption":{"size":0.9,"bold":false,"italic":true,"divider":false,"color":"#555555"},"divider":{"width":100,"weight":1,"color":"#bbbbbb"}}}"##;
     assert_eq!(editor.respond("PUT", "/api/settings", settings).status, 400);
 }
 

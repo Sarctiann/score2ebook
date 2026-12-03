@@ -203,6 +203,12 @@ body.read-only #overlay { pointer-events: none; }
 #settings input, #settings select { width: 100%; margin: 0; }
 #settings input[type="checkbox"] { width: auto; justify-self: start; }
 #settings h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 8px; }
+#settings .style-entry {
+  border: 1px solid var(--border-soft); border-radius: 6px;
+  padding: 8px 10px 4px; margin-bottom: 10px;
+}
+#settings .style-entry h4 { font-size: 12px; margin: 0 0 8px; }
+#settings .style-entry label { margin-bottom: 6px; }
 #settings .row { display: flex; gap: 8px; margin-top: 14px; }
 .hint { color: var(--muted); font-size: 11px; }
 .paths { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
