@@ -110,14 +110,6 @@ use it for the checks above instead of loading the EPUB on the device.
       deployable as-is.
 - [ ] Decide single-user hosted instance vs read-only demo.
 
-## System grouping
-
-- [ ] Group staves by shared bars and braces, not only by the vertical gap. On
-      physical page 54 (`Ejemplo 3-15`) a melody staff plus a bracketed piano
-      pair is split apart: 4 systems detected, 2 real ones of 3 staves each. A
-      vertical run that connects two staves (barline, brace) proves they belong
-      to the same system, even when the gap exceeds the grouping threshold.
-
 ## Detection parameters and crop rules
 
 - [ ] Analysis under the staff is left out of the crop and becomes a vertical
