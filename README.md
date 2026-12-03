@@ -103,6 +103,8 @@ waits for detection before the editor window appears.
    half staff heights and never crossing prose.
 5. Text is clustered into lines and blocks, absorbed into regions where it is
    notation, ordered column by column, and anchored to the examples that cite it.
+   Bullets become lists, taller short lines subtitles, and prose beside a system
+   a note; footnotes and captions carry their own class.
 6. Each region is cropped from a single page render, resized to 1400 px wide,
    and written as an 8-bit PNG: grayscale by default, or colour when the project
    asks for `srgb` / `kaleido3`.

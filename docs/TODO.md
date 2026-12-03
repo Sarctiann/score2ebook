@@ -129,7 +129,7 @@ use it for the checks above instead of loading the EPUB on the device.
 - [ ] Region split/merge and manual system assignment in the editor.
 - [ ] Side text: move absorbed notation blocks back into the text flow and vice
       versa; edit chords, lyrics and instrument names.
-- [ ] Text formatting and EPUB style controls.
+- [ ] Reader-facing EPUB style controls (the semantic styles are in).
 - [ ] Capture/scanning UX (the way the user wants to tune it later).
 
 
