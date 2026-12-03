@@ -462,3 +462,19 @@ fn a_drop_cap_line_is_not_a_subheading() {
     let blocks = build_blocks(words, (595.0, 842.0));
     assert!(blocks.iter().all(|block| block.kind != BlockKind::Subheading));
 }
+
+#[test]
+fn a_drop_cap_joins_the_word_it_belongs_to() {
+    let words = vec![
+        word("A", 40.0, 95.0, 90.0, 170.0),
+        word("unque", 90.0, 130.0, 120.0, 132.0),
+        word("los", 135.0, 160.0, 120.0, 132.0),
+        word("libros", 165.0, 200.0, 120.0, 132.0),
+    ];
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(
+        blocks.iter().any(|block| block.text.contains("Aunque los libros")),
+        "{blocks:?}"
+    );
+    assert!(blocks.iter().all(|block| !block.text.starts_with("A unque")));
+}

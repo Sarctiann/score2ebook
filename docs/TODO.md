@@ -36,14 +36,8 @@ still missing and where it is specified.
 
 ## Reading order
 
-- [ ] Two-column pages interleave their text: the dedication (physical page 6)
-      mixes words from both columns. Order blocks by column band, then by line;
-      add a synthetic two-column fixture that fails today.
-- [ ] Drop caps are extracted as their own block and land inside the text
-      (`R epasa`, physical page 37; also page 9). Join the initial to its word or
-      drop it.
-- [ ] Recheck the index (physical pages 3–4) and other multi-column pages after
-      the fix.
+- [ ] Recheck the index (physical pages 3-4) and other multi-column pages: the
+      dedication's drop cap is fixed, but the index has not been read.
 
 ## Chapter titles
 

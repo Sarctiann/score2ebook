@@ -23,6 +23,7 @@ const RUNNING_HEADER_BAND: f32 = 0.06;
 /// Words to lines to blocks. No absorption here: `regions::build_regions` needs
 /// the raw blocks to see obstructions.
 pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
+    let words = absorb_drop_caps(words);
     let mut lines: Vec<(Rect, Vec<Word>)> = Vec::new();
 
     for word in words {
@@ -438,6 +439,63 @@ pub fn anchor_figures(
     }
 
     flow
+}
+
+/// A decorative initial is one tall letter sitting beside the first line. Left
+/// alone, its box overlaps many lines and drags them into one scrambled block.
+/// Take it out and glue it to the lowercase word it belongs to ("A" + "unque").
+fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
+    if words.len() < 3 {
+        return words;
+    }
+
+    let mut heights: Vec<f32> = words.iter().map(|word| word.rect.height()).collect();
+    heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let median = heights[heights.len() / 2];
+    if median <= 0.0 {
+        return words;
+    }
+
+    let mut kept = Vec::with_capacity(words.len());
+    let mut caps = Vec::new();
+    for word in words {
+        let is_cap = word.text.chars().count() == 1
+            && word.text.chars().next().is_some_and(|ch| ch.is_alphabetic())
+            && word.rect.height() >= median * 2.0;
+        if is_cap {
+            caps.push(word);
+        } else {
+            kept.push(word);
+        }
+    }
+
+    for cap in caps {
+        let mut best: Option<usize> = None;
+        for (index, word) in kept.iter().enumerate() {
+            let overlap = word.rect.y1.min(cap.rect.y1) - word.rect.y0.max(cap.rect.y0);
+            if overlap <= 0.0 {
+                continue;
+            }
+            let lower = word.text.chars().next().is_some_and(|ch| ch.is_lowercase());
+            if !lower {
+                continue;
+            }
+            // The first line under the cap, left to right.
+            let earlier = best.is_none_or(|current| {
+                word.rect.y0 < kept[current].rect.y0
+                    || (word.rect.y0 == kept[current].rect.y0
+                        && word.rect.x0 < kept[current].rect.x0)
+            });
+            if earlier {
+                best = Some(index);
+            }
+        }
+        if let Some(index) = best {
+            kept[index].text = format!("{}{}", cap.text, kept[index].text);
+        }
+    }
+
+    kept
 }
 
 fn same_line(line: &Rect, word: &Rect) -> bool {
