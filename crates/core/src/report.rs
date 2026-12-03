@@ -27,8 +27,10 @@ pub enum FlagKind {
     ZeroRegions,
     /// A system that needs more deskew than a crop can hide.
     AngleSpread,
-    /// A region that still intersects surviving text.
-    RegionOverlapsText,
+    /// A surviving text block whose centre sits inside a region.
+    TextInsideRegion,
+    /// A surviving text block that a region edge cuts through.
+    RegionClipsBlock,
     /// A region whose height/width ratio is implausible for a staff.
     RegionAspectOutlier,
     /// A scanned page that Phase 1 records and does not process.
@@ -69,15 +71,42 @@ pub fn summary(doc: &Document) -> Report {
             }
         }
 
-        for region in &page.regions {
-            if let Some(block) = page.text.iter().find(|b| region.rect.intersects(&b.rect)) {
-                flags.push(Flag {
-                    page: page.index,
-                    kind: FlagKind::RegionOverlapsText,
-                    detail: format!("region {} overlaps {:?}", region.id, block.text),
-                });
-            }
+        let mut text_inside = false;
+        let mut clips_block = false;
 
+        for region in &page.regions {
+            for block in &page.text {
+                if !region.rect.intersects(&block.rect) {
+                    continue;
+                }
+
+                let (cx, cy) = block.rect.centre();
+                let centre_inside = cx >= region.rect.x0
+                    && cx <= region.rect.x1
+                    && cy >= region.rect.y0
+                    && cy <= region.rect.y1;
+
+                if centre_inside {
+                    if !text_inside {
+                        text_inside = true;
+                        flags.push(Flag {
+                            page: page.index,
+                            kind: FlagKind::TextInsideRegion,
+                            detail: format!("region {} contains surviving text", region.id),
+                        });
+                    }
+                } else if !clips_block {
+                    clips_block = true;
+                    flags.push(Flag {
+                        page: page.index,
+                        kind: FlagKind::RegionClipsBlock,
+                        detail: format!("region {} cuts through surviving text", region.id),
+                    });
+                }
+            }
+        }
+
+        for region in &page.regions {
             let ratio = if region.rect.width() > 0.0 {
                 region.rect.height() / region.rect.width()
             } else {
