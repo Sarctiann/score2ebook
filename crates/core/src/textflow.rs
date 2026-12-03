@@ -449,7 +449,16 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
         return words;
     }
 
-    let mut heights: Vec<f32> = words.iter().map(|word| word.rect.height()).collect();
+    // Letter-spaced headings are piled with one-character words; measuring only
+    // real words keeps their small boxes from lowering the median.
+    let mut heights: Vec<f32> = words
+        .iter()
+        .filter(|word| word.text.chars().count() >= 2)
+        .map(|word| word.rect.height())
+        .collect();
+    if heights.is_empty() {
+        return words;
+    }
     heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let median = heights[heights.len() / 2];
     if median <= 0.0 {
@@ -461,7 +470,8 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
     for word in words {
         let is_cap = word.text.chars().count() == 1
             && word.text.chars().next().is_some_and(|ch| ch.is_alphabetic())
-            && word.rect.height() >= median * 2.0;
+            && word.rect.height() >= median * 2.5
+            && word.rect.height() >= 20.0;
         if is_cap {
             caps.push(word);
         } else {
@@ -473,7 +483,8 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
         let mut best: Option<usize> = None;
         for (index, word) in kept.iter().enumerate() {
             let overlap = word.rect.y1.min(cap.rect.y1) - word.rect.y0.max(cap.rect.y0);
-            if overlap <= 0.0 {
+            // Never reach up into the heading above the cap.
+            if overlap <= 0.0 || word.rect.y1 <= cap.rect.y0 {
                 continue;
             }
             let lower = word.text.chars().next().is_some_and(|ch| ch.is_lowercase());

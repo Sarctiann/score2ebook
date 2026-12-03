@@ -478,3 +478,17 @@ fn a_drop_cap_joins_the_word_it_belongs_to() {
     );
     assert!(blocks.iter().all(|block| !block.text.starts_with("A unque")));
 }
+
+#[test]
+fn a_single_letter_word_of_normal_size_is_not_a_drop_cap() {
+    let words = vec![
+        word("Nota", 40.0, 70.0, 100.0, 112.0),
+        word("y", 75.0, 83.0, 100.0, 112.0),
+        word("sobre", 86.0, 126.0, 100.0, 112.0),
+    ];
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(
+        blocks.iter().any(|block| block.text == "Nota y sobre"),
+        "{blocks:?}"
+    );
+}

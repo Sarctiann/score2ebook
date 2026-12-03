@@ -38,6 +38,10 @@ still missing and where it is specified.
 
 - [ ] Recheck the index (physical pages 3-4) and other multi-column pages: the
       dedication's drop cap is fixed, but the index has not been read.
+- [ ] Physical page 9: the letter-spaced title collapses `y sobre` to `ysobre`,
+      and the paragraph's drop cap `L` reattaches to the title line above
+      (`Llas cifras`). A drop cap must only take a word from its own paragraph,
+      never from an overlapping title.
 
 ## Chapter titles
 
