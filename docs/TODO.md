@@ -16,9 +16,9 @@ still missing and where it is specified.
 
 ## Figures and front matter
 
-- [ ] Detection only looks for staves. The cover (physical page 0) yields a
-      random strip of the artwork plus stray text fragments, and the title page's
-      full-page photo (page 1) is dropped entirely: only its text survives.
+- [ ] Detection only looks for staves. A title page's full-page photo (physical
+      page 1) is dropped entirely: only its text survives. (The cover is already
+      one full-page image.)
 - [ ] Add an independent figure detector, separate from the score detector, that
       captures photos and illustrations whole.
 - [ ] Diagrams are the same gap: the circle of fifths (`Ejemplo 2-20`, physical

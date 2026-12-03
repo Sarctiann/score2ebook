@@ -425,3 +425,22 @@ fn prose_beside_a_system_becomes_a_note() {
         .expect("the stray word survived");
     assert_eq!(word.kind, score2ebook_core::model::BlockKind::Prose);
 }
+
+#[test]
+fn the_first_page_of_a_book_becomes_one_image() {
+    let f = common::build_pages(2);
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let cover = &doc.pages[0];
+
+    assert_eq!(cover.regions.len(), 1);
+    assert_eq!(
+        cover.regions[0].kind,
+        score2ebook_core::model::RegionKind::Figure
+    );
+    assert_eq!(
+        cover.regions[0].rect,
+        score2ebook_core::model::Rect::new(0.0, 0.0, cover.size.0, cover.size.1)
+    );
+    assert!(cover.text.is_empty(), "the cover is an image, not text");
+}

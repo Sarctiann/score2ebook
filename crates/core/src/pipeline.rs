@@ -7,7 +7,7 @@ use crate::columns::detect_columns;
 use crate::epub::{Chapter, ChapterItem, EpubBook};
 use crate::model::{
     BlockKind, ColorMode, Document, Meta, Page as ModelPage, PageKind, Rect, Region, RegionKind,
-    System, TextBlock,
+    RegionSource, System, TextBlock,
 };
 use crate::ocr;
 use crate::pdf::{Gray8, PdfDoc, Rgb8};
@@ -115,6 +115,7 @@ pub fn detect_pages(
         }
 
         let page = pdf.page(index)?;
+        let page_count = pdf.page_count()?;
         let probed = probe(pdf, index)?;
         let kind = classify(&probed);
 
@@ -185,7 +186,7 @@ pub fn detect_pages(
             .map(|index| absorbed[index].clone())
             .collect();
 
-        pages.push(ModelPage {
+        let mut page_model = ModelPage {
             index: index as u32,
             size,
             kind,
@@ -196,7 +197,30 @@ pub fn detect_pages(
             absorbed_blocks,
             absorbed: dropped,
             skew_deg,
-        });
+        };
+
+        // A book's first page is its cover: one image, never cropped text.
+        if index == 0 && page_count > 1 {
+            let rect = Rect::new(0.0, 0.0, size.0, size.1);
+            let cover = Region {
+                id: 1,
+                kind: RegionKind::Figure,
+                rect,
+                system_ids: Vec::new(),
+                caption: None,
+                source: RegionSource::Auto,
+            };
+            let mut blocks = std::mem::take(&mut page_model.text);
+            blocks.extend(std::mem::take(&mut page_model.absorbed));
+            let (kept, dropped) = absorb(blocks, &[cover.clone()]);
+            page_model.text = kept;
+            page_model.absorbed_blocks = dropped.len() as u32;
+            page_model.absorbed = dropped;
+            page_model.regions = vec![cover];
+            page_model.systems.clear();
+        }
+
+        pages.push(page_model);
     }
 
     crate::furniture::drop_page_furniture(&mut pages);
