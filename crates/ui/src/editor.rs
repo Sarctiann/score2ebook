@@ -12,6 +12,7 @@ use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::{escape, style_sheet, write_epub};
 use score2ebook_core::model::{
     BlockKind, Document, Page as ModelPage, PageKind, Region, RegionKind, RegionSource,
+    ReviewStatus,
 };
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, render_all, render_page_crops};
@@ -125,6 +126,7 @@ impl Editor {
                 style_sheet(&self.settings.text).into_bytes(),
             ),
             ("GET", "/api/meta") => Response::json(self.meta()),
+            ("GET", "/api/review") => Response::json(self.review_list()),
             ("PUT", "/api/settings") => self.set_settings(body),
             ("PUT", "/api/ui") => self.set_ui(body),
             ("POST", "/api/settings/save") => self.save_preferences(),
@@ -147,6 +149,7 @@ impl Editor {
             ("GET", PageRoute::Preview(index)) => self.page_preview(index),
             ("PUT", PageRoute::Regions(index)) => self.set_regions(index, body),
             ("PUT", PageRoute::Text(index)) => self.set_text(index, body),
+            ("PUT", PageRoute::Review(index)) => self.set_review(index, body),
             ("GET", PageRoute::Crop(index, id)) => self.crop(index, id),
             _ => Response::text(405, "method not allowed"),
         }
@@ -163,12 +166,22 @@ impl Editor {
                     "kind": page.kind,
                     "regions": page.regions.len(),
                     "revision": self.revision(page.index),
+                    "findings": page.findings.len(),
+                    "review": page.review,
                 })
             })
             .collect();
 
+        let unresolved = self
+            .doc
+            .pages
+            .iter()
+            .filter(|page| !page.findings.is_empty() && page.review != ReviewStatus::Resolved)
+            .count();
+
         json!({
             "pages": pages,
+            "unresolved": unresolved,
             "presets": presets_json(),
             "settings": self.settings,
             "saved_settings": self.saved,
@@ -196,8 +209,52 @@ impl Editor {
             "regions": page.regions,
             "text": page.text,
             "absorbed": page.absorbed,
+            "findings": page.findings,
+            "review": page.review,
             "revision": self.revision(page.index),
         }))
+    }
+
+    fn review_list(&self) -> serde_json::Value {
+        serde_json::Value::Array(
+            self.doc
+                .pages
+                .iter()
+                .filter(|page| !page.findings.is_empty())
+                .map(review_entry)
+                .collect(),
+        )
+    }
+
+    fn set_review(&mut self, index: u32, body: &[u8]) -> Response {
+        let value: serde_json::Value = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => return Response::text(400, format!("invalid review status: {error}")),
+        };
+        let status: ReviewStatus = match serde_json::from_value(
+            value
+                .get("status")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null),
+        ) {
+            Ok(status) => status,
+            Err(error) => return Response::text(400, format!("invalid review status: {error}")),
+        };
+
+        let Ok(page) = self.page_mut(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        if page.findings.is_empty() {
+            return Response::text(404, "page has no findings");
+        }
+        page.review = status;
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        let Ok(page) = self.page(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        Response::json(review_entry(page))
     }
 
     fn page_preview(&self, index: u32) -> Response {
@@ -629,9 +686,18 @@ impl Editor {
                 if let Err(error) = self.save_project() {
                     return Response::text(500, format!("saving the project: {error:#}"));
                 }
+                let unresolved = self
+                    .doc
+                    .pages
+                    .iter()
+                    .filter(|page| {
+                        !page.findings.is_empty() && page.review != ReviewStatus::Resolved
+                    })
+                    .count();
                 Response::json(json!({
                     "output": self.out_path.display().to_string(),
                     "elapsed_ms": started.elapsed().as_millis(),
+                    "unresolved": unresolved,
                 }))
             }
             Err(error) => Response::text(500, format!("export failed: {error:#}")),
@@ -737,11 +803,20 @@ impl Editor {
     }
 }
 
+fn review_entry(page: &ModelPage) -> serde_json::Value {
+    json!({
+        "page": page.index,
+        "status": page.review,
+        "findings": page.findings,
+    })
+}
+
 enum PageRoute {
     Page(u32),
     Preview(u32),
     Regions(u32),
     Text(u32),
+    Review(u32),
     Crop(u32, u32),
 }
 
@@ -755,6 +830,7 @@ impl PageRoute {
             None => Some(Self::Page(index)),
             Some("preview") => Some(Self::Preview(index)),
             Some("text") => Some(Self::Text(index)),
+            Some("review") => Some(Self::Review(index)),
             Some("regions") => match parts.next() {
                 None => Some(Self::Regions(index)),
                 Some(file) => {

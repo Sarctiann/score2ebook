@@ -455,3 +455,149 @@ fn saving_a_bundle_writes_the_pdf_and_the_project() {
     assert_eq!(stored_pdf, std::fs::read(&pdf_path).unwrap());
     assert_eq!(project.doc.pages.len(), 1);
 }
+
+fn photo_editor() -> (tempfile::TempDir, Editor) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FullPagePhoto);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    );
+    (dir, editor)
+}
+
+#[test]
+fn the_review_list_has_one_entry_per_page_with_all_its_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FullPagePhoto);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let mut doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    doc.pages[0].findings.push(score2ebook_core::model::Finding {
+        kind: score2ebook_core::model::FindingKind::ZeroRegions,
+        detail: "1 system but no regions".to_owned(),
+    });
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    );
+
+    let review: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/review", &[]).body).unwrap();
+    let list = review.as_array().unwrap();
+    assert_eq!(list.len(), 1, "{review}");
+    assert_eq!(list[0]["page"], 0);
+    assert_eq!(list[0]["status"], "pending");
+    let findings = list[0]["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 2, "{review}");
+    assert!(findings
+        .iter()
+        .any(|finding| finding["kind"] == "possible_figure"));
+    assert!(findings
+        .iter()
+        .any(|finding| finding["kind"] == "zero_regions"));
+}
+
+#[test]
+fn review_status_transitions_are_saved() {
+    let (dir, mut editor) = photo_editor();
+    for (body, expected) in [
+        (br#"{"status":"pending"}"#.as_slice(), "pending"),
+        (br#"{"status":"visited"}"#.as_slice(), "visited"),
+        (br#"{"status":"resolved"}"#.as_slice(), "resolved"),
+    ] {
+        let response = editor.respond("PUT", "/api/page/0/review", body);
+        assert_eq!(
+            response.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&response.body)
+        );
+        let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+        assert_eq!(value["status"], expected);
+    }
+
+    let loaded = score2ebook_core::project::Project::load(&dir.path().join("book.json")).unwrap();
+    assert_eq!(
+        loaded.doc.pages[0].review,
+        score2ebook_core::model::ReviewStatus::Resolved
+    );
+}
+
+#[test]
+fn review_on_a_page_without_findings_is_rejected() {
+    let (_dir, mut editor) = editor();
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/review", br#"{"status":"resolved"}"#)
+            .status,
+        404
+    );
+}
+
+#[test]
+fn meta_counts_unresolved_pages() {
+    let (_dir, mut editor) = photo_editor();
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["unresolved"], 1);
+    assert_eq!(meta["pages"][0]["review"], "pending");
+
+    editor.respond("PUT", "/api/page/0/review", br#"{"status":"resolved"}"#);
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["unresolved"], 0);
+}
+
+#[test]
+fn export_counts_unresolved_pages_without_blocking() {
+    let (_dir, mut editor) = photo_editor();
+    let response = editor.respond("POST", "/api/export", &[]);
+    assert_eq!(response.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["unresolved"], 1);
+}
+
+#[test]
+fn a_bundle_keeps_the_review_status_after_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FullPagePhoto);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let bundle = dir.path().join("book.S2E");
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    )
+    .with_bundle(bundle.clone(), pdf_path.clone());
+
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/review", br#"{"status":"resolved"}"#)
+            .status,
+        200
+    );
+    assert_eq!(editor.respond("POST", "/api/save", &[]).status, 200);
+
+    let (_, project) = score2ebook_core::bundle::read_bundle(&bundle).unwrap();
+    assert_eq!(
+        project.doc.pages[0].review,
+        score2ebook_core::model::ReviewStatus::Resolved
+    );
+}
