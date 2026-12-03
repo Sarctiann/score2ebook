@@ -215,7 +215,7 @@ function toggleSidebar(force) {
   sidebar.classList.toggle("open", open);
   const toggle = $("sidebar-toggle");
   toggle.textContent = open ? "\u00d7" : "\u22ef";
-  toggle.title = open ? "Close inspector" : "Inspector";
+  toggle.title = open ? "Close inspector" : "Open inspector";
 }
 
 function showTab(name) {
