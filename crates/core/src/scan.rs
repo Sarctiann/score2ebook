@@ -83,12 +83,7 @@ pub fn rotated_size(size: (f32, f32), degrees: f32) -> (f32, f32) {
 
 /// Renders the whole page at `dpi`, rotated by `skew_deg` around its centre.
 /// The returned raster is the coordinate system for detection, OCR and crops.
-pub fn deskewed_raster(
-    pdf: &PdfDoc,
-    page: usize,
-    dpi: f32,
-    skew_deg: f32,
-) -> Result<Raster> {
+pub fn deskewed_raster(pdf: &PdfDoc, page: usize, dpi: f32, skew_deg: f32) -> Result<Raster> {
     let doc_page = pdf.page(page)?;
     let (width_pt, height_pt) = doc_page.size();
     let (rotated_w, rotated_h) = rotated_size((width_pt, height_pt), skew_deg);
@@ -116,12 +111,7 @@ pub fn deskewed_raster(
 
 /// Colour version of `deskewed_raster`: the same geometry, three channels, so a
 /// colour scan keeps its colour in the colour output modes.
-pub fn deskewed_raster_color(
-    pdf: &PdfDoc,
-    page: usize,
-    dpi: f32,
-    skew_deg: f32,
-) -> Result<Rgb8> {
+pub fn deskewed_raster_color(pdf: &PdfDoc, page: usize, dpi: f32, skew_deg: f32) -> Result<Rgb8> {
     let doc_page = pdf.page(page)?;
     let (width_pt, height_pt) = doc_page.size();
     let (rotated_w, rotated_h) = rotated_size((width_pt, height_pt), skew_deg);

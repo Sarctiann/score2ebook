@@ -11,6 +11,7 @@ use anyhow::Result;
 use score2ebook_core::epub::{chapter_xhtml, EpubBook};
 use score2ebook_core::model::{Document, PageKind};
 use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::project::UiSettings;
 use score2ebook_core::render::Image;
 use serde_json::json;
 
@@ -93,6 +94,10 @@ pub fn page_locations(doc: &Document, book: &EpubBook) -> Vec<PageLocation> {
 }
 
 pub fn meta_json(doc: &Document, book: &EpubBook) -> serde_json::Value {
+    meta_json_with_ui(doc, book, &UiSettings::default())
+}
+
+pub fn meta_json_with_ui(doc: &Document, book: &EpubBook, ui: &UiSettings) -> serde_json::Value {
     let pages: Vec<_> = page_locations(doc, book)
         .into_iter()
         .map(|location| {
@@ -112,6 +117,7 @@ pub fn meta_json(doc: &Document, book: &EpubBook) -> serde_json::Value {
     json!({
         "pages": pages,
         "presets": presets_json(),
+        "ui": ui,
         "read_only": true,
         "editor": false,
     })
@@ -139,6 +145,7 @@ pub struct Preview {
     doc: Document,
     book: EpubBook,
     dpi: f32,
+    ui: UiSettings,
     pages: HashMap<u32, Vec<u8>>,
 }
 
@@ -149,8 +156,14 @@ impl Preview {
             doc,
             book,
             dpi,
+            ui: UiSettings::default(),
             pages: HashMap::new(),
         }
+    }
+
+    pub fn with_ui(mut self, ui: UiSettings) -> Self {
+        self.ui = ui;
+        self
     }
 
     pub fn respond(&mut self, request_path: &str) -> Response {
@@ -179,7 +192,7 @@ impl Preview {
                 "text/css; charset=utf-8",
                 include_str!("../assets/app.css").as_bytes().to_vec(),
             ),
-            "/api/meta" => Response::json(meta_json(&self.doc, &self.book)),
+            "/api/meta" => Response::json(meta_json_with_ui(&self.doc, &self.book, &self.ui)),
             "/epub/style.css" => Response::ok(
                 "text/css; charset=utf-8",
                 self.book.style.clone().into_bytes(),
@@ -259,6 +272,8 @@ impl Preview {
         let listener = TcpListener::bind(addr)?;
         println!("preview: http://{}/", listener.local_addr()?);
         std::io::stdout().flush()?;
-        http::serve(listener, |method, path, body| self.handle(method, path, body))
+        http::serve(listener, |method, path, body| {
+            self.handle(method, path, body)
+        })
     }
 }

@@ -40,7 +40,10 @@ fn cbz_keeps_page_order_and_png_bytes() {
     let mut zip = ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
 
     let mut second = Vec::new();
-    zip.by_name("0002.png").unwrap().read_to_end(&mut second).unwrap();
+    zip.by_name("0002.png")
+        .unwrap()
+        .read_to_end(&mut second)
+        .unwrap();
     assert_eq!(second, sample_png(1));
 }
 

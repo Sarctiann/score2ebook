@@ -1,7 +1,5 @@
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::raster::{
-    page_raster, Raster, SCAN_INK_THRESHOLD, VECTOR_INK_THRESHOLD,
-};
+use score2ebook_core::raster::{page_raster, Raster, SCAN_INK_THRESHOLD, VECTOR_INK_THRESHOLD};
 use score2ebook_core::scan::{
     deskewed_raster, estimate_skew, image_dpi, mask_margins, rotated_size,
 };
@@ -64,8 +62,7 @@ fn masking_paints_the_outer_margins_white() {
 
 #[test]
 fn a_zero_skew_render_matches_a_plain_page_raster() {
-    let fixture =
-        score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
+    let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
     let pdf = PdfDoc::open(fixture.path()).unwrap();
     let plain = page_raster(&pdf, 0, 200.0).unwrap();
     let deskewed = deskewed_raster(&pdf, 0, 200.0, 0.0).unwrap();
@@ -77,8 +74,7 @@ fn a_zero_skew_render_matches_a_plain_page_raster() {
 
 #[test]
 fn scans_use_a_lighter_ink_threshold() {
-    let fixture =
-        score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
+    let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
     let pdf = PdfDoc::open(fixture.path()).unwrap();
     assert_eq!(
         page_raster(&pdf, 0, 200.0).unwrap().ink_threshold,
@@ -92,8 +88,7 @@ fn scans_use_a_lighter_ink_threshold() {
 
 #[test]
 fn a_vector_page_has_no_native_image_dpi() {
-    let fixture =
-        score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
+    let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
     let pdf = PdfDoc::open(fixture.path()).unwrap();
     assert_eq!(image_dpi(&pdf, 0).unwrap(), 200.0);
 }

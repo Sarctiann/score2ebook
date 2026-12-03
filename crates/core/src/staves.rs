@@ -260,12 +260,7 @@ fn merge_rows(rows: Vec<LineRow>) -> Vec<LineRow> {
     merged
 }
 
-fn is_staff(
-    group: &[LineRow],
-    min_overlap: f32,
-    min_x_fraction: f32,
-    column_width: f32,
-) -> bool {
+fn is_staff(group: &[LineRow], min_overlap: f32, min_x_fraction: f32, column_width: f32) -> bool {
     let ys: Vec<f32> = group.iter().map(LineRow::y).collect();
     let gaps: Vec<f32> = ys.windows(2).map(|w| w[1] - w[0]).collect();
     let mean = gaps.iter().sum::<f32>() / gaps.len() as f32;

@@ -169,9 +169,7 @@ fn no_private_use_characters_leak_into_text() {
     {
         let html = read_entry(&path, name);
         assert!(
-            !html
-                .chars()
-                .any(|c| ('\u{E000}'..='\u{F8FF}').contains(&c)),
+            !html.chars().any(|c| ('\u{E000}'..='\u{F8FF}').contains(&c)),
             "{name} leaked a private-use glyph"
         );
     }
@@ -198,9 +196,7 @@ fn semantic_block(
 
 #[test]
 fn semantic_blocks_render_as_semantic_html() {
-    use score2ebook_core::model::{
-        BlockKind, Document, Meta, Page, PageKind,
-    };
+    use score2ebook_core::model::{BlockKind, Document, Meta, Page, PageKind};
 
     let doc = Document {
         source: "synthetic".to_owned(),
@@ -236,6 +232,9 @@ fn semantic_blocks_render_as_semantic_html() {
     assert!(html.contains("<ul>"), "{html}");
     assert!(html.contains("<li>uno</li>"), "{html}");
     assert!(html.contains("<li>dos</li>"), "{html}");
-    assert!(html.contains("<aside class=\"note\">nota</aside>"), "{html}");
+    assert!(
+        html.contains("<aside class=\"note\">nota</aside>"),
+        "{html}"
+    );
     assert!(html.contains("<p class=\"footnote\">pie</p>"), "{html}");
 }

@@ -25,8 +25,7 @@ fn a_header_only_tsv_is_empty() {
 
 #[test]
 fn tesseract_reads_a_rendered_page() {
-    let fixture =
-        score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
+    let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
     let pdf = PdfDoc::open(fixture.path()).unwrap();
     let raster = page_raster(&pdf, 0, 200.0).unwrap();
 

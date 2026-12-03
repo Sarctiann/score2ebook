@@ -23,13 +23,34 @@ pub struct Chapter {
 }
 
 pub enum ChapterItem {
-    Paragraph { text: String, page: u32 },
-    Heading { text: String, page: u32 },
-    Subheading { text: String, page: u32 },
-    ListItem { text: String, page: u32 },
-    Note { text: String, page: u32 },
-    Footnote { text: String, page: u32 },
-    Caption { text: String, page: u32 },
+    Paragraph {
+        text: String,
+        page: u32,
+    },
+    Heading {
+        text: String,
+        page: u32,
+    },
+    Subheading {
+        text: String,
+        page: u32,
+    },
+    ListItem {
+        text: String,
+        page: u32,
+    },
+    Note {
+        text: String,
+        page: u32,
+    },
+    Footnote {
+        text: String,
+        page: u32,
+    },
+    Caption {
+        text: String,
+        page: u32,
+    },
     Image {
         id: String,
         png: Vec<u8>,
@@ -56,12 +77,15 @@ impl ChapterItem {
 
 impl EpubBook {
     pub fn image(&self, id: &str) -> Option<&[u8]> {
-        self.chapters.iter().flat_map(|chapter| &chapter.items).find_map(|item| {
-            match item {
-                ChapterItem::Image { id: item_id, png, .. } if item_id == id => Some(png.as_slice()),
+        self.chapters
+            .iter()
+            .flat_map(|chapter| &chapter.items)
+            .find_map(|item| match item {
+                ChapterItem::Image {
+                    id: item_id, png, ..
+                } if item_id == id => Some(png.as_slice()),
                 _ => None,
-            }
-        })
+            })
     }
 }
 
@@ -297,10 +321,7 @@ pub fn chapter_xhtml(chapter: &Chapter) -> String {
                 ));
             }
             ChapterItem::Footnote { text, .. } => {
-                body.push_str(&format!(
-                    "    <p class=\"footnote\">{}</p>\n",
-                    escape(text)
-                ));
+                body.push_str(&format!("    <p class=\"footnote\">{}</p>\n", escape(text)));
             }
             ChapterItem::Caption { text, .. } => {
                 body.push_str(&format!("    <p class=\"caption\">{}</p>\n", escape(text)));

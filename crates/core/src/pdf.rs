@@ -167,12 +167,7 @@ impl Page {
     }
 
     /// RGB version of `pixmap_region`.
-    pub fn pixmap_region_color(
-        &self,
-        matrix: [f32; 6],
-        width: u32,
-        height: u32,
-    ) -> Result<Rgb8> {
+    pub fn pixmap_region_color(&self, matrix: [f32; 6], width: u32, height: u32) -> Result<Rgb8> {
         let pixmap = self.render(matrix, Colorspace::device_rgb())?;
         let (left, top, width, height) = region_window(&pixmap, width, height)?;
 
@@ -242,11 +237,7 @@ impl Page {
 }
 
 /// Where a translated region lands in the rendered page, clipped to it.
-fn region_window(
-    pixmap: &mupdf::Pixmap,
-    width: u32,
-    height: u32,
-) -> Result<(u32, u32, u32, u32)> {
+fn region_window(pixmap: &mupdf::Pixmap, width: u32, height: u32) -> Result<(u32, u32, u32, u32)> {
     let (origin_x, origin_y) = pixmap.origin();
     let left = (-origin_x).max(0) as u32;
     let top = (-origin_y).max(0) as u32;

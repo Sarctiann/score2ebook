@@ -29,15 +29,24 @@ fn a_top_line_repeated_across_pages_is_a_running_header() {
     let mut pages = vec![
         page(
             0,
-            vec![block("Acordes de tres voces", 30.0), block("prose a", 100.0)],
+            vec![
+                block("Acordes de tres voces", 30.0),
+                block("prose a", 100.0),
+            ],
         ),
         page(
             1,
-            vec![block("Acordes de tres voces", 30.0), block("prose b", 100.0)],
+            vec![
+                block("Acordes de tres voces", 30.0),
+                block("prose b", 100.0),
+            ],
         ),
         page(
             2,
-            vec![block("Acordes de tres voces", 30.0), block("prose c", 100.0)],
+            vec![
+                block("Acordes de tres voces", 30.0),
+                block("prose c", 100.0),
+            ],
         ),
     ];
 
@@ -57,9 +66,18 @@ fn a_unique_top_line_stays_prose() {
 #[test]
 fn a_repeated_chapter_heading_is_not_demoted() {
     let mut pages = vec![
-        page(0, vec![block("CAPÍTULO UNO", 30.0), block("prose a", 100.0)]),
-        page(1, vec![block("CAPÍTULO UNO", 30.0), block("prose b", 100.0)]),
-        page(2, vec![block("CAPÍTULO UNO", 30.0), block("prose c", 100.0)]),
+        page(
+            0,
+            vec![block("CAPÍTULO UNO", 30.0), block("prose a", 100.0)],
+        ),
+        page(
+            1,
+            vec![block("CAPÍTULO UNO", 30.0), block("prose b", 100.0)],
+        ),
+        page(
+            2,
+            vec![block("CAPÍTULO UNO", 30.0), block("prose c", 100.0)],
+        ),
     ];
     for page in &mut pages {
         page.text[0].kind = BlockKind::Heading;

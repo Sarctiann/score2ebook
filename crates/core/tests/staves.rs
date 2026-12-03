@@ -5,9 +5,7 @@ use std::path::Path;
 use score2ebook_core::columns::detect_columns;
 use score2ebook_core::model::{Rect, Staff};
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::raster::{
-    page_raster, Raster, SCAN_INK_THRESHOLD, VECTOR_INK_THRESHOLD,
-};
+use score2ebook_core::raster::{page_raster, Raster, SCAN_INK_THRESHOLD, VECTOR_INK_THRESHOLD};
 use score2ebook_core::staves::{find_staves, find_staves_with_band, staff_angle};
 
 #[test]
@@ -19,7 +17,7 @@ fn a_two_row_band_bridges_a_one_pixel_step() {
         for x in 0..width {
             // The line wanders between two rows, as a scanned one does: each
             // single row is dotted, but a two-row band is continuous.
-            let y = base + (x % 2) as u32;
+            let y = base + (x % 2);
             data[(y * width + x) as usize] = 0;
         }
     }

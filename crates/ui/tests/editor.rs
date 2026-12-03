@@ -164,7 +164,10 @@ fn a_figure_absorbs_text_and_releases_it_when_removed() {
     );
     assert!(!page["absorbed"].as_array().unwrap().is_empty());
 
-    assert_eq!(editor.respond("PUT", "/api/page/0/regions", b"[]").status, 200);
+    assert_eq!(
+        editor.respond("PUT", "/api/page/0/regions", b"[]").status,
+        200
+    );
     let page: serde_json::Value =
         serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
     assert!(
@@ -202,7 +205,8 @@ fn changing_the_colour_mode_refreshes_the_crops() {
     let before = editor.respond("GET", &format!("/api/page/0/regions/{id}.png"), &[]);
     assert_eq!(before.body[25], 0, "grayscale by default");
 
-    let settings = br#"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"srgb"}"#;
+    let settings =
+        br#"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"srgb"}"#;
     assert_eq!(editor.respond("PUT", "/api/settings", settings).status, 200);
 
     let page: serde_json::Value =
@@ -235,7 +239,10 @@ fn text_style_settings_reach_the_exported_stylesheet() {
     assert!(css.contains("#666666"), "{css}");
     assert!(css.contains("font-style: normal"), "{css}");
     assert!(css.contains("h2::after"), "{css}");
-    assert!(css.contains("margin: .4em auto 0"), "the rule must centre: {css}");
+    assert!(
+        css.contains("margin: .4em auto 0"),
+        "the rule must centre: {css}"
+    );
     assert!(css.contains("width: 60%"), "{css}");
     assert!(css.contains("height: 2px"), "{css}");
     assert!(css.contains("#123456"), "{css}");
@@ -357,9 +364,7 @@ fn an_automatic_figure_can_be_deleted_and_restores_its_text() {
     let absorbed_before = page["absorbed"].as_array().unwrap().len();
 
     assert_eq!(
-        editor
-            .respond("PUT", "/api/page/0/regions", b"[]")
-            .status,
+        editor.respond("PUT", "/api/page/0/regions", b"[]").status,
         200
     );
     let page: serde_json::Value =
@@ -408,6 +413,19 @@ fn ui_options_are_stored_in_the_project_and_reported() {
     let project = Project::load(&dir.path().join("book.json")).unwrap();
     assert_eq!(project.ui.preset.as_deref(), Some("7"));
     assert_eq!(project.ui.font_size, Some(20));
+}
+
+#[test]
+fn invalid_ui_options_are_rejected() {
+    let (_dir, mut editor) = editor();
+    for body in [
+        br#"{"orientation":"diagonal"}"#.as_slice(),
+        br#"{"reading_theme":"sepia"}"#.as_slice(),
+        br#"{"font_size":80}"#.as_slice(),
+        br#"{"preset":"gigantic"}"#.as_slice(),
+    ] {
+        assert_eq!(editor.respond("PUT", "/api/ui", body).status, 400);
+    }
 }
 
 #[test]

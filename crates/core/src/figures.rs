@@ -81,7 +81,7 @@ pub fn detect_figures(
 
     let occupancy = grid.occupancy(raster, &masked, &thresholds);
     let components = grid.components(&occupancy);
-    let merged = merge(components, thresholds.merge_gap_pt, &grid);
+    let merged = merge(components, thresholds.merge_gap_pt);
 
     let mut figures: Vec<Rect> = Vec::new();
     for candidate in merged {
@@ -98,9 +98,7 @@ pub fn detect_figures(
         }
 
         let grown = clamp(
-            candidate
-                .rect
-                .expand(thresholds.pad_pt, thresholds.pad_pt),
+            candidate.rect.expand(thresholds.pad_pt, thresholds.pad_pt),
             size,
         );
         let grown = grown.union(&labels_inside(blocks, grown));
@@ -188,7 +186,7 @@ struct Component {
     cells: usize,
 }
 
-fn merge(mut components: Vec<Component>, gap: f32, grid: &Grid) -> Vec<Component> {
+fn merge(mut components: Vec<Component>, gap: f32) -> Vec<Component> {
     // A speck that is close to a picture is noise, not part of it; without this
     // guard, stray punctuation could chain two distant figures together.
     let speck = 2;
@@ -270,12 +268,7 @@ impl Grid {
         (x0.min(x1), y0.min(y1), x1, y1)
     }
 
-    fn occupancy(
-        &self,
-        raster: &Raster,
-        masked: &[bool],
-        thresholds: &Thresholds,
-    ) -> Vec<bool> {
+    fn occupancy(&self, raster: &Raster, masked: &[bool], thresholds: &Thresholds) -> Vec<bool> {
         let mut occupancy = vec![false; self.columns * self.rows];
         for cy in 0..self.rows {
             for cx in 0..self.columns {
@@ -357,8 +350,10 @@ impl Grid {
     }
 
     fn large_enough(&self, rect: Rect, thresholds: &Thresholds) -> bool {
-        let (page_width, page_height) =
-            (self.width as f32 / self.scale, self.height as f32 / self.scale);
+        let (page_width, page_height) = (
+            self.width as f32 / self.scale,
+            self.height as f32 / self.scale,
+        );
         let width = rect.width();
         let height = rect.height();
         if width < page_width * thresholds.min_width_fraction

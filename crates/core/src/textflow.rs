@@ -79,7 +79,9 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                 // Centred headings indent their second line; allow a wider x
                 // shift when both lines are title-sized.
                 let tall = line.rect.height() >= min_heading_height
-                    && min_heights.last().is_some_and(|other| *other >= min_heading_height);
+                    && min_heights
+                        .last()
+                        .is_some_and(|other| *other >= min_heading_height);
                 let tolerance = if tall {
                     line.rect.height() * 3.0
                 } else {
@@ -137,10 +139,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
             }
             let text = blocks[index].text.trim();
             let first_word = text.split_whitespace().next().unwrap_or("");
-            let starts_sentence = text
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_uppercase());
+            let starts_sentence = text.chars().next().is_some_and(|ch| ch.is_uppercase());
             if text.chars().count() > 90
                 || text.ends_with(['.', ',', ';', ':'])
                 || !text.chars().any(|ch| ch.is_lowercase())
@@ -165,7 +164,14 @@ fn strip_list_marker(text: &str) -> Option<String> {
 
     if matches!(
         first,
-        '\u{2022}' | '\u{25d7}' | '\u{25b2}' | '\u{25bc}' | '\u{25aa}' | '\u{2013}' | '-' | '\u{00b7}'
+        '\u{2022}'
+            | '\u{25d7}'
+            | '\u{25b2}'
+            | '\u{25bc}'
+            | '\u{25aa}'
+            | '\u{2013}'
+            | '-'
+            | '\u{00b7}'
     ) {
         return Some(chars.as_str().trim_start().to_owned());
     }
@@ -185,9 +191,7 @@ fn median_prose_height(blocks: &[TextBlock], heights: &[f32]) -> f32 {
     let mut values: Vec<f32> = blocks
         .iter()
         .zip(heights)
-        .filter(|(block, _)| {
-            block.kind == BlockKind::Prose && block.text.chars().count() >= 120
-        })
+        .filter(|(block, _)| block.kind == BlockKind::Prose && block.text.chars().count() >= 120)
         .map(|(_, height)| *height)
         .collect();
     if values.is_empty() {
@@ -240,9 +244,7 @@ fn is_letter_spaced(words: &[Word]) -> bool {
     if words.len() < 4 {
         return false;
     }
-    let short = words
-        .iter()
-        .all(|word| word.text.chars().count() <= 4);
+    let short = words.iter().all(|word| word.text.chars().count() <= 4);
     let singles = words
         .iter()
         .filter(|word| word.text.chars().count() == 1)
@@ -289,20 +291,15 @@ fn overlap_ratio(a: &Rect, b: &Rect) -> f32 {
 /// few points inside the staff crop). Captions never go with a score: they are
 /// text by definition. A figure is the opposite: it owns every block it covers,
 /// captions included.
-pub fn absorb(
-    blocks: Vec<TextBlock>,
-    regions: &[Region],
-) -> (Vec<TextBlock>, Vec<TextBlock>) {
+pub fn absorb(blocks: Vec<TextBlock>, regions: &[Region]) -> (Vec<TextBlock>, Vec<TextBlock>) {
     let mut kept = Vec::new();
     let mut dropped = Vec::new();
 
     for block in blocks {
-        let in_figure = regions.iter().any(|region| {
-            region.kind == RegionKind::Figure && region.rect.intersects(&block.rect)
-        });
-        if !in_figure
-            && (block.kind == BlockKind::Caption || !belongs_to_score(&block, regions))
-        {
+        let in_figure = regions
+            .iter()
+            .any(|region| region.kind == RegionKind::Figure && region.rect.intersects(&block.rect));
+        if !in_figure && (block.kind == BlockKind::Caption || !belongs_to_score(&block, regions)) {
             kept.push(block);
         } else {
             dropped.push(block);
@@ -327,10 +324,8 @@ fn belongs_to_score(block: &TextBlock, regions: &[Region]) -> bool {
                 return true;
             }
 
-            let horizontal =
-                block.rect.x1.min(region.rect.x1) - block.rect.x0.max(region.rect.x0);
-            let vertical =
-                block.rect.y1.min(region.rect.y1) - block.rect.y0.max(region.rect.y0);
+            let horizontal = block.rect.x1.min(region.rect.x1) - block.rect.x0.max(region.rect.x0);
+            let vertical = block.rect.y1.min(region.rect.y1) - block.rect.y0.max(region.rect.y0);
             let mostly_horizontal = horizontal / block.rect.width().max(f32::EPSILON) > 0.5;
             let straddles = vertical / block.rect.height().max(f32::EPSILON) >= 0.25;
 
@@ -375,11 +370,7 @@ pub fn order(blocks: &[TextBlock], columns: &[Rect]) -> Vec<usize> {
     indexed.into_iter().map(|(index, _, _)| index).collect()
 }
 
-pub fn anchor_figures(
-    blocks: &[TextBlock],
-    order: &[usize],
-    regions: &[Region],
-) -> Vec<FlowItem> {
+pub fn anchor_figures(blocks: &[TextBlock], order: &[usize], regions: &[Region]) -> Vec<FlowItem> {
     let mut placed = vec![false; regions.len()];
     let mut consumed = vec![false; blocks.len()];
     let mut flow = Vec::new();
@@ -486,7 +477,11 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
     let all = words.clone();
     for (index, word) in words.into_iter().enumerate() {
         let single = word.text.chars().count() == 1
-            && word.text.chars().next().is_some_and(|ch| ch.is_alphabetic());
+            && word
+                .text
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphabetic());
         if !single || word.rect.height() < median * 2.5 || word.rect.height() < 20.0 {
             kept.push(word);
             continue;
@@ -573,10 +568,7 @@ fn classify(
     if large && title && block.rect.y0 < page_height * HEADING_BAND {
         return BlockKind::Heading;
     }
-    if has_letters
-        && line_count == 1
-        && !large
-        && block.rect.y0 < page_height * RUNNING_HEADER_BAND
+    if has_letters && line_count == 1 && !large && block.rect.y0 < page_height * RUNNING_HEADER_BAND
     {
         return BlockKind::RunningHeader;
     }

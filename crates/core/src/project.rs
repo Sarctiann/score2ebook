@@ -38,14 +38,12 @@ pub fn load_settings(path: &Path) -> Settings {
 /// Writes the preferences through a sibling temp file, like the project.
 pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)
-            .with_context(|| format!("creating {}", dir.display()))?;
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let json = serde_json::to_string_pretty(settings)?;
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, json).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path)
-        .with_context(|| format!("moving {} into place", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", tmp.display()))?;
     Ok(())
 }
 
@@ -184,7 +182,7 @@ impl Settings {
 
 /// Preview and UI choices that travel with a project. `Option` keeps old
 /// projects readable and lets cookies remain the fallback for a plain PDF.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiSettings {
     pub preset: Option<String>,
@@ -193,19 +191,6 @@ pub struct UiSettings {
     pub font_family: Option<String>,
     pub font_size: Option<u32>,
     pub reading_theme: Option<String>,
-}
-
-impl Default for UiSettings {
-    fn default() -> Self {
-        Self {
-            preset: None,
-            orientation: None,
-            fit: None,
-            font_family: None,
-            font_size: None,
-            reading_theme: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -224,27 +209,24 @@ impl Project {
     pub fn save(&self, path: &Path) -> Result<()> {
         let json = serde_json::to_string_pretty(self)?;
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, json)
-            .with_context(|| format!("writing {}", tmp.display()))?;
+        std::fs::write(&tmp, json).with_context(|| format!("writing {}", tmp.display()))?;
         std::fs::rename(&tmp, path)
             .with_context(|| format!("moving {} into place", tmp.display()))?;
         Ok(())
     }
 
     pub fn load(path: &Path) -> Result<Project> {
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        let value: serde_json::Value = serde_json::from_str(&text)
-            .with_context(|| format!("parsing {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let value: serde_json::Value =
+            serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
 
         let version = value
             .get("version")
             .and_then(|v| v.as_u64())
             .unwrap_or_default();
         if version != u64::from(PROJECT_VERSION) {
-            bail!(
-                "unsupported project version {version}, expected {PROJECT_VERSION}"
-            );
+            bail!("unsupported project version {version}, expected {PROJECT_VERSION}");
         }
 
         Ok(serde_json::from_value(value)?)

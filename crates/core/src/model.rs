@@ -35,10 +35,7 @@ impl Rect {
 
     /// Edges count as intersection: a shared border is not a gap.
     pub fn intersects(&self, other: &Rect) -> bool {
-        self.x0 <= other.x1
-            && other.x0 <= self.x1
-            && self.y0 <= other.y1
-            && other.y0 <= self.y1
+        self.x0 <= other.x1 && other.x0 <= self.x1 && self.y0 <= other.y1 && other.y0 <= self.y1
     }
 
     pub fn union(&self, other: &Rect) -> Rect {

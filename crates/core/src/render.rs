@@ -138,7 +138,9 @@ pub fn crop_from_page(
 
     let image = GrayImage::from_raw(width, height, data)
         .context("crop dimensions do not match its pixel data")?;
-    let resized_height = (height as f32 * target as f32 / width as f32).round().max(1.0) as u32;
+    let resized_height = (height as f32 * target as f32 / width as f32)
+        .round()
+        .max(1.0) as u32;
     let resized = image::imageops::resize(
         &image,
         target,
@@ -190,7 +192,9 @@ pub fn crop_from_page_color(
 
     let image = RgbImage::from_raw(width, height, data)
         .context("crop dimensions do not match its pixel data")?;
-    let resized_height = (height as f32 * target as f32 / width as f32).round().max(1.0) as u32;
+    let resized_height = (height as f32 * target as f32 / width as f32)
+        .round()
+        .max(1.0) as u32;
     let resized = image::imageops::resize(
         &image,
         target,

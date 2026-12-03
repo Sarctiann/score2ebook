@@ -71,9 +71,10 @@ impl PageSelection {
 }
 
 fn parse_page(text: &str, token: &str) -> Result<u32> {
-    let page: u32 = text.trim().parse().map_err(|_| {
-        anyhow::anyhow!("--pages token {token:?} is not a page number")
-    })?;
+    let page: u32 = text
+        .trim()
+        .parse()
+        .map_err(|_| anyhow::anyhow!("--pages token {token:?} is not a page number"))?;
     if page == 0 {
         bail!("--pages token {token:?} starts at page 0; pages are 1-based");
     }

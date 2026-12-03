@@ -39,9 +39,9 @@ pub fn drop_page_furniture(pages: &mut [Page]) {
             let top = block.rect.y0 < height * HEADER_BAND;
             let bottom = block.rect.y1 > height * (1.0 - DIGIT_BAND);
 
-            if top && repeated.contains(&normalise(&block.text)) {
-                block.kind = BlockKind::RunningHeader;
-            } else if is_number(&block.text) && (top || bottom) {
+            let repeated_header = top && repeated.contains(&normalise(&block.text));
+            let folio = is_number(&block.text) && (top || bottom);
+            if repeated_header || folio {
                 block.kind = BlockKind::RunningHeader;
             }
         }

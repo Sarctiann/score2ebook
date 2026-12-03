@@ -25,12 +25,10 @@ struct Manifest {
 pub fn write_bundle(path: &Path, pdf: &[u8], project: &Project) -> Result<()> {
     let tmp = path.with_extension("s2e.tmp");
     {
-        let file =
-            File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        let file = File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
         let mut zip = ZipWriter::new(file);
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        let deflated =
-            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
         zip.start_file("manifest.json", deflated)?;
         serde_json::to_writer(
@@ -48,8 +46,7 @@ pub fn write_bundle(path: &Path, pdf: &[u8], project: &Project) -> Result<()> {
         serde_json::to_writer_pretty(&mut zip, project)?;
         zip.finish()?;
     }
-    std::fs::rename(&tmp, path)
-        .with_context(|| format!("moving {} into place", path.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", path.display()))?;
     Ok(())
 }
 
@@ -57,8 +54,8 @@ pub fn write_bundle(path: &Path, pdf: &[u8], project: &Project) -> Result<()> {
 /// are touched, so no path comes from the archive.
 pub fn read_bundle(path: &Path) -> Result<(Vec<u8>, Project)> {
     let file = File::open(path).with_context(|| format!("reading {}", path.display()))?;
-    let mut zip = ZipArchive::new(file)
-        .with_context(|| format!("opening {} as a bundle", path.display()))?;
+    let mut zip =
+        ZipArchive::new(file).with_context(|| format!("opening {} as a bundle", path.display()))?;
 
     let manifest: Manifest = {
         let mut entry = zip

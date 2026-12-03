@@ -234,10 +234,14 @@ impl Editor {
                     let text = escape(&block.text);
                     match block.kind {
                         BlockKind::Heading => {
-                            body.push_str(&format!("    <h2 data-block=\"{block_index}\">{text}</h2>\n"));
+                            body.push_str(&format!(
+                                "    <h2 data-block=\"{block_index}\">{text}</h2>\n"
+                            ));
                         }
                         BlockKind::Subheading => {
-                            body.push_str(&format!("    <h3 data-block=\"{block_index}\">{text}</h3>\n"));
+                            body.push_str(&format!(
+                                "    <h3 data-block=\"{block_index}\">{text}</h3>\n"
+                            ));
                         }
                         BlockKind::Caption => {
                             body.push_str(&format!(
@@ -255,7 +259,8 @@ impl Editor {
                             ));
                         }
                         BlockKind::RunningHeader => {}
-                        _ => body.push_str(&format!("    <p data-block=\"{block_index}\">{text}</p>\n")),
+                        _ => body
+                            .push_str(&format!("    <p data-block=\"{block_index}\">{text}</p>\n")),
                     }
                 }
                 FlowItem::Figure { region } => {
@@ -303,7 +308,13 @@ impl Editor {
                 return Response::text(404, "page not loaded");
             };
 
-            let mut next_id = page.regions.iter().map(|region| region.id).max().unwrap_or(0) + 1;
+            let mut next_id = page
+                .regions
+                .iter()
+                .map(|region| region.id)
+                .max()
+                .unwrap_or(0)
+                + 1;
             for region in &mut incoming {
                 if region.id == 0 {
                     region.id = next_id;
@@ -463,11 +474,7 @@ impl Editor {
         if texts.len() != page.text.len() {
             return Response::text(
                 400,
-                format!(
-                    "expected {} texts, got {}",
-                    page.text.len(),
-                    texts.len()
-                ),
+                format!("expected {} texts, got {}", page.text.len(), texts.len()),
             );
         }
         for (block, text) in page.text.iter_mut().zip(texts) {
@@ -486,6 +493,31 @@ impl Editor {
             Ok(ui) => ui,
             Err(error) => return Response::text(400, format!("invalid ui settings: {error}")),
         };
+        if !matches!(
+            ui.orientation.as_deref(),
+            None | Some("portrait") | Some("landscape")
+        ) {
+            return Response::text(400, "orientation must be portrait or landscape");
+        }
+        if !matches!(
+            ui.reading_theme.as_deref(),
+            None | Some("light") | Some("dark")
+        ) {
+            return Response::text(400, "reading theme must be light or dark");
+        }
+        if let Some(size) = ui.font_size {
+            if !(12..=32).contains(&size) {
+                return Response::text(400, "font size must be 12..32");
+            }
+        }
+        if let Some(preset) = &ui.preset {
+            if !crate::PRESETS
+                .iter()
+                .any(|known| known.id == preset.as_str())
+            {
+                return Response::text(400, format!("unknown preset {preset:?}"));
+            }
+        }
         self.ui = ui;
         if let Err(error) = self.save_project() {
             return Response::text(500, format!("saving the project: {error:#}"));
@@ -548,11 +580,8 @@ impl Editor {
 
     fn detect(&mut self) -> Response {
         let options = self.settings.to_options();
-        let detected = score2ebook_core::pipeline::detect_pages(
-            &self.pdf,
-            &options,
-            self.selection.as_ref(),
-        );
+        let detected =
+            score2ebook_core::pipeline::detect_pages(&self.pdf, &options, self.selection.as_ref());
 
         match detected {
             Ok(mut doc) => {
@@ -613,7 +642,9 @@ impl Editor {
         let listener = TcpListener::bind(addr)?;
         println!("edit: http://{}/", listener.local_addr()?);
         std::io::stdout().flush()?;
-        http::serve(listener, |method, path, body| self.respond(method, path, body))
+        http::serve(listener, |method, path, body| {
+            self.respond(method, path, body)
+        })
     }
 
     fn page(&self, index: u32) -> Result<&ModelPage> {
@@ -666,8 +697,7 @@ impl Editor {
         let Some(source) = &self.source_pdf else {
             bail!("the bundle has no source PDF");
         };
-        let pdf = std::fs::read(source)
-            .with_context(|| format!("reading {}", source.display()))?;
+        let pdf = std::fs::read(source).with_context(|| format!("reading {}", source.display()))?;
         let project = Project {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
@@ -770,5 +800,3 @@ fn validate_regions(page: &ModelPage, regions: &[Region]) -> Result<()> {
     }
     Ok(())
 }
-
-

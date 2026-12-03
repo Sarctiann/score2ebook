@@ -75,9 +75,9 @@ pub fn merge_short_systems(
                 let fits = union.height() * px_per_pt <= SCREEN_BUDGET * screen_px_height as f32;
                 // Prose and captions between two systems belong to the page, not
                 // to the image: never merge across them.
-                let clear = !text.iter().any(|block| {
-                    block.rect.y0 >= last.rect.y1 && block.rect.y1 <= system.rect.y0
-                });
+                let clear = !text
+                    .iter()
+                    .any(|block| block.rect.y0 >= last.rect.y1 && block.rect.y1 <= system.rect.y0);
 
                 if gap <= MERGE_GAP_STAFF_HEIGHTS * system_height(last) && fits && clear {
                     last.rect = union;
@@ -213,7 +213,9 @@ fn joined_by_bar(raster: &Raster, upper: &Staff, lower: &Staff) -> bool {
     }
 
     let px0 = (upper.x0.max(lower.x0) * scale).floor().max(0.0) as u32;
-    let px1 = (upper.x1.min(lower.x1) * scale).ceil().min(raster.width as f32) as u32;
+    let px1 = (upper.x1.min(lower.x1) * scale)
+        .ceil()
+        .min(raster.width as f32) as u32;
     let band = band_bottom - band_top;
     let mut run_start: Option<u32> = None;
     let mut widest = 0;

@@ -57,14 +57,25 @@ fn body(y0: f32) -> Vec<Word> {
     ]
 }
 
-
 fn long_body(y0: f32) -> Vec<Word> {
     let mut words = Vec::new();
     let mut x = 40.0;
     for token in [
-        "musica", "teoria", "armonia", "escalas", "acordes", "intervalos", "cadencia",
-        "modulacion", "ritmo", "compas", "melodia", "improvisacion", "progresion",
-        "tonalidad", "semitono",
+        "musica",
+        "teoria",
+        "armonia",
+        "escalas",
+        "acordes",
+        "intervalos",
+        "cadencia",
+        "modulacion",
+        "ritmo",
+        "compas",
+        "melodia",
+        "improvisacion",
+        "progresion",
+        "tonalidad",
+        "semitono",
     ] {
         let width = token.chars().count() as f32 * 5.5;
         words.push(word(token, x, x + width - 1.5, y0, y0 + 9.0));
@@ -449,7 +460,9 @@ fn a_short_body_line_is_not_a_subheading() {
     words.push(word("nota corta", 40.0, 110.0, 250.0, 259.0));
 
     let blocks = build_blocks(words, (595.0, 842.0));
-    assert!(blocks.iter().all(|block| block.kind != BlockKind::Subheading));
+    assert!(blocks
+        .iter()
+        .all(|block| block.kind != BlockKind::Subheading));
 }
 
 #[test]
@@ -460,7 +473,9 @@ fn a_drop_cap_line_is_not_a_subheading() {
     words.push(word("como", 64.0, 90.0, 255.0, 264.0));
 
     let blocks = build_blocks(words, (595.0, 842.0));
-    assert!(blocks.iter().all(|block| block.kind != BlockKind::Subheading));
+    assert!(blocks
+        .iter()
+        .all(|block| block.kind != BlockKind::Subheading));
 }
 
 #[test]
@@ -475,10 +490,14 @@ fn a_drop_cap_joins_the_word_it_belongs_to() {
     ];
     let blocks = build_blocks(words, (595.0, 842.0));
     assert!(
-        blocks.iter().any(|block| block.text.contains("Aunque los libros")),
+        blocks
+            .iter()
+            .any(|block| block.text.contains("Aunque los libros")),
         "{blocks:?}"
     );
-    assert!(blocks.iter().all(|block| !block.text.starts_with("A unque")));
+    assert!(blocks
+        .iter()
+        .all(|block| !block.text.starts_with("A unque")));
 }
 
 #[test]

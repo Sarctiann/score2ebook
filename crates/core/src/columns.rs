@@ -37,7 +37,10 @@ pub fn detect_columns(raster: &Raster, page_size: (f32, f32)) -> Vec<Rect> {
         return Vec::new();
     }
 
-    let (first, last) = match (profile.iter().position(|&c| c > 0), profile.iter().rposition(|&c| c > 0)) {
+    let (first, last) = match (
+        profile.iter().position(|&c| c > 0),
+        profile.iter().rposition(|&c| c > 0),
+    ) {
         (Some(first), Some(last)) => (first, last + 1),
         _ => return Vec::new(),
     };
@@ -118,17 +121,18 @@ fn widest_gutter(
     let mut best: Option<(usize, usize)> = None;
     let mut start: Option<usize> = None;
 
-    for index in first..last {
-        match (profile[index], start) {
+    for (index, &value) in profile.iter().enumerate().take(last).skip(first) {
+        match (value, start) {
             (0, None) => start = Some(index),
             (0, Some(_)) => {}
             (_, Some(begin)) => {
                 let centre = (begin + index) as f32 / 2.0;
                 let inside = centre >= window.0 && centre <= window.1;
-                if index - begin >= min_width_px && inside {
-                    if best.is_none_or(|(b0, b1)| index - begin > b1 - b0) {
-                        best = Some((begin, index));
-                    }
+                if index - begin >= min_width_px
+                    && inside
+                    && best.is_none_or(|(b0, b1)| index - begin > b1 - b0)
+                {
+                    best = Some((begin, index));
                 }
                 start = None;
             }
@@ -138,10 +142,12 @@ fn widest_gutter(
 
     if let Some(begin) = start {
         let centre = (begin + last) as f32 / 2.0;
-        if last - begin >= min_width_px && centre >= window.0 && centre <= window.1 {
-            if best.is_none_or(|(b0, b1)| last - begin > b1 - b0) {
-                best = Some((begin, last));
-            }
+        if last - begin >= min_width_px
+            && centre >= window.0
+            && centre <= window.1
+            && best.is_none_or(|(b0, b1)| last - begin > b1 - b0)
+        {
+            best = Some((begin, last));
         }
     }
 

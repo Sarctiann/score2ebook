@@ -348,12 +348,8 @@ fn detect_pages_keeps_only_the_selection_and_original_indices() {
     let f = common::build_pages(5);
     let pdf = PdfDoc::open(f.path()).unwrap();
     let selection = score2ebook_core::selection::PageSelection::parse("2,4-5").unwrap();
-    let doc = score2ebook_core::pipeline::detect_pages(
-        &pdf,
-        &Options::default(),
-        Some(&selection),
-    )
-    .unwrap();
+    let doc = score2ebook_core::pipeline::detect_pages(&pdf, &Options::default(), Some(&selection))
+        .unwrap();
     let indices: Vec<u32> = doc.pages.iter().map(|page| page.index).collect();
     assert_eq!(indices, vec![1, 3, 4]);
 }

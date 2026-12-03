@@ -40,8 +40,24 @@ pub fn build_regions(
     for (index, system) in systems.iter().enumerate() {
         let cap = VERTICAL_CAP_STAFF_HEIGHTS * system_height(system);
 
-        let y0 = vertical_bound(system.rect.y0, -cap, text, systems, index, column, Direction::Up);
-        let y1 = vertical_bound(system.rect.y1, cap, text, systems, index, column, Direction::Down);
+        let y0 = vertical_bound(
+            system.rect.y0,
+            -cap,
+            text,
+            systems,
+            index,
+            column,
+            Direction::Up,
+        );
+        let y1 = vertical_bound(
+            system.rect.y1,
+            cap,
+            text,
+            systems,
+            index,
+            column,
+            Direction::Down,
+        );
         // A caption squeezed right against the staff can collapse the bound past
         // the system itself; never emit an inverted crop.
         let (y0, y1) = if y1 > y0 {
@@ -69,18 +85,20 @@ pub fn build_regions(
         let rect = Rect::new(trimmed.x0, rect.y0, trimmed.x1, rect.y1);
         let staffs = staff_bounds(system);
         let rect = snap_rect(rect, staffs, column.width(), text);
-        let rect = extend_over_annotations(rect, staffs, column.width(), system_height(system), text);
+        let rect =
+            extend_over_annotations(rect, staffs, column.width(), system_height(system), text);
         let rect = snap_rect(rect, staffs, column.width(), text);
         let rect = grow_left_labels(rect, staffs, column.width(), system_height(system), text);
 
         // Neighbouring systems split the gap between them: their crops must not
         // overlap, and a label just above the next staff belongs to it.
-        let up_limit = index.checked_sub(1).and_then(|prev| systems.get(prev)).map(|prev| {
-            (staff_bounds(prev).y1 + staffs.y0) / 2.0
-        });
-        let down_limit = systems.get(index + 1).map(|next| {
-            (staffs.y1 + staff_bounds(next).y0) / 2.0
-        });
+        let up_limit = index
+            .checked_sub(1)
+            .and_then(|prev| systems.get(prev))
+            .map(|prev| (staff_bounds(prev).y1 + staffs.y0) / 2.0);
+        let down_limit = systems
+            .get(index + 1)
+            .map(|next| (staffs.y1 + staff_bounds(next).y0) / 2.0);
         let rect = Rect::new(
             rect.x0,
             up_limit.map_or(rect.y0, |limit| rect.y0.max(limit)),
@@ -316,7 +334,9 @@ pub(crate) fn staff_bounds(system: &System) -> Rect {
     let Some(first) = staves.next() else {
         return system.rect;
     };
-    staves.fold(staff_rect(first), |acc, staff| acc.union(&staff_rect(staff)))
+    staves.fold(staff_rect(first), |acc, staff| {
+        acc.union(&staff_rect(staff))
+    })
 }
 
 fn staff_rect(staff: &crate::model::Staff) -> Rect {
@@ -414,10 +434,13 @@ fn extend_over_annotations(
         };
         let annotatable = block.kind == BlockKind::Prose;
         let narrow = block.rect.width() <= column_width * NARROW_LABEL_FRACTION;
-        let inside_x =
-            block.rect.x0 >= staffs.x0 - STAFF_WIDTH_TOLERANCE_PT
-                && block.rect.x1 <= staffs.x1 + STAFF_WIDTH_TOLERANCE_PT;
-        if !annotatable || distance > staff_height * ANNOTATION_GAP_STAFF_HEIGHTS || !narrow || !inside_x {
+        let inside_x = block.rect.x0 >= staffs.x0 - STAFF_WIDTH_TOLERANCE_PT
+            && block.rect.x1 <= staffs.x1 + STAFF_WIDTH_TOLERANCE_PT;
+        if !annotatable
+            || distance > staff_height * ANNOTATION_GAP_STAFF_HEIGHTS
+            || !narrow
+            || !inside_x
+        {
             break;
         }
 
@@ -494,9 +517,7 @@ fn snap_rect(mut rect: Rect, staffs: Rect, column_width: f32, blocks: &[TextBloc
                         && candidate.x1 >= staffs.x1
                         && candidate.y1 >= staffs.y1
                 })
-                .min_by(|a, b| {
-                    a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
-                });
+                .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
             if let Some((_, candidate)) = best {
                 if candidate != rect {

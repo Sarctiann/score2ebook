@@ -217,10 +217,21 @@ fn preferences_round_trip_and_fall_back_to_defaults() {
     let path = dir.path().join("nested").join("settings.json");
     assert_eq!(load_settings(&path), Settings::default());
 
-    let mut settings = Settings::default();
-    settings.target_width_px = 1200;
-    settings.text.h2.bold = false;
-    settings.text.divider.weight = 2.5;
+    let settings = Settings {
+        target_width_px: 1200,
+        text: score2ebook_core::project::TextStyle {
+            h2: score2ebook_core::project::TextStyleEntry {
+                bold: false,
+                ..Default::default()
+            },
+            divider: score2ebook_core::project::DividerStyle {
+                weight: 2.5,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
     save_settings(&path, &settings).unwrap();
     assert_eq!(load_settings(&path), settings);
 }

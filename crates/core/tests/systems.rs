@@ -130,8 +130,7 @@ fn gutter_spanning_staff_is_one_system() {
         })
         .copied()
         .unwrap_or(columns[0]);
-    let regions =
-        score2ebook_core::regions::build_regions(&systems, &[], column, &raster);
+    let regions = score2ebook_core::regions::build_regions(&systems, &[], column, &raster);
     assert_eq!(regions.len(), 1);
     assert!(
         regions[0].rect.width() > 480.0,
@@ -147,7 +146,12 @@ fn prose_between_systems_blocks_the_merge() {
     let staves = find_staves(&raster, columns[0]);
     let systems = group_systems(staves, columns[0], &raster);
     let blocks = score2ebook_core::textflow::build_blocks(
-        PdfDoc::open(f.path()).unwrap().page(0).unwrap().words().unwrap(),
+        PdfDoc::open(f.path())
+            .unwrap()
+            .page(0)
+            .unwrap()
+            .words()
+            .unwrap(),
         (612.0, 792.0),
     );
     let merged = merge_short_systems(systems, 1872, 2.7, &blocks);

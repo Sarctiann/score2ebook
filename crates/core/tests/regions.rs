@@ -8,8 +8,8 @@ use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::raster::{page_raster, Raster};
 use score2ebook_core::regions::{attach_captions, build_regions, trim_to_ink};
 use score2ebook_core::staves::find_staves;
-use score2ebook_core::textflow::absorb;
 use score2ebook_core::systems::group_systems;
+use score2ebook_core::textflow::absorb;
 
 struct PageParts {
     raster: Raster,
@@ -36,8 +36,7 @@ fn parts_of(path: &Path) -> PageParts {
     let mut text: Vec<TextBlock> = Vec::new();
     for word in page.words().unwrap() {
         let joins_last = text.last().is_some_and(|block: &TextBlock| {
-            (block.rect.y0 - word.rect.y0).abs() < 3.0
-                && (block.rect.y1 - word.rect.y1).abs() < 3.0
+            (block.rect.y0 - word.rect.y0).abs() < 3.0 && (block.rect.y1 - word.rect.y1).abs() < 3.0
         });
         if joins_last {
             let last = text.last_mut().expect("checked above");
@@ -186,7 +185,11 @@ fn the_region_takes_analysis_labels_below_the_staff() {
     let regions = build_regions(&parts.systems, &parts.text, parts.column, &parts.raster);
 
     let region = &regions[0];
-    assert!(region.rect.y1 >= 396.0, "labels left out: {:?}", region.rect);
+    assert!(
+        region.rect.y1 >= 396.0,
+        "labels left out: {:?}",
+        region.rect
+    );
 
     let (kept, dropped) = absorb(parts.text.clone(), &regions);
     assert!(

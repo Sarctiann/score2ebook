@@ -94,10 +94,7 @@ fn page_crop_matches_the_per_region_path() {
     let dark_cropped = cropped.data.iter().filter(|&&p| p < 128).count();
     let dark_direct = direct.data.iter().filter(|&&p| p < 128).count();
     let ratio = dark_cropped as f32 / dark_direct.max(1) as f32;
-    assert!(
-        (0.7..1.3).contains(&ratio),
-        "ink differs too much: {ratio}"
-    );
+    assert!((0.7..1.3).contains(&ratio), "ink differs too much: {ratio}");
 }
 
 #[test]

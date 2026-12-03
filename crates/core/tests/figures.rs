@@ -31,7 +31,9 @@ fn a_full_page_photo_becomes_one_figure_and_keeps_its_caption() {
     assert!(rect.x0 < 110.0 && rect.x1 > 490.0, "{rect:?}");
 
     assert!(
-        page.text.iter().any(|block| block.text.contains("Una foto")),
+        page.text
+            .iter()
+            .any(|block| block.text.contains("Una foto")),
         "the caption below the photo stays text: {:?}",
         page.text
     );
@@ -72,7 +74,9 @@ fn a_vector_diagram_is_one_figure_with_its_labels() {
         page.text
     );
     assert!(
-        page.text.iter().any(|block| block.text.contains("musica teoria")),
+        page.text
+            .iter()
+            .any(|block| block.text.contains("musica teoria")),
         "prose outside the diagram stays text: {:?}",
         page.text
     );

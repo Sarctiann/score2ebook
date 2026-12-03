@@ -14,15 +14,14 @@ use crate::pdf::{Gray8, PdfDoc, Rgb8};
 use crate::raster::page_raster;
 use crate::regions::{attach_captions, build_regions, staff_bounds};
 use crate::render::{
-    apply_kaleido, crop_from_page, crop_from_page_color, render_region,
-    render_region_color, Image,
+    apply_kaleido, crop_from_page, crop_from_page_color, render_region, render_region_color, Image,
 };
 use crate::scan;
 use crate::selection::PageSelection;
 use crate::staves::find_staves_with_band;
 use crate::systems::{
-    group_systems_with_gap, merge_across_gutter, merge_short_systems,
-    GROUP_GAP_STAFF_HEIGHTS, SCAN_GROUP_GAP_STAFF_HEIGHTS,
+    group_systems_with_gap, merge_across_gutter, merge_short_systems, GROUP_GAP_STAFF_HEIGHTS,
+    SCAN_GROUP_GAP_STAFF_HEIGHTS,
 };
 use crate::textflow::{absorb, anchor_figures, build_blocks, order, FlowItem};
 
@@ -68,8 +67,7 @@ fn mark_side_notes(blocks: &mut [TextBlock], systems: &[System]) {
         }
 
         let beside = systems.iter().any(|system| {
-            let vertical =
-                block.rect.y1.min(system.rect.y1) - block.rect.y0.max(system.rect.y0);
+            let vertical = block.rect.y1.min(system.rect.y1) - block.rect.y0.max(system.rect.y0);
             if vertical <= 0.0 {
                 return false;
             }
@@ -227,7 +225,7 @@ pub fn detect_pages(
             };
             let mut blocks = std::mem::take(&mut page_model.text);
             blocks.extend(std::mem::take(&mut page_model.absorbed));
-            let (kept, dropped) = absorb(blocks, &[cover.clone()]);
+            let (kept, dropped) = absorb(blocks, std::slice::from_ref(&cover));
             page_model.text = kept;
             page_model.absorbed_blocks = dropped.len() as u32;
             page_model.absorbed = dropped;
@@ -268,11 +266,7 @@ pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u
 
 /// Crops every region of one page, in region order. The review app uses this
 /// for its per-region inspector; `render_all` uses it for the whole book.
-pub fn render_page_crops(
-    pdf: &PdfDoc,
-    page: &ModelPage,
-    opts: &Options,
-) -> Result<Vec<Image>> {
+pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Result<Vec<Image>> {
     if page.regions.is_empty() {
         return Ok(Vec::new());
     }
@@ -292,8 +286,7 @@ pub fn render_page_crops(
     let (pixels, page_scale, native_dpi) = if scanned {
         let dpi = scan::image_dpi(pdf, page.index as usize)?;
         if color {
-            let rgb =
-                scan::deskewed_raster_color(pdf, page.index as usize, dpi, page.skew_deg)?;
+            let rgb = scan::deskewed_raster_color(pdf, page.index as usize, dpi, page.skew_deg)?;
             (Pixels::Rgb(rgb), dpi / 72.0, dpi)
         } else {
             let raster = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
@@ -309,9 +302,10 @@ pub fn render_page_crops(
         }
     } else if color {
         (
-            Pixels::Rgb(pdf.page(page.index as usize)?.pixmap_color([
-                scale, 0.0, 0.0, scale, 0.0, 0.0,
-            ])?),
+            Pixels::Rgb(
+                pdf.page(page.index as usize)?
+                    .pixmap_color([scale, 0.0, 0.0, scale, 0.0, 0.0])?,
+            ),
             scale,
             opts.dpi,
         )
@@ -508,10 +502,7 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
     })
 }
 
-pub fn cbz_pages(
-    doc: &Document,
-    crops: &[(u32, Image)],
-) -> Result<Vec<(String, Vec<u8>)>> {
+pub fn cbz_pages(doc: &Document, crops: &[(u32, Image)]) -> Result<Vec<(String, Vec<u8>)>> {
     let expected: usize = doc.pages.iter().map(|page| page.regions.len()).sum();
     if expected != crops.len() {
         anyhow::bail!(

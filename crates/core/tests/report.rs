@@ -1,6 +1,6 @@
 use score2ebook_core::model::{
-    BlockKind, ChapterMark, Document, Meta, Page, PageKind, Rect, Region, RegionKind,
-    RegionSource, TextBlock,
+    BlockKind, ChapterMark, Document, Meta, Page, PageKind, Rect, Region, RegionKind, RegionSource,
+    TextBlock,
 };
 use score2ebook_core::report::{summary, FlagKind};
 
@@ -79,13 +79,10 @@ fn text_that_only_touches_the_edge_is_silent() {
         vec![region(Rect::new(40.0, 40.0, 200.0, 200.0))],
     );
     let report = summary(&doc);
-    assert!(!report
-        .flags
-        .iter()
-        .any(|flag| matches!(
-            flag.kind,
-            FlagKind::TextInsideRegion | FlagKind::RegionClipsBlock
-        )));
+    assert!(!report.flags.iter().any(|flag| matches!(
+        flag.kind,
+        FlagKind::TextInsideRegion | FlagKind::RegionClipsBlock
+    )));
 }
 
 #[test]
@@ -95,11 +92,8 @@ fn clear_text_next_to_a_region_is_silent() {
         vec![region(Rect::new(40.0, 40.0, 200.0, 200.0))],
     );
     let report = summary(&doc);
-    assert!(!report
-        .flags
-        .iter()
-        .any(|flag| matches!(
-            flag.kind,
-            FlagKind::TextInsideRegion | FlagKind::RegionClipsBlock
-        )));
+    assert!(!report.flags.iter().any(|flag| matches!(
+        flag.kind,
+        FlagKind::TextInsideRegion | FlagKind::RegionClipsBlock
+    )));
 }

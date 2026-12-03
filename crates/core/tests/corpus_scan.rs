@@ -28,7 +28,11 @@ fn converts_a_sample_of_a_scanned_book() {
         .iter()
         .filter(|page| !page.text.is_empty())
         .count();
-    let with_regions = doc.pages.iter().filter(|page| !page.regions.is_empty()).count();
+    let with_regions = doc
+        .pages
+        .iter()
+        .filter(|page| !page.regions.is_empty())
+        .count();
     let text: String = doc
         .pages
         .iter()

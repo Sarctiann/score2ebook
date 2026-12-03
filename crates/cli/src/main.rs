@@ -21,8 +21,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Convert a PDF into EPUB 3 and/or CBZ.
+    /// Convert a PDF or a .S2E project bundle into EPUB 3 and/or CBZ.
     Convert {
+        /// Source PDF, or a .S2E project bundle that already carries the decisions.
+        #[arg(value_name = "INPUT")]
         pdf: PathBuf,
         #[arg(long)]
         out: PathBuf,
@@ -37,12 +39,14 @@ enum Command {
         /// Screen height that drives the system merge budget; defaults to 1872.
         #[arg(long)]
         screen_height: Option<u32>,
+        /// Save or reuse the JSON project; not used with a .S2E bundle.
         #[arg(long)]
         project: Option<PathBuf>,
         /// Reuse the decisions saved in --project instead of detecting again.
         #[arg(long)]
         reuse: bool,
         /// Convert only these physical pages, e.g. 1-10 or 12,40,45-48.
+        /// Not used with a .S2E bundle, which already carries its page range.
         #[arg(long)]
         pages: Option<String>,
         /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
@@ -51,14 +55,18 @@ enum Command {
         #[arg(long)]
         report: Option<PathBuf>,
     },
-    /// Open the local review editor for a PDF.
+    /// Open the local review editor for a PDF or a .S2E project bundle.
     Edit {
+        /// Source PDF, or a .S2E project bundle that already carries the decisions.
+        #[arg(value_name = "INPUT")]
         pdf: PathBuf,
+        /// Save or reuse the JSON project; not used with a .S2E bundle.
         #[arg(long)]
         project: Option<PathBuf>,
         #[arg(long)]
         out: Option<PathBuf>,
         /// Detect only these physical pages, e.g. 1-10 or 12,40,45-48.
+        /// Not used with a .S2E bundle, which already carries its page range.
         #[arg(long)]
         pages: Option<String>,
         #[arg(long, default_value_t = 0)]
@@ -80,10 +88,13 @@ enum Command {
         /// Destination output; the app asks for it when omitted.
         out: Option<PathBuf>,
     },
-    /// Serve a local, read-only two-pane preview of the converted book.
+    /// Serve a local, read-only two-pane preview of a PDF or .S2E bundle.
     Preview {
+        /// Source PDF, or a .S2E project bundle that already carries the decisions.
+        #[arg(value_name = "INPUT")]
         pdf: PathBuf,
         /// Preview only these physical pages, e.g. 1-10 or 12,40,45-48.
+        /// Not used with a .S2E bundle, which already carries its page range.
         #[arg(long)]
         pages: Option<String>,
         #[arg(long, default_value_t = 0)]
@@ -239,7 +250,9 @@ fn convert(
     };
     let mut settings = reused
         .as_ref()
-        .map_or_else(Settings::load_default, |project: &Project| project.settings.clone());
+        .map_or_else(Settings::load_default, |project: &Project| {
+            project.settings.clone()
+        });
     if let Some(value) = dpi {
         settings.dpi = value;
     }
@@ -506,7 +519,11 @@ fn preview(
 
     let crops = render_all(&pdf, &document, &options)?;
     let book = build_epub(&document, &crops)?;
-    let preview = score2ebook_ui::Preview::new(pdf, document, book, dpi);
+    let ui = extracted
+        .as_ref()
+        .map(|(_, _, project)| project.ui.clone())
+        .unwrap_or_default();
+    let preview = score2ebook_ui::Preview::new(pdf, document, book, dpi).with_ui(ui);
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     preview.serve(addr)
 }

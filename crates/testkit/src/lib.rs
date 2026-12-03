@@ -4,9 +4,7 @@
 //! from deterministic geometry: A4 pages, a base-14 font and 1 pt rules.
 
 use anyhow::{Context, Result};
-use mupdf::pdf::{
-    InsertFontOptions, InsertImageOptions, PageImageSource, PdfDocument,
-};
+use mupdf::pdf::{InsertFontOptions, InsertImageOptions, PageImageSource, PdfDocument};
 use mupdf::{Colorspace, Matrix, Size};
 use tempfile::NamedTempFile;
 
@@ -291,7 +289,13 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
         FixtureKind::StaffWithSideNote => {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
             staff(&mut content, 40.0, 300.0, 300.0);
-            text(&mut content, &font, 340.0, 300.0, "Nota al margen del ejemplo");
+            text(
+                &mut content,
+                &font,
+                340.0,
+                300.0,
+                "Nota al margen del ejemplo",
+            );
             text(&mut content, &font, 340.0, 320.0, "mayor");
         }
         FixtureKind::TwoStaves => {
@@ -447,14 +451,7 @@ fn text(content: &mut String, font: &str, x: f32, y_top: f32, label: &str) {
     text_sized(content, font, x, y_top, 11.0, label);
 }
 
-fn text_sized(
-    content: &mut String,
-    font: &str,
-    x: f32,
-    y_top: f32,
-    size: f32,
-    label: &str,
-) {
+fn text_sized(content: &mut String, font: &str, x: f32, y_top: f32, size: f32, label: &str) {
     let y = PAGE_HEIGHT - y_top;
     content.push_str(&format!(
         "BT {font} {size} Tf 1 0 0 1 {x} {y} Tm ({}) Tj ET\n",

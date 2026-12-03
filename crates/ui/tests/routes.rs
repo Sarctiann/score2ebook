@@ -1,7 +1,7 @@
 use score2ebook_core::epub::{style_sheet, Chapter, ChapterItem, EpubBook};
-use score2ebook_core::project::TextStyle;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages, Options};
+use score2ebook_core::project::TextStyle;
 use score2ebook_core::selection::PageSelection;
 use score2ebook_testkit::build_pages;
 use score2ebook_ui::Preview;
@@ -68,4 +68,20 @@ fn meta_route_is_json() {
     let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
     assert_eq!(value["pages"].as_array().unwrap().len(), 1);
     assert_eq!(value["editor"], false);
+}
+
+#[test]
+fn a_preview_can_carry_the_project_ui_options() {
+    use score2ebook_core::project::UiSettings;
+
+    let (_fixture, preview) = preview();
+    let mut preview = preview.with_ui(UiSettings {
+        preset: Some("7".to_owned()),
+        reading_theme: Some("dark".to_owned()),
+        ..Default::default()
+    });
+    let meta: serde_json::Value =
+        serde_json::from_slice(&preview.respond("/api/meta").body).unwrap();
+    assert_eq!(meta["ui"]["preset"], "7");
+    assert_eq!(meta["ui"]["reading_theme"], "dark");
 }
