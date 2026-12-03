@@ -11,7 +11,7 @@ use crate::raster::Raster;
 use crate::render::encode_png;
 
 /// Words below this confidence are noise from staves and ornaments.
-const MIN_CONFIDENCE: f32 = 60.0;
+const MIN_CONFIDENCE: f32 = 40.0;
 /// Boxes shorter than this (in pixels) are punctuation noise.
 const MIN_HEIGHT_PX: f32 = 8.0;
 
@@ -34,6 +34,7 @@ pub fn parse_tsv(text: &str, scale: f32) -> Vec<Word> {
         if label.is_empty() {
             continue;
         }
+        let label = normalize_roman_label(label);
 
         let height: f32 = columns[9].parse().unwrap_or(0.0);
         if height < MIN_HEIGHT_PX {
@@ -45,7 +46,7 @@ pub fn parse_tsv(text: &str, scale: f32) -> Vec<Word> {
         let width: f32 = columns[8].parse().unwrap_or(0.0);
 
         words.push(Word {
-            text: label.to_owned(),
+            text: label,
             rect: Rect::new(
                 left / scale,
                 top / scale,
@@ -56,6 +57,40 @@ pub fn parse_tsv(text: &str, scale: f32) -> Vec<Word> {
     }
 
     words
+}
+
+/// Tesseract reads `II-V-I` as `Il-V-1` or `II-V-1` at low confidence; a
+/// hyphenated run of Roman-looking characters is a chord sequence.
+fn normalize_roman_label(label: &str) -> String {
+    let core_end = label.trim_end_matches(['.', ',', ';', ':']).len();
+    let (core, tail) = label.split_at(core_end);
+    if !core.contains('-') {
+        return label.to_owned();
+    }
+
+    let groups: Vec<&str> = core.split('-').collect();
+    if groups.len() < 2
+        || groups
+            .iter()
+            .any(|group| group.is_empty() || !group.chars().all(|ch| "IlVvXx1".contains(ch)))
+    {
+        return label.to_owned();
+    }
+
+    let mut out = String::new();
+    for (index, group) in groups.iter().enumerate() {
+        if index > 0 {
+            out.push('-');
+        }
+        out.extend(group.chars().map(|ch| match ch {
+            'l' | '1' => 'I',
+            'v' => 'V',
+            'x' => 'X',
+            other => other,
+        }));
+    }
+    out.push_str(tail);
+    out
 }
 
 /// Runs Tesseract over the raster and returns its words in raster points.

@@ -42,3 +42,14 @@ fn tesseract_reads_a_rendered_page() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn a_low_confidence_roman_numeral_is_recovered() {
+    let tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n\
+5\t1\t1\t1\t1\t1\t100\t200\t60\t20\t42.0\tIl-V-1.\n\
+5\t1\t1\t1\t1\t2\t200\t200\t40\t20\t90.0\tV-7\n";
+    let words = parse_tsv(tsv, 1.0);
+    assert_eq!(words.len(), 2);
+    assert_eq!(words[0].text, "II-V-I.");
+    assert_eq!(words[1].text, "V-7");
+}

@@ -1,18 +1,18 @@
 # TODO
 
-Live backlog. Not a history: no dates, no "done" entries, no changelog.
-When every item in a section is complete, delete the section.
-Specifications belong in `docs/superpowers/specs/`; this file only says what is
-still missing and where it is specified.
+Live backlog. Not a history: no dates, no "done" entries, no changelog. When
+every item in a section is complete, delete the section. Specifications belong
+in `docs/superpowers/specs/`; this file only says what is still missing and
+where it is specified.
 
 ## Conversion performance
 
 - [ ] Render pages at the largest scale the page's crops need instead of a flat
       300 dpi, if conversions still feel slow. Do not touch PNG compression: it
-      is 0.5 s of the total and it is an output invariant.
-      Measured on the 537-page born-digital book (release, current code):
-      54 s total, including OCR on its 21 scanned pages. A debug build is ~20×
-      slower, so the README insists on `--release`.
+      is 0.5 s of the total and it is an output invariant. Measured on the
+      537-page born-digital book (release, current code): 54 s total, including
+      OCR on its 21 scanned pages. A debug build is ~20× slower, so the README
+      insists on `--release`.
 
 ## Figures and front matter
 
@@ -49,9 +49,9 @@ still missing and where it is specified.
 - [ ] Extract the italic subtitle when it is typeset separately: the nav says
       `CAPÍTULO CUATRO`, not `CAPÍTULO CUATRO — Cómo practicar las escalas`.
       Some chapters already carry it (`CAPÍTULO UNO Teoría básica`).
-- [ ] Chapter 12 (printed pages 259–260) is scanned and its OCR heading does
-      not reach the nav; the full conversion skips from CAPÍTULO ONCE to
-      CAPÍTULO TRECE. Check the scan's text and heading on those pages.
+- [ ] Chapter 12 (printed pages 259–260) is scanned and its OCR heading does not
+      reach the nav; the full conversion skips from CAPÍTULO ONCE to CAPÍTULO
+      TRECE. Check the scan's text and heading on those pages.
 - [ ] Cosmetic: the cover title loses the space (`TEORÍADEL JAZZ`) and the
       glossary title keeps its leading `&`. Both come from the letter-spacing
       rebuild and the page furniture; clean them in `chapters::collect`.
@@ -84,6 +84,11 @@ use it for the checks above instead of loading the EPUB on the device.
       (`TEORÍA`) and the script line ("El Autor …") do not reach the OCR. The
       cover ships as an image so the book is unaffected; the same decorative
       fonts may appear inside scanned pages.
+- [ ] Scanned drop caps are skipped by Tesseract: physical page 5 starts
+      "e tenido" because the huge `H` is read as a graphic. The glyph cropped
+      tightly does OCR as `H` with `--psm 8`; recovering it needs a connected
+      component pass to find its box (a per-line window took slices and made up
+      letters).
 - [ ] Some low-contrast systems are missed (the top example on printed page 89
       is one). Tune the run threshold, band or per-page binarisation.
 - [ ] Scans vary between 150 and 200 dpi; narrow systems stop below the 1400 px
@@ -97,8 +102,8 @@ use it for the checks above instead of loading the EPUB on the device.
 ## Web deployment (Railway)
 
 - [ ] Write the spec for a hosted editor: bind `0.0.0.0:$PORT`, upload a PDF,
-      keep projects on a volume, auth/token, cleanup. Railway Hobby allows it
-      (5 GB volume, 50 services, USD 5 credit), but the local editor is not
+      keep projects on a volume, auth/token, cleanup. Railway Hobby allows it (5
+      GB volume, 50 services, USD 5 credit), but the local editor is not
       deployable as-is.
 - [ ] Decide single-user hosted instance vs read-only demo.
 
@@ -127,5 +132,4 @@ use it for the checks above instead of loading the EPUB on the device.
 - [ ] Side text: move absorbed notation blocks back into the text flow and vice
       versa; edit chords, lyrics and instrument names.
 - [ ] Capture/scanning UX (the way the user wants to tune it later).
-
-
+- [ ] Remove scrollbar from preview result
