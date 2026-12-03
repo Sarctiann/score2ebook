@@ -24,7 +24,8 @@ plan first, then the code.
 - The pipeline is page-classification driven: vector and scanned pages take
   different branches, decided per page.
 - Coordinates are PDF points, origin top-left, y growing downward.
-- Output images are 8-bit grayscale PNG, 1400 px target width.
+- Output images are 8-bit PNG, grayscale by default, 1400 px target width.
+  Colour output is opt-in (`srgb` or `kaleido3`) and never changes detection.
 
 ## Documentation
 

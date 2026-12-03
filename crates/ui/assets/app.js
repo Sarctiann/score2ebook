@@ -490,6 +490,7 @@ function fillSettings(settings) {
   $("setting-width").value = settings.target_width_px;
   $("setting-dpi").value = settings.dpi;
   $("setting-screen").value = settings.screen_px_height;
+  $("setting-color").value = settings.color_mode || "grayscale";
 }
 
 async function saveSettings() {
@@ -497,6 +498,7 @@ async function saveSettings() {
     target_width_px: Number($("setting-width").value),
     dpi: Number($("setting-dpi").value),
     screen_px_height: Number($("setting-screen").value),
+    color_mode: $("setting-color").value,
   };
   try {
     const data = await api("PUT", "/api/settings", settings);

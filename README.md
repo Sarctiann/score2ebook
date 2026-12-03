@@ -39,7 +39,9 @@ debug build (22 minutes instead of 40 seconds for that book).
 Options: `--format epub|cbz|both`, `--dpi N` (native render dpi for crops),
 `--pages <spec>` (only these physical pages, e.g. `1-10` or `12,40,45-48`),
 `--project <json>` (save or reuse the detection decisions), `--reuse`,
-`--report <json>` (pages, regions, absorbed blocks, flags).
+`--report <json>` (pages, regions, absorbed blocks, flags),
+`--color-mode grayscale|srgb|kaleido3` (default grayscale; `srgb` for tablets,
+`kaleido3` pre-compensates saturation and contrast for a colour e-ink panel).
 
 ## Preview
 
@@ -102,7 +104,8 @@ waits for detection before the editor window appears.
 5. Text is clustered into lines and blocks, absorbed into regions where it is
    notation, ordered column by column, and anchored to the examples that cite it.
 6. Each region is cropped from a single page render, resized to 1400 px wide,
-   and written as an 8-bit grayscale PNG.
+   and written as an 8-bit PNG: grayscale by default, or colour when the project
+   asks for `srgb` / `kaleido3`.
 7. Chapters start at large page-top lines that are all capitals or begin with
    `CAPÍTULO` / `PARTE`; short page-top running headers are dropped.
 

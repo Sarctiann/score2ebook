@@ -68,6 +68,13 @@
       <label>Target width <input id="setting-width" type="number" min="200" max="4000"></label>
       <label>Crop dpi <input id="setting-dpi" type="number" min="72" max="600"></label>
       <label>Screen height <input id="setting-screen" type="number" min="400" max="5000"></label>
+      <label>Colour output
+        <select id="setting-color">
+          <option value="grayscale">Grayscale</option>
+          <option value="srgb">Colour (sRGB)</option>
+          <option value="kaleido3">Colour (Kaleido 3)</option>
+        </select>
+      </label>
       <div class="row">
         <button id="save-settings">Save settings</button>
         <button id="redetect" class="danger">Re-detect</button>

@@ -14,14 +14,6 @@ still missing and where it is specified.
       54 s total, including OCR on its 21 scanned pages. A debug build is ~20×
       slower, so the README insists on `--release`.
 
-## Output color
-
-- [ ] Grayscale or color output, chosen per project: setting, `convert`/`preview`/
-      `edit` flags and an editor control. Color e-ink readers (Bigme B6 Pro) can
-      show it; covers and photos are currently flattened to 8-bit grayscale.
-      Detection stays grayscale; only crops, figures and the cover change. EPUB
-      and CBZ. The `8-bit grayscale PNG` invariant and its specs change with it.
-
 ## Figures and front matter
 
 - [ ] Detection only looks for staves. The cover (physical page 0) yields a
