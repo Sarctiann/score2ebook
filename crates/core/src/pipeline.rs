@@ -241,6 +241,10 @@ pub fn detect_pages(
             crate::review::attach_figure(&mut page_model, size, &images, &drawings);
         }
 
+        if kind == PageKind::Scanned {
+            crate::review::attach_drop_cap(&mut page_model, &raster);
+        }
+
         pages.push(page_model);
     }
 

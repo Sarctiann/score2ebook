@@ -148,3 +148,61 @@ fn a_photo_over_the_staves_is_not_a_figure() {
     let (_dir, doc) = detected(FixtureKind::PhotoOnStaves);
     assert!(!kinds(&doc.pages[0]).contains(&FindingKind::PossibleFigure));
 }
+
+use score2ebook_core::model::{BlockKind, TextBlock};
+use score2ebook_core::raster::Raster;
+
+fn raster_with_drop_cap(with_glyph: bool) -> Raster {
+    let mut raster = Raster {
+        width: 400,
+        height: 200,
+        data: vec![255; 400 * 200],
+        dpi: 72.0,
+        scale: 1.0,
+        ink_threshold: 160,
+    };
+    let mut ink = |x0: u32, y0: u32, x1: u32, y1: u32| {
+        for y in y0..y1 {
+            for x in x0..x1 {
+                raster.data[(y * raster.width + x) as usize] = 0;
+            }
+        }
+    };
+    if with_glyph {
+        ink(60, 95, 90, 135);
+    }
+    for n in 0..8 {
+        ink(100 + n * 20, 100, 108 + n * 20, 110);
+    }
+    raster
+}
+
+fn lowercase_page() -> Page {
+    let mut p = page(Vec::new(), Vec::new());
+    p.kind = PageKind::Scanned;
+    p.text = vec![TextBlock {
+        rect: Rect::new(100.0, 100.0, 300.0, 120.0),
+        text: "e tenido una idea".to_owned(),
+        kind: BlockKind::Prose,
+    }];
+    p
+}
+
+#[test]
+fn a_tall_glyph_left_of_a_lowercase_block_is_a_drop_cap_finding() {
+    let mut p = lowercase_page();
+    score2ebook_core::review::attach_drop_cap(&mut p, &raster_with_drop_cap(true));
+    assert!(p.findings.iter().any(|f| f.kind == FindingKind::MissingDropCap));
+}
+
+#[test]
+fn no_glyph_or_an_uppercase_start_is_not_a_drop_cap() {
+    let mut p = lowercase_page();
+    score2ebook_core::review::attach_drop_cap(&mut p, &raster_with_drop_cap(false));
+    assert!(p.findings.is_empty(), "{:?}", p.findings);
+
+    let mut upper = lowercase_page();
+    upper.text[0].text = "E tenido una idea".to_owned();
+    score2ebook_core::review::attach_drop_cap(&mut upper, &raster_with_drop_cap(true));
+    assert!(upper.findings.is_empty(), "{:?}", upper.findings);
+}

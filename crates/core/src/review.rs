@@ -4,8 +4,9 @@
 //! the list into a review queue. Findings are page-level on purpose: the user
 //! decides in context what the figure or the missing text is.
 
-use crate::model::{Finding, FindingKind, Page, Rect};
+use crate::model::{BlockKind, Finding, FindingKind, Page, Rect};
 use crate::pdf::{DrawingGroup, ImageRect};
+use crate::raster::Raster;
 
 /// Thresholds for treating a PDF source as a possible figure.
 #[derive(Debug, Clone, Copy)]
@@ -168,6 +169,115 @@ fn score_overlap(rect: Rect, page: &Page) -> f32 {
 fn centre_inside(outer: Rect, inner: Rect) -> bool {
     let (cx, cy) = inner.centre();
     cx >= outer.x0 && cx <= outer.x1 && cy >= outer.y0 && cy <= outer.y1
+}
+
+/// Flag a prose block that starts lowercase while a taller glyph sits flush
+/// to its left: the drop cap that OCR skipped.
+pub fn attach_drop_cap(page: &mut Page, raster: &Raster) {
+    if !page.text.iter().any(starts_lowercase_prose) {
+        return;
+    }
+
+    let components = ink_components(raster);
+
+    for block in &page.text {
+        if !starts_lowercase_prose(block) {
+            continue;
+        }
+
+        let inside: Vec<Rect> = components
+            .iter()
+            .filter(|component| centre_inside(block.rect, **component))
+            .copied()
+            .collect();
+        if inside.len() < 5 {
+            continue;
+        }
+
+        let mut heights: Vec<f32> = inside.iter().map(Rect::height).collect();
+        heights.sort_by(f32::total_cmp);
+        let h = heights[heights.len() / 2];
+        if h <= 0.0 {
+            continue;
+        }
+
+        let first_y = inside.iter().map(|rect| rect.y0).fold(f32::INFINITY, f32::min);
+        let glyph = components.iter().find(|component| {
+            let rect = **component;
+            (rect.y0 - first_y).abs() <= 0.5 * h
+                && rect.x1 <= block.rect.x0 + 0.1 * h
+                && rect.x1 >= block.rect.x0 - h
+                && rect.width() <= 4.0 * h
+                && rect.height() >= 1.6 * h
+        });
+
+        if let Some(glyph) = glyph {
+            page.findings.push(Finding {
+                kind: FindingKind::MissingDropCap,
+                detail: format!("possible drop cap, {:.0} pt tall", glyph.height()),
+            });
+        }
+    }
+}
+
+fn starts_lowercase_prose(block: &crate::model::TextBlock) -> bool {
+    block.kind == BlockKind::Prose
+        && block
+            .text
+            .trim_start()
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_lowercase())
+}
+
+/// 4-neighbour connected components of ink, in page points.
+fn ink_components(raster: &Raster) -> Vec<Rect> {
+    let width = raster.width as usize;
+    let height = raster.height as usize;
+    let mut seen = vec![false; width * height];
+    let mut components = Vec::new();
+
+    for y in 0..height {
+        for x in 0..width {
+            let index = y * width + x;
+            if seen[index] || !raster.is_ink(x as u32, y as u32) {
+                continue;
+            }
+
+            seen[index] = true;
+            let mut stack = vec![(x, y)];
+            let (mut min_x, mut min_y, mut max_x, mut max_y) = (x, y, x, y);
+
+            while let Some((cx, cy)) = stack.pop() {
+                min_x = min_x.min(cx);
+                min_y = min_y.min(cy);
+                max_x = max_x.max(cx);
+                max_y = max_y.max(cy);
+
+                for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
+                    let nx = cx as i32 + dx;
+                    let ny = cy as i32 + dy;
+                    if nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32 {
+                        continue;
+                    }
+                    let next = ny as usize * width + nx as usize;
+                    if !seen[next] && raster.is_ink(nx as u32, ny as u32) {
+                        seen[next] = true;
+                        stack.push((nx as usize, ny as usize));
+                    }
+                }
+            }
+
+            components.push(Rect::new(
+                min_x as f32 / raster.scale,
+                min_y as f32 / raster.scale,
+                (max_x + 1) as f32 / raster.scale,
+                (max_y + 1) as f32 / raster.scale,
+            ));
+        }
+    }
+
+    components
 }
 
 /// Append the geometry invariants that used to live in the report.
