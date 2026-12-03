@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::model::{Document, PageKind};
+use crate::model::{Document, PageKind, Rect};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
@@ -76,7 +76,7 @@ pub fn summary(doc: &Document) -> Report {
 
         for region in &page.regions {
             for block in &page.text {
-                if !region.rect.intersects(&block.rect) {
+                if !overlaps_area(&region.rect, &block.rect) {
                     continue;
                 }
 
@@ -129,4 +129,10 @@ pub fn summary(doc: &Document) -> Report {
         pages_without_regions,
         flags,
     }
+}
+
+/// Area overlap. Shared borders count as clear: a crop that ends where a line
+/// starts does not cut it.
+fn overlaps_area(a: &Rect, b: &Rect) -> bool {
+    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 }

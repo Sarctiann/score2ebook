@@ -73,6 +73,22 @@ fn text_over_a_region_edge_is_flagged() {
 }
 
 #[test]
+fn text_that_only_touches_the_edge_is_silent() {
+    let doc = document(
+        vec![block(200.0, 50.0, 300.0, 60.0)],
+        vec![region(Rect::new(40.0, 40.0, 200.0, 200.0))],
+    );
+    let report = summary(&doc);
+    assert!(!report
+        .flags
+        .iter()
+        .any(|flag| matches!(
+            flag.kind,
+            FlagKind::TextInsideRegion | FlagKind::RegionClipsBlock
+        )));
+}
+
+#[test]
 fn clear_text_next_to_a_region_is_silent() {
     let doc = document(
         vec![block(50.0, 10.0, 150.0, 20.0)],
