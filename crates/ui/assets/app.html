@@ -32,10 +32,9 @@
     </div>
     <div class="group" id="preview-group">
       <div class="group" id="sizes"></div>
-      <div class="group" id="orient">
-        <button data-orient="portrait" class="active">Portrait</button>
-        <button data-orient="landscape">Landscape</button>
-      </div>
+      <button id="orientation" class="icon-button" title="Landscape" aria-label="Toggle orientation">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      </button>
       <select id="font-family" title="Preview font">
         <option value="serif">Serif</option>
         <option value="sans-serif">Sans</option>
@@ -48,9 +47,17 @@
       <button data-theme-choice="light" title="Light">&#9728;</button>
       <button data-theme-choice="dark" title="Dark">&#9790;</button>
     </div>
-    <a id="view-link" class="button" hidden>Preview</a>
-    <button id="export-preview" hidden>Export</button>
-    <button id="export" class="edit-only">Export</button>
+    <div class="group" id="view-group">
+      <a id="view-link" class="button icon-button" href="/" title="Preview" aria-label="Preview" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+      </a>
+      <button id="export-preview" class="icon-button" title="Export" aria-label="Export" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+      </button>
+      <button id="export" class="edit-only icon-button" title="Export" aria-label="Export">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+      </button>
+    </div>
   </header>
   <div id="workspace">
     <main>

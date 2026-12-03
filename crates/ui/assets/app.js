@@ -116,8 +116,12 @@ async function boot() {
     state.meta.read_only = !editing;
     const link = $("view-link");
     link.hidden = false;
-    link.textContent = editing ? "Preview" : "Edit";
     link.href = editing ? "/" : "/edit";
+    link.title = editing ? "Preview" : "Edit";
+    link.setAttribute("aria-label", editing ? "Preview" : "Edit");
+    link.innerHTML = editing
+      ? '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>'
+      : '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
     $("export-preview").hidden = editing;
     $("export-preview").onclick = () => exportBook();
   }
@@ -128,15 +132,15 @@ async function boot() {
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
   $("page-input").onchange = () => jump(Number($("page-input").value));
-  $("orient").querySelectorAll("button").forEach((button) => {
-    button.onclick = () => {
-      state.orientation = button.dataset.orient;
-      $("orient").querySelectorAll("button").forEach((other) => {
-        other.classList.toggle("active", other === button);
-      });
-      applyViewport();
-    };
-  });
+  $("orientation").onclick = () => {
+    state.orientation = state.orientation === "portrait" ? "landscape" : "portrait";
+    $("orientation").title = state.orientation === "portrait" ? "Landscape" : "Portrait";
+    $("orientation").setAttribute(
+      "aria-label",
+      state.orientation === "portrait" ? "Switch to landscape" : "Switch to portrait"
+    );
+    applyViewport();
+  };
   window.onresize = () => {
     fitPage();
     applyViewport();
