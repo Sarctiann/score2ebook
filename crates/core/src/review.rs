@@ -333,6 +333,9 @@ pub fn attach_invariants(pages: &mut [Page]) {
         }
 
         for region in &page.regions {
+            if region.kind != crate::model::RegionKind::Score {
+                continue;
+            }
             let ratio = if region.rect.width() > 0.0 {
                 region.rect.height() / region.rect.width()
             } else {

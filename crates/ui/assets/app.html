@@ -100,12 +100,14 @@
           <iframe id="epub" title="EPUB"></iframe>
         </div>
       </section>
+      <button id="split-action" class="split-action" hidden></button>
     </main>
     <aside id="sidebar" class="edit-only">
       <div class="sidebar-inner">
       <div class="sidebar-head">
         <nav class="tabs">
           <button data-tab="text" class="active">Text</button>
+          <button data-tab="review">Review</button>
           <button data-tab="settings">Settings</button>
         </nav>
         <a id="sidebar-view-link" class="button icon-button" href="/" title="Preview" aria-label="Preview" hidden>
@@ -114,6 +116,7 @@
         <button id="sidebar-toggle" title="Open inspector">&#8943;</button>
       </div>
       <div id="text" class="tab"></div>
+      <div id="review" class="tab" hidden></div>
       <div id="settings" class="tab" hidden>
         <label>Target width <input id="setting-width" type="number" min="200" max="4000"></label>
         <label>Crop dpi <input id="setting-dpi" type="number" min="72" max="600"></label>
@@ -177,7 +180,7 @@
           <button id="redetect" class="danger edit-only">Re-detect</button>
         </div>
         <p class="hint">Apply settings updates this project. Save Settings stores them for new projects.</p>
-        <p class="hint">Re-detect discards manual edits.</p>
+        <p class="hint">Re-detect discards manual edits and review state.</p>
         <div class="paths">
           <div>
             <span class="path-label">Preferences</span>

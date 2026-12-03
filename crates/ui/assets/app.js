@@ -10,6 +10,7 @@ const state = {
   insTab: "text",
   modePath: null,
   hovered: null,
+  review: [],
 };
 
 let uiSaveTimer = null;
@@ -18,6 +19,10 @@ const EYE_ICON =
   '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const PENCIL_ICON =
   '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>';
+const CHECK_ICON =
+  '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+const NEXT_ICON =
+  '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -139,7 +144,7 @@ function applyReadingStyle() {
   doc.body.style.fontSize = `${size}px`;
 }
 
-const INSPECTOR_TABS = ["text", "settings"];
+const INSPECTOR_TABS = ["text", "review", "settings"];
 
 function readInspectorTab() {
   const value = new URLSearchParams(location.search).get("insTab");
@@ -216,6 +221,12 @@ async function boot() {
   }
   document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
   document.body.classList.toggle("inspect", Boolean(state.meta.editor));
+  if (state.meta.read_only) {
+    const reviewTab = document.querySelector('.tabs button[data-tab="review"]');
+    if (reviewTab) reviewTab.hidden = true;
+    if (state.insTab === "review") showTab("text");
+  }
+  setSettingsDisabled(Boolean(state.meta.read_only));
   state.preset = state.meta.presets.some((preset) => preset.id === ui.preset)
     ? ui.preset
     : state.meta.presets[0].id;
@@ -226,6 +237,7 @@ async function boot() {
 
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
+  $("split-action").onclick = () => splitAction();
   $("page-input").onchange = () => jump(Number($("page-input").value));
   updateFitButton();
   updateOrientationButton();
@@ -274,6 +286,7 @@ async function boot() {
   });
 
   if (state.meta.editor && readInspectorOpen()) toggleSidebar(true);
+  await loadReview();
   if (state.meta.pages.length) {
     const requested = Number(new URLSearchParams(location.search).get("page"));
     const wanted =
@@ -381,6 +394,187 @@ function showTab(name) {
   syncModeLinks();
 }
 
+function editing() {
+  return Boolean(state.meta?.editor) && !state.meta?.read_only;
+}
+
+function unresolvedReviews() {
+  return state.review.filter((entry) => entry.status !== "resolved");
+}
+
+async function loadReview() {
+  if (!editing()) {
+    state.review = [];
+    updateReviewUi();
+    return;
+  }
+  try {
+    state.review = await api("GET", "/api/review");
+  } catch (error) {
+    state.review = [];
+    setStatus(error.message, "error");
+  }
+  updateReviewUi();
+}
+
+function updateReviewUi() {
+  renderReview();
+  $("nav-group").classList.toggle(
+    "attention",
+    editing() && unresolvedReviews().length > 0
+  );
+  updateSplitAction();
+}
+
+function renderReview() {
+  const box = $("review");
+  box.innerHTML = "";
+
+  if (state.review.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "review-empty";
+    empty.textContent = "No findings";
+    box.append(empty);
+    return;
+  }
+
+  for (const entry of state.review) {
+    const row = document.createElement("div");
+    row.className = `review-row ${entry.status}`;
+    row.setAttribute("role", "button");
+    row.tabIndex = 0;
+    row.title = entry.findings
+      .map((finding) => `${finding.kind}: ${finding.detail}`)
+      .join("\n");
+
+    const page = document.createElement("span");
+    page.textContent = `pag ${entry.page + 1}`;
+    const count = document.createElement("span");
+    count.className = "review-count";
+    count.textContent =
+      entry.findings.length === 1
+        ? "1 finding"
+        : `${entry.findings.length} findings`;
+
+    const status = document.createElement(
+      entry.status === "resolved" ? "button" : "span"
+    );
+    status.className = "review-status";
+    status.textContent = entry.status;
+    if (entry.status === "resolved") {
+      status.type = "button";
+      status.title = "Mark as pending again";
+      status.onclick = (event) => {
+        event.stopPropagation();
+        setReviewStatus(entry.page, "pending");
+      };
+    }
+
+    row.append(page, count, status);
+
+    if (entry.status !== "resolved") {
+      const check = document.createElement("button");
+      check.className = "review-check icon-button";
+      check.type = "button";
+      check.title = "Mark page resolved";
+      check.setAttribute("aria-label", check.title);
+      check.innerHTML = CHECK_ICON;
+      check.onclick = (event) => {
+        event.stopPropagation();
+        setReviewStatus(entry.page, "resolved");
+      };
+      row.append(check);
+    }
+
+    const open = async () => {
+      await selectPage(entry.page);
+      closeSidebar();
+    };
+    row.onclick = open;
+    row.onkeydown = (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    };
+    box.append(row);
+  }
+}
+
+async function setReviewStatus(page, status, silent = false) {
+  try {
+    const entry = await api("PUT", `/api/page/${page}/review`, { status });
+    const index = state.review.findIndex((item) => item.page === page);
+    if (index >= 0) {
+      state.review[index] = entry;
+    } else if (entry.findings.length > 0) {
+      state.review.push(entry);
+    }
+    const metaPage = state.meta.pages.find((item) => item.page === page);
+    if (metaPage) {
+      metaPage.review = entry.status;
+      metaPage.findings = entry.findings.length;
+    }
+    if (state.page && state.current === page) {
+      state.page.review = entry.status;
+    }
+    updateReviewUi();
+  } catch (error) {
+    if (!silent) setStatus(error.message, "error");
+  }
+}
+
+function closeSidebar() {
+  toggleSidebar(false);
+  writeInspectorOpen(false);
+}
+
+function nextUnresolved() {
+  const pages = unresolvedReviews().map((entry) => entry.page);
+  if (pages.length === 0) return null;
+  return pages.find((page) => page > state.current) ?? pages[0];
+}
+
+function updateSplitAction() {
+  const button = $("split-action");
+  if (!button) return;
+
+  if (!editing() || unresolvedReviews().length === 0) {
+    button.hidden = true;
+    return;
+  }
+
+  const entry = state.review.find((item) => item.page === state.current);
+  const pendingHere = Boolean(entry) && entry.status !== "resolved";
+  button.hidden = false;
+  button.classList.toggle("check", pendingHere);
+  button.classList.toggle("next", !pendingHere);
+  button.innerHTML = pendingHere ? CHECK_ICON : NEXT_ICON;
+  button.title = pendingHere
+    ? "Resolve and go to the next finding"
+    : "Go to the next finding";
+  button.setAttribute("aria-label", button.title);
+}
+
+async function splitAction() {
+  const entry = state.review.find((item) => item.page === state.current);
+  if (entry && entry.status !== "resolved") {
+    await setReviewStatus(state.current, "resolved");
+  }
+  const next = nextUnresolved();
+  if (next === null) {
+    setStatus("All findings resolved", "success");
+    return;
+  }
+  await selectPage(next);
+}
+
+function setSettingsDisabled(disabled) {
+  document.querySelectorAll("#settings input, #settings select").forEach((control) => {
+    control.disabled = disabled;
+  });
+}
+
 async function selectPage(index) {
   try {
     const entry = state.meta.pages.find((page) => page.page === index);
@@ -390,6 +584,9 @@ async function selectPage(index) {
     state.selectedId = null;
     updateUrl();
     syncModeLinks();
+    if (editing() && entry.findings > 0 && entry.review === "pending") {
+      await setReviewStatus(index, "visited", true);
+    }
     $("page-input").value = index + 1;
     $("page-count").textContent = `/ ${state.meta.pages.length}`;
     $("kind").textContent = entry.kind;
@@ -409,6 +606,7 @@ async function selectPage(index) {
     }
 
     renderPreview();
+    updateSplitAction();
     setStatus("");
   } catch (error) {
     setStatus(error.message, "error");
@@ -1075,12 +1273,18 @@ async function saveSettings(persist = false) {
 }
 
 async function redetect() {
-  if (!confirm("Re-detect with the current settings? Manual edits will be lost.")) return;
+  if (
+    !confirm(
+      "Re-detect with the current settings? Manual edits and review state will be lost."
+    )
+  )
+    return;
   setStatus("detecting…");
   try {
     state.meta = await api("POST", "/api/detect");
     markDirty();
     fillSettings(state.meta.settings);
+    await loadReview();
     if (state.meta.pages.length) {
       await selectPage(state.meta.pages[0].page);
     }
@@ -1105,7 +1309,12 @@ async function exportBook() {
   try {
     const data = await api("POST", "/api/export");
     clearDirty();
-    setStatus(`exported ${data.output} in ${data.elapsed_ms} ms`, "success");
+    const pending =
+      data.unresolved > 0 ? ` · ${data.unresolved} pending review` : "";
+    setStatus(
+      `exported ${data.output} in ${data.elapsed_ms} ms${pending}`,
+      "success"
+    );
   } catch (error) {
     setStatus(error.message, "error");
   }

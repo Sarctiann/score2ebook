@@ -206,3 +206,22 @@ fn no_glyph_or_an_uppercase_start_is_not_a_drop_cap() {
     score2ebook_core::review::attach_drop_cap(&mut upper, &raster_with_drop_cap(true));
     assert!(upper.findings.is_empty(), "{:?}", upper.findings);
 }
+
+#[test]
+fn a_full_page_figure_is_not_an_aspect_outlier() {
+    use score2ebook_core::model::{Region, RegionKind, RegionSource};
+
+    let mut p = page(
+        Vec::new(),
+        vec![Region {
+            id: 1,
+            kind: RegionKind::Figure,
+            rect: Rect::new(0.0, 0.0, 595.0, 842.0),
+            system_ids: Vec::new(),
+            caption: None,
+            source: RegionSource::Auto,
+        }],
+    );
+    attach_invariants(std::slice::from_mut(&mut p));
+    assert!(p.findings.is_empty(), "{:?}", p.findings);
+}
