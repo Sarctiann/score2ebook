@@ -1,3 +1,4 @@
+pub mod bundle;
 pub mod cbz;
 pub mod chapters;
 pub mod classify;

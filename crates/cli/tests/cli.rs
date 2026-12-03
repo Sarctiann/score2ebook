@@ -457,3 +457,73 @@ fn the_colour_mode_decides_the_png_type() {
     }
     assert_eq!(colour_type, Some(2), "expected an RGB PNG");
 }
+
+#[test]
+fn convert_accepts_a_bundle() {
+    use score2ebook_core::bundle::write_bundle;
+    use score2ebook_core::project::Project;
+
+    let (dir, pdf) = write_fixture_to_dir();
+    let project_path = dir.path().join("book.json");
+    let base_out = dir.path().join("base.epub");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            base_out.to_str().unwrap(),
+            "--project",
+            project_path.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let bundle = dir.path().join("book.S2E");
+    let project = Project::load(&project_path).unwrap();
+    write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();
+
+    let out = dir.path().join("bundle.epub");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            bundle.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(out.metadata().unwrap().len() > 1000);
+}
+
+#[test]
+fn a_bundle_rejects_a_page_selection() {
+    use score2ebook_core::bundle::write_bundle;
+    use score2ebook_core::project::{Project, PROJECT_VERSION};
+
+    let (dir, pdf) = write_fixture_to_dir();
+    let project = Project {
+        version: PROJECT_VERSION,
+        doc: score2ebook_core::model::Document {
+            source: "book.pdf".to_owned(),
+            meta: score2ebook_core::model::Meta {
+                title: "Synthetic".to_owned(),
+                author: None,
+            },
+            pages: Vec::new(),
+            chapters: Vec::new(),
+        },
+        settings: Default::default(),
+        ui: Default::default(),
+    };
+    let bundle = dir.path().join("book.S2E");
+    write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args(["edit", bundle.to_str().unwrap(), "--pages", "1-2"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--pages"));
+}

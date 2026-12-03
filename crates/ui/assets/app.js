@@ -10,6 +10,8 @@ const state = {
   hovered: null,
 };
 
+let uiSaveTimer = null;
+
 const $ = (id) => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
@@ -61,7 +63,8 @@ function applyTheme(choice, persist) {
 }
 
 function readViewportFit() {
-  return /(?:^|; )s2e-viewport-fit=1/.test(document.cookie);
+  // Fit is the default; only an explicit "actual size" choice turns it off.
+  return !/(?:^|; )s2e-viewport-fit=0/.test(document.cookie);
 }
 
 function writeViewportFit(fit) {
@@ -154,6 +157,7 @@ async function boot() {
     writeReadingTheme(readReadingTheme() === "dark" ? "light" : "dark");
     updateReadingThemeButton();
     applyReadingTheme();
+    queueUiSave();
   };
 
   const reading = readReadingStyle();
@@ -162,10 +166,12 @@ async function boot() {
   $("font-family").onchange = () => {
     writeReadingStyle();
     applyReadingStyle();
+    queueUiSave();
   };
   $("font-size").onchange = () => {
     writeReadingStyle();
     applyReadingStyle();
+    queueUiSave();
   };
   $("epub").addEventListener("load", () => {
     applyReadingStyle();
@@ -174,6 +180,7 @@ async function boot() {
   });
 
   state.meta = await api("GET", "/api/meta");
+  const ui = state.meta.ui || {};
   const previewAtRoot = location.pathname !== "/edit";
   if (state.meta.editor) {
     const editing = !previewAtRoot;
@@ -191,29 +198,37 @@ async function boot() {
   }
   document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
   document.body.classList.toggle("inspect", Boolean(state.meta.editor));
-  state.preset = state.meta.presets[0].id;
+  state.preset = state.meta.presets.some((preset) => preset.id === ui.preset)
+    ? ui.preset
+    : state.meta.presets[0].id;
+  state.viewportFit = typeof ui.fit === "boolean" ? ui.fit : readViewportFit();
+  state.orientation = ui.orientation === "landscape" ? "landscape" : "portrait";
   buildPresets();
+  applyProjectUi(ui);
 
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
   $("page-input").onchange = () => jump(Number($("page-input").value));
-  state.viewportFit = readViewportFit();
   updateFitButton();
+  updateOrientationButton();
   $("fit-view").onclick = () => {
     state.viewportFit = !state.viewportFit;
     writeViewportFit(state.viewportFit);
     updateFitButton();
     applyViewport();
+    queueUiSave();
   };
   $("orientation").onclick = () => {
     state.orientation = state.orientation === "portrait" ? "landscape" : "portrait";
-    $("orientation").title = state.orientation === "portrait" ? "Landscape" : "Portrait";
-    $("orientation").setAttribute(
-      "aria-label",
-      state.orientation === "portrait" ? "Switch to landscape" : "Switch to portrait"
-    );
+    updateOrientationButton();
     applyViewport();
+    queueUiSave();
   };
+  window.addEventListener("beforeunload", (event) => {
+    if (!state.dirty) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
   window.onresize = () => {
     fitPage();
     applyViewport();
@@ -260,6 +275,7 @@ function buildPresets() {
         other.classList.toggle("active", other === button);
       });
       applyViewport();
+      queueUiSave();
     };
     box.append(button);
   }
@@ -410,6 +426,64 @@ function fitPage() {
   wrap.style.height = `${Math.round(image.naturalHeight * scale)}px`;
 }
 
+function updateOrientationButton() {
+  const portrait = state.orientation === "portrait";
+  $("orientation").title = portrait ? "Landscape" : "Portrait";
+  $("orientation").setAttribute(
+    "aria-label",
+    portrait ? "Switch to landscape" : "Switch to portrait"
+  );
+}
+
+function applyProjectUi(ui) {
+  if (ui.font_family) $("font-family").value = ui.font_family;
+  if (ui.font_size) $("font-size").value = clamp(ui.font_size, 12, 32);
+  if (ui.font_family || ui.font_size) {
+    writeReadingStyle();
+    applyReadingStyle();
+  }
+  if (ui.reading_theme === "dark" || ui.reading_theme === "light") {
+    writeReadingTheme(ui.reading_theme);
+    updateReadingThemeButton();
+    applyReadingTheme();
+  }
+  updateFitButton();
+  applyViewport();
+}
+
+function queueUiSave() {
+  if (!state.meta?.editor || state.meta.read_only) return;
+  clearTimeout(uiSaveTimer);
+  uiSaveTimer = setTimeout(saveUiSettings, 400);
+}
+
+async function saveUiSettings() {
+  try {
+    await api("PUT", "/api/ui", {
+      preset: state.preset,
+      orientation: state.orientation,
+      fit: state.viewportFit,
+      font_family: $("font-family").value,
+      font_size: Number($("font-size").value),
+      reading_theme: readReadingTheme(),
+    });
+    markDirty();
+  } catch (error) {
+    setStatus(error.message, "error");
+  }
+}
+
+function markDirty() {
+  if (!state.meta?.bundle) return;
+  state.dirty = true;
+  $("save-project").classList.add("dirty");
+}
+
+function clearDirty() {
+  state.dirty = false;
+  $("save-project").classList.remove("dirty");
+}
+
 /// CSS treats an inch as 96 pixels; the device panel is 3:4 like the presets.
 const CSS_DPI = 96;
 
@@ -454,13 +528,10 @@ function applyViewport() {
   wrap.style.height = Math.round(height * scale) + "px";
 
   const badge = $("scale-badge");
-  badge.hidden = Math.abs(physical - 100) < 1;
+  badge.hidden = physical >= 100;
   badge.textContent = `${physical}%`;
-  badge.classList.toggle("warn", physical < 100);
-  badge.title =
-    physical < 100
-      ? `Scaled to ${physical}% to fit the pane; the device is ${preset.id}″`
-      : `Shown at ${physical}% of the ${preset.id}″ device`;
+  badge.classList.add("warn");
+  badge.title = `Scaled to ${physical}% to fit the pane; the device is ${preset.id}″`;
 }
 
 function move(delta) {
@@ -843,6 +914,7 @@ async function saveText(index, text) {
     );
     state.page = page;
     renderPreview();
+    markDirty();
     setStatus("text saved", "success");
   } catch (error) {
     setStatus(error.message, "error");
@@ -939,6 +1011,7 @@ async function saveSettings(persist = false) {
   try {
     const data = await api("PUT", "/api/settings", settings);
     state.meta.settings = data.settings;
+    markDirty();
     // Crops carry a revision: reload the page so the preview picks the new mode.
     await selectPage(state.current);
     if (persist) {
@@ -959,6 +1032,7 @@ async function redetect() {
   setStatus("detecting…");
   try {
     state.meta = await api("POST", "/api/detect");
+    markDirty();
     fillSettings(state.meta.settings);
     if (state.meta.pages.length) {
       await selectPage(state.meta.pages[0].page);
@@ -972,6 +1046,7 @@ async function redetect() {
 async function saveProject() {
   try {
     const data = await api("POST", "/api/save", {});
+    clearDirty();
     setStatus(`project saved to ${data.path}`, "success");
   } catch (error) {
     setStatus(error.message, "error");
@@ -982,6 +1057,7 @@ async function exportBook() {
   setStatus("exporting…");
   try {
     const data = await api("POST", "/api/export");
+    clearDirty();
     setStatus(`exported ${data.output} in ${data.elapsed_ms} ms`, "success");
   } catch (error) {
     setStatus(error.message, "error");

@@ -182,12 +182,40 @@ impl Settings {
     }
 }
 
+/// Preview and UI choices that travel with a project. `Option` keeps old
+/// projects readable and lets cookies remain the fallback for a plain PDF.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiSettings {
+    pub preset: Option<String>,
+    pub orientation: Option<String>,
+    pub fit: Option<bool>,
+    pub font_family: Option<String>,
+    pub font_size: Option<u32>,
+    pub reading_theme: Option<String>,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            preset: None,
+            orientation: None,
+            fit: None,
+            font_family: None,
+            font_size: None,
+            reading_theme: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub version: u32,
     pub doc: Document,
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default)]
+    pub ui: UiSettings,
 }
 
 impl Project {

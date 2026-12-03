@@ -104,6 +104,13 @@ The first run detects the book and writes `book.score2ebook.json`; every box
 edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`
 regions are kept apart in the project. Settings (target width, crop dpi, screen
 height) live in the project; `Re-detect` discards manual edits with a warning.
+
+A project can also be one portable file: `book.S2E` is a ZIP with
+`manifest.json`, the source `source.pdf` and `project.json`, including the
+preview and UI choices. `s2e edit`, `s2e preview` and `s2e convert` accept it
+wherever they accept a PDF. Edits keep autosaving the extracted working copy;
+the disk button (with a dot when there are unsaved bundle changes) rewrites the
+ZIP, and Export writes it too.
 The desktop version is `s2eUI`; see Distributables.
 
 ## Distributables

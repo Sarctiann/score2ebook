@@ -390,3 +390,49 @@ fn the_project_can_be_saved_on_demand() {
     );
     assert!(dir.path().join("book.json").exists());
 }
+
+#[test]
+fn ui_options_are_stored_in_the_project_and_reported() {
+    use score2ebook_core::project::Project;
+
+    let (dir, mut editor) = editor();
+    let body = br#"{"preset":"7","orientation":"landscape","fit":true,"font_family":"sans-serif","font_size":20,"reading_theme":"dark"}"#;
+    assert_eq!(editor.respond("PUT", "/api/ui", body).status, 200);
+
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["ui"]["preset"], "7");
+    assert_eq!(meta["ui"]["reading_theme"], "dark");
+
+    let project = Project::load(&dir.path().join("book.json")).unwrap();
+    assert_eq!(project.ui.preset.as_deref(), Some("7"));
+    assert_eq!(project.ui.font_size, Some(20));
+}
+
+#[test]
+fn saving_a_bundle_writes_the_pdf_and_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChords);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let bundle = dir.path().join("book.S2E");
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    )
+    .with_bundle(bundle.clone(), pdf_path.clone());
+
+    let response = editor.respond("POST", "/api/save", &[]);
+    assert_eq!(response.status, 200);
+    let saved: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(saved["path"], bundle.display().to_string());
+
+    let (stored_pdf, project) = score2ebook_core::bundle::read_bundle(&bundle).unwrap();
+    assert_eq!(stored_pdf, std::fs::read(&pdf_path).unwrap());
+    assert_eq!(project.doc.pages.len(), 1);
+}

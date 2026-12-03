@@ -7,7 +7,7 @@ use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::{escape, style_sheet, write_epub};
 use score2ebook_core::model::{
@@ -15,7 +15,7 @@ use score2ebook_core::model::{
 };
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, render_all, render_page_crops};
-use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
+use score2ebook_core::project::{Project, Settings, UiSettings, PROJECT_VERSION};
 use score2ebook_core::render::Image;
 use score2ebook_core::scan;
 use score2ebook_core::selection::PageSelection;
@@ -37,6 +37,9 @@ pub struct Editor {
     project_path: Option<PathBuf>,
     out_path: PathBuf,
     settings_path: Option<PathBuf>,
+    bundle_path: Option<PathBuf>,
+    source_pdf: Option<PathBuf>,
+    ui: UiSettings,
     /// The preferences on disk, which "Save Settings" compares against.
     saved: Settings,
     selection: Option<PageSelection>,
@@ -64,6 +67,9 @@ impl Editor {
             project_path,
             out_path,
             settings_path,
+            bundle_path: None,
+            source_pdf: None,
+            ui: UiSettings::default(),
             saved,
             selection: None,
             revisions: HashMap::new(),
@@ -74,6 +80,17 @@ impl Editor {
 
     pub fn with_selection(mut self, selection: Option<PageSelection>) -> Self {
         self.selection = selection;
+        self
+    }
+
+    pub fn with_bundle(mut self, path: PathBuf, source_pdf: PathBuf) -> Self {
+        self.bundle_path = Some(path);
+        self.source_pdf = Some(source_pdf);
+        self
+    }
+
+    pub fn with_ui(mut self, ui: UiSettings) -> Self {
+        self.ui = ui;
         self
     }
 
@@ -109,6 +126,7 @@ impl Editor {
             ),
             ("GET", "/api/meta") => Response::json(self.meta()),
             ("PUT", "/api/settings") => self.set_settings(body),
+            ("PUT", "/api/ui") => self.set_ui(body),
             ("POST", "/api/settings/save") => self.save_preferences(),
             ("POST", "/api/save") => self.save_now(),
             ("POST", "/api/detect") => self.detect(),
@@ -154,6 +172,8 @@ impl Editor {
             "presets": presets_json(),
             "settings": self.settings,
             "saved_settings": self.saved,
+            "ui": self.ui,
+            "bundle": self.bundle_path.as_ref().map(|path| path.display().to_string()),
             "project": self.project_path.as_ref().map(|path| path.display().to_string()),
             "output": self.out_path.display().to_string(),
             "settings_path": self.settings_path.as_ref().map(|path| path.display().to_string()),
@@ -461,6 +481,18 @@ impl Editor {
         self.page_json(index)
     }
 
+    fn set_ui(&mut self, body: &[u8]) -> Response {
+        let ui: UiSettings = match serde_json::from_slice(body) {
+            Ok(ui) => ui,
+            Err(error) => return Response::text(400, format!("invalid ui settings: {error}")),
+        };
+        self.ui = ui;
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        Response::json(json!({ "ui": self.ui }))
+    }
+
     fn set_settings(&mut self, body: &[u8]) -> Response {
         let settings: Settings = match serde_json::from_slice(body) {
             Ok(settings) => settings,
@@ -541,6 +573,9 @@ impl Editor {
 
     fn export(&mut self) -> Response {
         let started = Instant::now();
+        if let Err(error) = self.save_project().and_then(|()| self.write_bundle()) {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
         let rendered = (|| -> Result<()> {
             let options = self.settings.to_options();
             let crops = render_all(&self.pdf, &self.doc, &options)?;
@@ -610,17 +645,36 @@ impl Editor {
         if self.project_path.is_none() {
             return Response::text(400, "no project file");
         }
-        match self.save_project() {
+        match self.save_project().and_then(|()| self.write_bundle()) {
             Ok(()) => {
                 let path = self
-                    .project_path
+                    .bundle_path
                     .as_ref()
+                    .or(self.project_path.as_ref())
                     .map(|path| path.display().to_string())
                     .unwrap_or_default();
                 Response::json(json!({ "path": path }))
             }
             Err(error) => Response::text(500, format!("saving the project: {error:#}")),
         }
+    }
+
+    fn write_bundle(&self) -> Result<()> {
+        let Some(bundle) = &self.bundle_path else {
+            return Ok(());
+        };
+        let Some(source) = &self.source_pdf else {
+            bail!("the bundle has no source PDF");
+        };
+        let pdf = std::fs::read(source)
+            .with_context(|| format!("reading {}", source.display()))?;
+        let project = Project {
+            version: PROJECT_VERSION,
+            doc: self.doc.clone(),
+            settings: self.settings.clone(),
+            ui: self.ui.clone(),
+        };
+        score2ebook_core::bundle::write_bundle(bundle, &pdf, &project)
     }
 
     fn save_preferences(&mut self) -> Response {
@@ -647,6 +701,7 @@ impl Editor {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
             settings: self.settings.clone(),
+            ui: self.ui.clone(),
         }
         .save(path)
     }

@@ -91,6 +91,7 @@ fn round_trips_project_through_json() {
         version: PROJECT_VERSION,
         doc,
         settings: Default::default(),
+        ui: Default::default(),
     }
     .save(&path)
     .unwrap();
@@ -170,6 +171,7 @@ fn settings_default_and_round_trip() {
         version: PROJECT_VERSION,
         doc: sample_document(),
         settings: Default::default(),
+        ui: Default::default(),
     };
     project.settings.target_width_px = 800;
     project.settings.dpi = 200.0;

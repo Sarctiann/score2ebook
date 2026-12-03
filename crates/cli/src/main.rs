@@ -204,6 +204,21 @@ fn convert(
     color_mode: Option<ColorArg>,
     report_path: Option<PathBuf>,
 ) -> Result<()> {
+    let input_path = pdf_path.clone();
+    if is_bundle(&input_path) && pages.is_some() {
+        bail!("--pages is not used with a .S2E bundle");
+    }
+    if is_bundle(&input_path) && project_path.is_some() {
+        bail!("--project is not used with a .S2E bundle");
+    }
+    let extracted = if is_bundle(&input_path) {
+        Some(extract_bundle(&input_path)?)
+    } else {
+        None
+    };
+    let pdf_path = extracted
+        .as_ref()
+        .map_or_else(|| input_path.clone(), |(_, pdf, _)| pdf.clone());
     let doc = PdfDoc::open(&pdf_path)?;
     let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
 
@@ -215,12 +230,12 @@ fn convert(
         eprintln!("note: --pages is ignored with --reuse");
     }
 
-    let reused = if reusing {
-        Some(Project::load(
+    let reused = match extracted {
+        Some((_, _, project)) => Some(project),
+        None if reusing => Some(Project::load(
             project_path.as_ref().expect("checked above"),
-        )?)
-    } else {
-        None
+        )?),
+        None => None,
     };
     let mut settings = reused
         .as_ref()
@@ -245,7 +260,7 @@ fn convert(
         detect_pages(&doc, &options, selection.as_ref())?
     };
 
-    fill_metadata(&mut document, &pdf_path);
+    fill_metadata(&mut document, &input_path);
 
     let crops = render_all(&doc, &document, &options)?;
 
@@ -275,6 +290,7 @@ fn convert(
             version: PROJECT_VERSION,
             doc: document.clone(),
             settings,
+            ui: Default::default(),
         }
         .save(&path)?;
     }
@@ -300,16 +316,40 @@ fn edit(
     screen_height: Option<u32>,
     color_mode: Option<ColorArg>,
 ) -> Result<()> {
-    let project_path = project.unwrap_or_else(|| pdf_path.with_extension("score2ebook.json"));
-    let out_path = out.unwrap_or_else(|| pdf_path.with_extension("epub"));
-    let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
-
-    let pdf = PdfDoc::open(&pdf_path)?;
-    let reused = if project_path.exists() {
-        Some(Project::load(&project_path)?)
+    let input_path = pdf_path.clone();
+    if is_bundle(&input_path) && pages.is_some() {
+        bail!("--pages is not used with a .S2E bundle");
+    }
+    if is_bundle(&input_path) && project.is_some() {
+        bail!("--project is not used with a .S2E bundle");
+    }
+    let extracted = if is_bundle(&input_path) {
+        Some(extract_bundle(&input_path)?)
     } else {
         None
     };
+    let bundle_dir = extracted.as_ref().map(|(dir, _, _)| dir.clone());
+    let pdf_path = extracted
+        .as_ref()
+        .map_or_else(|| input_path.clone(), |(_, pdf, _)| pdf.clone());
+
+    let project_path = match &bundle_dir {
+        Some(dir) => dir.join("project.json"),
+        None => project.unwrap_or_else(|| input_path.with_extension("score2ebook.json")),
+    };
+    let out_path = out.unwrap_or_else(|| input_path.with_extension("epub"));
+    let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
+
+    let pdf = PdfDoc::open(&pdf_path)?;
+    let reused = match extracted {
+        Some((_, _, project)) => Some(project),
+        None if project_path.exists() => Some(Project::load(&project_path)?),
+        None => None,
+    };
+    let ui = reused
+        .as_ref()
+        .map(|project| project.ui.clone())
+        .unwrap_or_default();
 
     let mut settings = reused
         .as_ref()
@@ -331,23 +371,28 @@ fn edit(
         Some(project) => project.doc,
         None => detect_pages(&pdf, &settings.to_options(), selection.as_ref())?,
     };
-    fill_metadata(&mut document, &pdf_path);
+    fill_metadata(&mut document, &input_path);
 
     Project {
         version: PROJECT_VERSION,
         doc: document.clone(),
         settings: settings.clone(),
+        ui: ui.clone(),
     }
     .save(&project_path)?;
 
-    let editor = score2ebook_ui::editor::Editor::new(
+    let mut editor = score2ebook_ui::editor::Editor::new(
         pdf,
         document,
         settings,
-        Some(project_path),
+        Some(project_path.clone()),
         out_path,
     )
-    .with_selection(selection);
+    .with_selection(selection)
+    .with_ui(ui);
+    if let Some(dir) = &bundle_dir {
+        editor = editor.with_bundle(input_path.clone(), dir.join("source.pdf"));
+    }
 
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     editor.serve(addr)
@@ -425,6 +470,18 @@ fn preview(
     dpi: f32,
     color_mode: Option<ColorArg>,
 ) -> Result<()> {
+    let input_path = pdf_path.clone();
+    if is_bundle(&input_path) && pages.is_some() {
+        bail!("--pages is not used with a .S2E bundle");
+    }
+    let extracted = if is_bundle(&input_path) {
+        Some(extract_bundle(&input_path)?)
+    } else {
+        None
+    };
+    let pdf_path = extracted
+        .as_ref()
+        .map_or_else(|| input_path.clone(), |(_, pdf, _)| pdf.clone());
     let pdf = PdfDoc::open(&pdf_path)?;
     // Build the book exactly as `convert` would: the preview must show the real
     // output crops, not a lower-resolution version. `dpi` only affects the PDF
@@ -433,16 +490,44 @@ fn preview(
     if let Some(mode) = color_mode {
         options.color_mode = mode.into();
     }
+    if let Some((_, _, project)) = &extracted {
+        options = project.settings.to_options();
+        if let Some(mode) = color_mode {
+            options.color_mode = mode.into();
+        }
+    }
     let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
 
-    let mut document = detect_pages(&pdf, &options, selection.as_ref())?;
-    fill_metadata(&mut document, &pdf_path);
+    let mut document = match &extracted {
+        Some((_, _, project)) => project.doc.clone(),
+        None => detect_pages(&pdf, &options, selection.as_ref())?,
+    };
+    fill_metadata(&mut document, &input_path);
 
     let crops = render_all(&pdf, &document, &options)?;
     let book = build_epub(&document, &crops)?;
     let preview = score2ebook_ui::Preview::new(pdf, document, book, dpi);
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     preview.serve(addr)
+}
+
+/// Extracts a `.S2E` bundle into a per-process temp directory. The caller keeps
+/// the directory alive for as long as the PDF is open.
+fn extract_bundle(path: &Path) -> Result<(PathBuf, PathBuf, Project)> {
+    let (bytes, project) = score2ebook_core::bundle::read_bundle(path)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let dir = std::env::temp_dir().join(format!("score2ebook-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let pdf = dir.join("source.pdf");
+    std::fs::write(&pdf, bytes)?;
+    Ok((dir, pdf, project))
+}
+
+fn is_bundle(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("s2e"))
 }
 
 fn fill_metadata(document: &mut Document, pdf_path: &Path) {
