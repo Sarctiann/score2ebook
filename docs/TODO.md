@@ -121,10 +121,6 @@ use it for the checks above instead of loading the EPUB on the device.
 
 ## App — left for later
 
-- [ ] A toggle in the preview group, after the font size, that binds the
-      light/dark theme to the EPUB result (the reading pane), not just the app
-      chrome.
-- [ ] Invert the eye and pencil icons of the preview/edit switch.
 - [ ] Start screen for the editor: pick the source PDF, the page range and the
       destination inside the app instead of relying on the CLI's `--pages`,
       `--project` and `--out`.

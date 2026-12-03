@@ -59,6 +59,49 @@ function applyTheme(choice, persist) {
   if (persist) writeThemeChoice(choice);
 }
 
+function readReadingTheme() {
+  const match = document.cookie.match(/(?:^|; )s2e-reading-theme=(light|dark)/);
+  return match ? match[1] : "light";
+}
+
+function writeReadingTheme(choice) {
+  document.cookie = `s2e-reading-theme=${choice}; path=/; max-age=31536000; SameSite=Lax`;
+}
+
+const SUN_ICON =
+  '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+const MOON_ICON =
+  '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+function updateReadingThemeButton() {
+  const dark = readReadingTheme() === "dark";
+  const button = $("reading-theme");
+  button.innerHTML = dark ? SUN_ICON : MOON_ICON;
+  button.title = dark ? "Light result" : "Dark result";
+  button.setAttribute("aria-label", button.title);
+  button.classList.toggle("active", dark);
+}
+
+function applyReadingTheme() {
+  const doc = $("epub").contentDocument;
+  if (!doc || !doc.head) return;
+  const dark = readReadingTheme() === "dark";
+  let style = doc.getElementById("s2e-reading-theme");
+  if (!dark) {
+    style?.remove();
+    return;
+  }
+  if (!style) {
+    style = doc.createElement("style");
+    style.id = "s2e-reading-theme";
+    doc.head.append(style);
+  }
+  style.textContent =
+    "html, body { background: #141414; color: #e8e4dc; }" +
+    "h1, h2, h3, h4, p, li, aside, td { color: #e8e4dc !important; }" +
+    "img { opacity: .94; }";
+}
+
 function readReadingStyle() {
   const family =
     (document.cookie.match(/(?:^|; )s2e-font-family=(serif|sans-serif|monospace)/) || [])[1] ||
@@ -97,6 +140,13 @@ async function boot() {
       if (readThemeChoice() === "auto") applyTheme("auto", false);
     });
 
+  updateReadingThemeButton();
+  $("reading-theme").onclick = () => {
+    writeReadingTheme(readReadingTheme() === "dark" ? "light" : "dark");
+    updateReadingThemeButton();
+    applyReadingTheme();
+  };
+
   const reading = readReadingStyle();
   $("font-family").value = reading.family;
   $("font-size").value = reading.size;
@@ -110,6 +160,7 @@ async function boot() {
   };
   $("epub").addEventListener("load", () => {
     applyReadingStyle();
+    applyReadingTheme();
     wirePreview();
   });
 
@@ -124,8 +175,8 @@ async function boot() {
     link.title = editing ? "Preview" : "Edit";
     link.setAttribute("aria-label", editing ? "Preview" : "Edit");
     link.innerHTML = editing
-      ? '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>'
-      : '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+      ? '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>'
+      : '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>';
     $("export-preview").hidden = editing;
     $("export-preview").onclick = () => exportBook();
   }
