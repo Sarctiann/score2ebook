@@ -108,3 +108,47 @@ fn crop_is_not_blank() {
     let dark = img.data.iter().filter(|&&p| p < 128).count();
     assert!(dark > 50, "only {dark} dark pixels");
 }
+
+#[test]
+fn colour_rendering_keeps_the_colour() {
+    let f = common::build_fixture(common::FixtureKind::ColorPatch);
+    let doc = PdfDoc::open(f.path()).unwrap();
+    // The fixture paints x 100..300, y(bottom) 700..800: top-origin 42..142.
+    let rect = score2ebook_core::model::Rect::new(110.0, 52.0, 290.0, 132.0);
+
+    let rgb =
+        score2ebook_core::render::render_region_color(&doc, 0, rect, 0.0, 400, 150.0).unwrap();
+    let first = &rgb.data[..3];
+    assert!(
+        first[0] > 200 && first[1] < 60 && first[2] < 60,
+        "the red patch lost its colour: {first:?}"
+    );
+
+    let gray = render_region(&doc, 0, rect, 0.0, 400, 150.0).unwrap();
+    let first = gray.data[0];
+    assert!(
+        gray.data.iter().all(|&value| value == first) && first < 200,
+        "red must flatten to one gray value, got {first}"
+    );
+}
+
+#[test]
+fn png_colour_type_follows_the_image() {
+    let gray = score2ebook_core::render::Image::Gray(score2ebook_core::pdf::Gray8 {
+        width: 1,
+        height: 1,
+        data: vec![128],
+    })
+    .encode_png()
+    .unwrap();
+    assert_eq!(gray[25], 0, "grayscale PNG colour type");
+
+    let rgb = score2ebook_core::render::Image::Rgb(score2ebook_core::pdf::Rgb8 {
+        width: 1,
+        height: 1,
+        data: vec![255, 0, 0],
+    })
+    .encode_png()
+    .unwrap();
+    assert_eq!(rgb[25], 2, "RGB PNG colour type");
+}

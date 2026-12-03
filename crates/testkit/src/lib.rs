@@ -33,6 +33,8 @@ pub enum FixtureKind {
     /// Two staves whose x ranges barely overlap, with a barline only under the
     /// lower one: it must not join them.
     TwoStavesBarOutsideOverlap,
+    /// A solid red rectangle a crop can colour-check.
+    ColorPatch,
     /// A single page-wide horizontal rule and nothing else.
     Rule,
     /// Two columns split by a 25 pt gutter.
@@ -244,6 +246,9 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             staff(&mut content, 40.0, 300.0, 300.0);
             staff(&mut content, 200.0, 440.0, 420.0);
             vrule(&mut content, 360.0, 328.0, 420.0);
+        }
+        FixtureKind::ColorPatch => {
+            content.push_str("1 0 0 rg 100 700 200 100 re f\n");
         }
         FixtureKind::Rule => {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);

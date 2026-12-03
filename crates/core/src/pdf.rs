@@ -37,6 +37,14 @@ pub struct Gray8 {
     pub data: Vec<u8>,
 }
 
+/// Three bytes per pixel, row-major, no padding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rgb8 {
+    pub width: u32,
+    pub height: u32,
+    pub data: Vec<u8>,
+}
+
 impl PdfDoc {
     pub fn open(path: &Path) -> Result<Self> {
         Ok(Self {
@@ -94,7 +102,7 @@ impl Page {
     }
 
     pub fn pixmap(&self, matrix: [f32; 6]) -> Result<Gray8> {
-        let pixmap = self.render(matrix)?;
+        let pixmap = self.render(matrix, Colorspace::device_gray())?;
         let width = pixmap.width();
         let height = pixmap.height();
         let stride = pixmap.stride() as usize;
@@ -113,25 +121,34 @@ impl Page {
         })
     }
 
+    /// RGB version of `pixmap`; the caller owns the colour math.
+    pub fn pixmap_color(&self, matrix: [f32; 6]) -> Result<Rgb8> {
+        let pixmap = self.render(matrix, Colorspace::device_rgb())?;
+        let width = pixmap.width();
+        let height = pixmap.height();
+        let stride = pixmap.stride() as usize;
+        let samples = pixmap.samples();
+        let row_bytes = width as usize * 3;
+
+        let mut data = Vec::with_capacity(row_bytes * height as usize);
+        for row in 0..height as usize {
+            let start = row * stride;
+            data.extend_from_slice(&samples[start..start + row_bytes]);
+        }
+
+        Ok(Rgb8 {
+            width,
+            height,
+            data,
+        })
+    }
+
     /// Renders `matrix` and keeps only the top-left `width` x `height` pixels,
     /// which is where a translated region lands. MuPDF always rasterises the
     /// whole page bounding box, so cropping is the caller's job.
     pub fn pixmap_region(&self, matrix: [f32; 6], width: u32, height: u32) -> Result<Gray8> {
-        let pixmap = self.render(matrix)?;
-        let (origin_x, origin_y) = pixmap.origin();
-        let left = (-origin_x).max(0) as u32;
-        let top = (-origin_y).max(0) as u32;
-
-        if left >= pixmap.width() || top >= pixmap.height() || width == 0 || height == 0 {
-            anyhow::bail!(
-                "crop starts outside the rendered page (origin {origin_x},{origin_y}, page {}x{})",
-                pixmap.width(),
-                pixmap.height()
-            );
-        }
-
-        let width = width.min(pixmap.width() - left);
-        let height = height.min(pixmap.height() - top);
+        let pixmap = self.render(matrix, Colorspace::device_gray())?;
+        let (left, top, width, height) = region_window(&pixmap, width, height)?;
 
         let stride = pixmap.stride() as usize;
         let samples = pixmap.samples();
@@ -149,7 +166,34 @@ impl Page {
         })
     }
 
-    fn render(&self, matrix: [f32; 6]) -> Result<mupdf::Pixmap> {
+    /// RGB version of `pixmap_region`.
+    pub fn pixmap_region_color(
+        &self,
+        matrix: [f32; 6],
+        width: u32,
+        height: u32,
+    ) -> Result<Rgb8> {
+        let pixmap = self.render(matrix, Colorspace::device_rgb())?;
+        let (left, top, width, height) = region_window(&pixmap, width, height)?;
+
+        let stride = pixmap.stride() as usize;
+        let samples = pixmap.samples();
+        let row_bytes = width as usize * 3;
+
+        let mut data = Vec::with_capacity(row_bytes * height as usize);
+        for row in 0..height as usize {
+            let start = (top as usize + row) * stride + left as usize * 3;
+            data.extend_from_slice(&samples[start..start + row_bytes]);
+        }
+
+        Ok(Rgb8 {
+            width,
+            height,
+            data,
+        })
+    }
+
+    fn render(&self, matrix: [f32; 6], colorspace: Colorspace) -> Result<mupdf::Pixmap> {
         // The page box may not start at the origin. The translation has to be
         // scaled by the matrix's linear part, or a scaled page renders offset.
         let (ox, oy) = self.origin;
@@ -161,9 +205,7 @@ impl Page {
             matrix[4] - (matrix[0] * ox + matrix[2] * oy),
             matrix[5] - (matrix[1] * ox + matrix[3] * oy),
         );
-        Ok(self
-            .inner
-            .to_pixmap(&ctm, &Colorspace::device_gray(), false, false)?)
+        Ok(self.inner.to_pixmap(&ctm, &colorspace, false, false)?)
     }
 
     /// Native resolution of the page's largest image, in dots per inch.
@@ -197,4 +239,30 @@ impl Page {
             .fold(0.0_f32, f32::max);
         Ok((largest / page_area).min(1.0))
     }
+}
+
+/// Where a translated region lands in the rendered page, clipped to it.
+fn region_window(
+    pixmap: &mupdf::Pixmap,
+    width: u32,
+    height: u32,
+) -> Result<(u32, u32, u32, u32)> {
+    let (origin_x, origin_y) = pixmap.origin();
+    let left = (-origin_x).max(0) as u32;
+    let top = (-origin_y).max(0) as u32;
+
+    if left >= pixmap.width() || top >= pixmap.height() || width == 0 || height == 0 {
+        anyhow::bail!(
+            "crop starts outside the rendered page (origin {origin_x},{origin_y}, page {}x{})",
+            pixmap.width(),
+            pixmap.height()
+        );
+    }
+
+    Ok((
+        left,
+        top,
+        width.min(pixmap.width() - left),
+        height.min(pixmap.height() - top),
+    ))
 }

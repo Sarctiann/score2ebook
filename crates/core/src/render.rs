@@ -1,13 +1,34 @@
 //! Rendering a region to an 8-bit grayscale crop.
 
 use anyhow::{Context, Result};
-use image::{GrayImage, ImageFormat};
+use image::{GrayImage, ImageFormat, RgbImage};
 
 use crate::model::Rect;
-use crate::pdf::{Gray8, PdfDoc};
+use crate::pdf::{Gray8, PdfDoc, Rgb8};
 
 /// No upscaling beyond this factor on top of native.
 const MAX_UPSCALE: f32 = 1.5;
+
+/// Kaleido 3 panels wash colours out; pre-boost saturation around luminance and
+/// add a little contrast. Neutral greys stay neutral.
+const KALEIDO_SATURATION: f32 = 1.40;
+const KALEIDO_CONTRAST: f32 = 1.08;
+
+/// A rendered crop or figure, before it becomes a PNG.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Image {
+    Gray(Gray8),
+    Rgb(Rgb8),
+}
+
+impl Image {
+    pub fn encode_png(&self) -> Result<Vec<u8>> {
+        match self {
+            Image::Gray(image) => encode_png(image),
+            Image::Rgb(image) => encode_png_rgb(image),
+        }
+    }
+}
 
 pub fn render_region(
     pdf: &PdfDoc,
@@ -17,6 +38,33 @@ pub fn render_region(
     target_width_px: u32,
     native_dpi: f32,
 ) -> Result<Gray8> {
+    let (matrix, width_px, height_px) =
+        region_geometry(rect, angle_deg, target_width_px, native_dpi);
+    pdf.page(page)?.pixmap_region(matrix, width_px, height_px)
+}
+
+/// Colour version of `render_region`.
+pub fn render_region_color(
+    pdf: &PdfDoc,
+    page: usize,
+    rect: Rect,
+    angle_deg: f32,
+    target_width_px: u32,
+    native_dpi: f32,
+) -> Result<Rgb8> {
+    let (matrix, width_px, height_px) =
+        region_geometry(rect, angle_deg, target_width_px, native_dpi);
+    pdf.page(page)?
+        .pixmap_region_color(matrix, width_px, height_px)
+}
+
+/// Matrix and pixel size for one region, shared by the gray and colour renders.
+fn region_geometry(
+    rect: Rect,
+    angle_deg: f32,
+    target_width_px: u32,
+    native_dpi: f32,
+) -> (Matrix, u32, u32) {
     let native_width = rect.width() * native_dpi / 72.0;
     let wanted = (target_width_px as f32).min(native_width * MAX_UPSCALE);
     let scale = (wanted / rect.width()).max(0.01);
@@ -34,8 +82,7 @@ pub fn render_region(
 
     let width_px = (width_pt * scale).round().max(1.0) as u32;
     let height_px = (height_pt * scale).round().max(1.0) as u32;
-
-    pdf.page(page)?.pixmap_region(matrix, width_px, height_px)
+    (matrix, width_px, height_px)
 }
 
 /// Crops one region out of a page rasterised once at `scale`. Rendering the
@@ -65,11 +112,7 @@ pub fn crop_from_page(
         data.extend_from_slice(&page.data[start..start + width as usize]);
     }
 
-    let native_width = rect.width() * native_dpi / 72.0;
-    let target = (target_width_px as f32)
-        .min(native_width * MAX_UPSCALE)
-        .max(1.0)
-        .round() as u32;
+    let target = crop_target(rect, target_width_px, native_dpi);
 
     if target == width {
         return Ok(Gray8 {
@@ -96,12 +139,96 @@ pub fn crop_from_page(
     })
 }
 
+/// Colour version of `crop_from_page`.
+pub fn crop_from_page_color(
+    page: &Rgb8,
+    scale: f32,
+    rect: Rect,
+    target_width_px: u32,
+    native_dpi: f32,
+) -> Result<Rgb8> {
+    let x0 = (rect.x0 * scale).floor().max(0.0) as u32;
+    let y0 = (rect.y0 * scale).floor().max(0.0) as u32;
+    let x1 = (rect.x1 * scale).ceil().min(page.width as f32) as u32;
+    let y1 = (rect.y1 * scale).ceil().min(page.height as f32) as u32;
+
+    if x1 <= x0 || y1 <= y0 {
+        anyhow::bail!("region {:?} is outside the page raster", rect);
+    }
+
+    let width = x1 - x0;
+    let height = y1 - y0;
+    let mut data = Vec::with_capacity(width as usize * height as usize * 3);
+    for row in 0..height {
+        let start = (((y0 + row) * page.width + x0) * 3) as usize;
+        data.extend_from_slice(&page.data[start..start + width as usize * 3]);
+    }
+
+    let target = crop_target(rect, target_width_px, native_dpi);
+
+    if target == width {
+        return Ok(Rgb8 {
+            width,
+            height,
+            data,
+        });
+    }
+
+    let image = RgbImage::from_raw(width, height, data)
+        .context("crop dimensions do not match its pixel data")?;
+    let resized_height = (height as f32 * target as f32 / width as f32).round().max(1.0) as u32;
+    let resized = image::imageops::resize(
+        &image,
+        target,
+        resized_height,
+        image::imageops::FilterType::Lanczos3,
+    );
+
+    Ok(Rgb8 {
+        width: resized.width(),
+        height: resized.height(),
+        data: resized.into_raw(),
+    })
+}
+
+fn crop_target(rect: Rect, target_width_px: u32, native_dpi: f32) -> u32 {
+    let native_width = rect.width() * native_dpi / 72.0;
+    (target_width_px as f32)
+        .min(native_width * MAX_UPSCALE)
+        .max(1.0)
+        .round() as u32
+}
+
 pub fn encode_png(img: &Gray8) -> Result<Vec<u8>> {
     let buffer = GrayImage::from_raw(img.width, img.height, img.data.clone())
         .context("crop dimensions do not match its pixel data")?;
     let mut out = Vec::new();
     buffer.write_to(&mut std::io::Cursor::new(&mut out), ImageFormat::Png)?;
     Ok(out)
+}
+
+pub fn encode_png_rgb(img: &Rgb8) -> Result<Vec<u8>> {
+    let buffer = RgbImage::from_raw(img.width, img.height, img.data.clone())
+        .context("crop dimensions do not match its pixel data")?;
+    let mut out = Vec::new();
+    buffer.write_to(&mut std::io::Cursor::new(&mut out), ImageFormat::Png)?;
+    Ok(out)
+}
+
+/// Boosts saturation around luminance and adds a mild contrast, so a colour
+/// e-ink panel shows something closer to the source. Greys stay grey.
+pub fn apply_kaleido(image: &mut Rgb8) {
+    for pixel in image.data.chunks_exact_mut(3) {
+        let r = pixel[0] as f32;
+        let g = pixel[1] as f32;
+        let b = pixel[2] as f32;
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        for (channel, value) in pixel.iter_mut().zip([r, g, b]) {
+            let saturated = luma + (value - luma) * KALEIDO_SATURATION;
+            let contrasted = (saturated - 128.0) * KALEIDO_CONTRAST + 128.0;
+            *channel = contrasted.clamp(0.0, 255.0).round() as u8;
+        }
+    }
 }
 
 type Matrix = [f32; 6];
@@ -129,4 +256,42 @@ pub(crate) fn compose(a: Matrix, b: Matrix) -> Matrix {
         b[0] * a[4] + b[2] * a[5] + b[4],
         b[1] * a[4] + b[3] * a[5] + b[5],
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spread(data: &[u8]) -> u8 {
+        data.iter().max().unwrap() - data.iter().min().unwrap()
+    }
+
+    #[test]
+    fn kaleido_boosts_a_muted_colour() {
+        let mut image = Rgb8 {
+            width: 1,
+            height: 1,
+            data: vec![140, 120, 110],
+        };
+        let before = spread(&image.data);
+        apply_kaleido(&mut image);
+        assert!(
+            spread(&image.data) > before,
+            "saturation must grow: {:?}",
+            image.data
+        );
+    }
+
+    #[test]
+    fn kaleido_keeps_neutral_grey_neutral() {
+        let mut image = Rgb8 {
+            width: 1,
+            height: 1,
+            data: vec![120, 120, 120],
+        };
+        apply_kaleido(&mut image);
+        let channel = image.data[0];
+        assert!(image.data.iter().all(|&value| value == channel));
+        assert!((channel as i16 - 120).abs() <= 2);
+    }
 }
