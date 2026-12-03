@@ -157,6 +157,10 @@ async function boot() {
   });
 
   if (state.meta.settings) fillSettings(state.meta.settings);
+  document.querySelectorAll("#settings input, #settings select").forEach((input) => {
+    input.addEventListener("input", updateSettingsButtons);
+    input.addEventListener("change", updateSettingsButtons);
+  });
   if (state.meta.editor) {
     $("settings-path").textContent = state.meta.settings_path || "(unavailable)";
     $("project-path").textContent = state.meta.project || "(none)";
@@ -773,10 +777,11 @@ function fillSettings(settings) {
       $("setting-divider-color").value = divider.color;
     }
   }
+  updateSettingsButtons();
 }
 
-async function saveSettings(persist = false) {
-  const settings = {
+function settingsFromForm() {
+  return {
     target_width_px: Number($("setting-width").value),
     dpi: Number($("setting-dpi").value),
     screen_px_height: Number($("setting-screen").value),
@@ -802,6 +807,36 @@ async function saveSettings(persist = false) {
       },
     },
   };
+}
+
+// Numbers come back from the server as f32, so compare with a tolerance.
+function sameSettings(left, right) {
+  if (!left || !right) return false;
+  const same = (a, b) => {
+    if (typeof a === "number" && typeof b === "number") {
+      return Math.abs(a - b) < 0.005;
+    }
+    if (a && b && typeof a === "object" && typeof b === "object") {
+      const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+      return [...keys].every((key) => same(a[key], b[key]));
+    }
+    return a === b;
+  };
+  return same(left, right);
+}
+
+function updateSettingsButtons() {
+  if (state.meta.read_only) return;
+  const current = settingsFromForm();
+  $("save-settings").disabled = sameSettings(current, state.meta.settings);
+  $("save-defaults").disabled = sameSettings(
+    current,
+    state.meta.saved_settings || state.meta.settings
+  );
+}
+
+async function saveSettings(persist = false) {
+  const settings = settingsFromForm();
   try {
     const data = await api("PUT", "/api/settings", settings);
     state.meta.settings = data.settings;
@@ -809,10 +844,12 @@ async function saveSettings(persist = false) {
     await selectPage(state.current);
     if (persist) {
       const saved = await api("POST", "/api/settings/save", {});
+      state.meta.saved_settings = saved.saved_settings;
       setStatus(`preferences saved to ${saved.path}`, "success");
     } else {
       setStatus("settings applied", "success");
     }
+    updateSettingsButtons();
   } catch (error) {
     setStatus(error.message, "error");
   }

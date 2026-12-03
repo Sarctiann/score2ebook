@@ -37,6 +37,8 @@ pub struct Editor {
     project_path: Option<PathBuf>,
     out_path: PathBuf,
     settings_path: Option<PathBuf>,
+    /// The preferences on disk, which "Save Settings" compares against.
+    saved: Settings,
     selection: Option<PageSelection>,
     revisions: HashMap<u32, u32>,
     crops: HashMap<(u32, u32, u32), Vec<u8>>,
@@ -51,13 +53,18 @@ impl Editor {
         project_path: Option<PathBuf>,
         out_path: PathBuf,
     ) -> Self {
+        let settings_path = score2ebook_core::project::settings_path();
+        let saved = settings_path
+            .as_deref()
+            .map_or_else(Settings::default, score2ebook_core::project::load_settings);
         Self {
             pdf,
             doc,
             settings,
             project_path,
             out_path,
-            settings_path: score2ebook_core::project::settings_path(),
+            settings_path,
+            saved,
             selection: None,
             revisions: HashMap::new(),
             crops: HashMap::new(),
@@ -72,6 +79,7 @@ impl Editor {
 
     /// Overrides where "Save Settings" writes the preferences.
     pub fn with_settings_path(mut self, path: PathBuf) -> Self {
+        self.saved = score2ebook_core::project::load_settings(&path);
         self.settings_path = Some(path);
         self
     }
@@ -144,6 +152,7 @@ impl Editor {
             "pages": pages,
             "presets": presets_json(),
             "settings": self.settings,
+            "saved_settings": self.saved,
             "project": self.project_path.as_ref().map(|path| path.display().to_string()),
             "output": self.out_path.display().to_string(),
             "settings_path": self.settings_path.as_ref().map(|path| path.display().to_string()),
@@ -596,12 +605,18 @@ impl Editor {
         self.crops.retain(|(page, _, _), _| *page != index);
     }
 
-    fn save_preferences(&self) -> Response {
-        let Some(path) = self.settings_path.as_ref() else {
+    fn save_preferences(&mut self) -> Response {
+        let Some(path) = self.settings_path.clone() else {
             return Response::text(500, "no preferences path");
         };
-        match score2ebook_core::project::save_settings(path, &self.settings) {
-            Ok(()) => Response::json(json!({ "path": path.display().to_string() })),
+        match score2ebook_core::project::save_settings(&path, &self.settings) {
+            Ok(()) => {
+                self.saved = self.settings.clone();
+                Response::json(json!({
+                    "path": path.display().to_string(),
+                    "saved_settings": self.saved,
+                }))
+            }
             Err(error) => Response::text(500, format!("saving preferences: {error:#}")),
         }
     }

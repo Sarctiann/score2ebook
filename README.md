@@ -79,8 +79,9 @@ Settings also carries the text style: line height plus one entry per role
 optional divider and a colour. A separate divider block sets the rule width,
 thickness and colour. Everything is written into the EPUB stylesheet.
 
-**Apply settings** updates the open project. **Save Settings** also stores the
-values in `$XDG_CONFIG_HOME/score2ebook/settings.json` (usually
+**Apply settings** stays disabled until the form differs from the project, and
+**Save Settings** until it differs from the stored preferences. Applying updates
+the open project; saving also stores the values in `$XDG_CONFIG_HOME/score2ebook/settings.json` (usually
 `~/.config/score2ebook/settings.json`), so the next project and later CLI runs
 start from them. `SCORE2EBOOK_CONFIG_DIR` overrides that directory.
 

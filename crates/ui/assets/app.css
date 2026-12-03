@@ -57,6 +57,8 @@ button {
   background: var(--surface); color: var(--text); cursor: pointer;
 }
 button:hover { background: var(--surface-alt); }
+button:disabled { opacity: .45; cursor: default; }
+button:disabled:hover { background: var(--surface); }
 button.active {
   background: var(--accent); color: var(--accent-text);
   border-color: var(--accent);

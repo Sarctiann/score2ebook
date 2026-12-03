@@ -306,6 +306,7 @@ fn save_settings_persists_preferences_outside_the_project() {
     let meta: serde_json::Value =
         serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
     assert_eq!(meta["settings_path"], prefs.display().to_string());
+    assert_eq!(meta["saved_settings"], meta["settings"]);
 
     let mut settings = meta["settings"].clone();
     settings["target_width_px"] = serde_json::json!(1234);
@@ -316,8 +317,19 @@ fn save_settings_persists_preferences_outside_the_project() {
     assert_eq!(response.status, 200);
     let saved: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
     assert_eq!(saved["path"], prefs.display().to_string());
+    assert_eq!(saved["saved_settings"]["target_width_px"], 1234);
 
     let stored: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&prefs).unwrap()).unwrap();
     assert_eq!(stored["target_width_px"], 1234);
+
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["saved_settings"]["target_width_px"], 1234);
+
+    // A fresh editor reads the stored preferences, so the form starts clean.
+    let mut fresh = editor.with_settings_path(prefs.clone());
+    let meta: serde_json::Value =
+        serde_json::from_slice(&fresh.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["saved_settings"], meta["settings"]);
 }
