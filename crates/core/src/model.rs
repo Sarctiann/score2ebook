@@ -104,6 +104,18 @@ pub enum RegionSource {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum ColorMode {
+    /// 8-bit grayscale, the default and the smallest output.
+    #[default]
+    Grayscale,
+    /// sRGB as the page renders it: tablets and monitors.
+    Srgb,
+    /// Pre-compensated for a Kaleido 3 colour e-ink panel.
+    Kaleido3,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum RegionKind {
     /// A system plus the notation hanging off it.
     #[default]

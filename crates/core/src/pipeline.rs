@@ -5,12 +5,17 @@ use anyhow::Result;
 use crate::classify::{classify, probe};
 use crate::columns::detect_columns;
 use crate::epub::{Chapter, ChapterItem, EpubBook};
-use crate::model::{BlockKind, Document, Meta, Page as ModelPage, PageKind, Rect, Region};
+use crate::model::{
+    BlockKind, ColorMode, Document, Meta, Page as ModelPage, PageKind, Rect, Region,
+};
 use crate::ocr;
-use crate::pdf::{Gray8, PdfDoc};
+use crate::pdf::{Gray8, PdfDoc, Rgb8};
 use crate::raster::page_raster;
 use crate::regions::{attach_captions, build_regions};
-use crate::render::{crop_from_page, encode_png, render_region};
+use crate::render::{
+    apply_kaleido, crop_from_page, crop_from_page_color, render_region,
+    render_region_color, Image,
+};
 use crate::scan;
 use crate::selection::PageSelection;
 use crate::staves::find_staves_with_band;
@@ -25,6 +30,7 @@ pub struct Options {
     pub dpi: f32,
     pub target_width_px: u32,
     pub screen_px_height: u32,
+    pub color_mode: ColorMode,
 }
 
 impl Default for Options {
@@ -33,6 +39,7 @@ impl Default for Options {
             dpi: 300.0,
             target_width_px: 1400,
             screen_px_height: 1872,
+            color_mode: ColorMode::Grayscale,
         }
     }
 }
@@ -155,7 +162,7 @@ pub fn detect_pages(
     })
 }
 
-pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u32, Gray8)>> {
+pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u32, Image)>> {
     let mut crops = Vec::new();
     let mut id = 0u32;
 
@@ -175,72 +182,117 @@ pub fn render_page_crops(
     pdf: &PdfDoc,
     page: &ModelPage,
     opts: &Options,
-) -> Result<Vec<Gray8>> {
+) -> Result<Vec<Image>> {
     if page.regions.is_empty() {
         return Ok(Vec::new());
     }
 
+    enum Pixels {
+        Gray(Gray8),
+        Rgb(Rgb8),
+    }
+
     let scale = opts.dpi / 72.0;
+    let scanned = page.kind == PageKind::Scanned;
+    let color = !scanned && opts.color_mode != ColorMode::Grayscale;
 
     // One page render for every crop on the page. Skewed systems still take the
     // per-region path, because their matrix is not an axis-aligned crop. Scans
-    // come from the deskewed canvas, already straight.
-    let (page_image, page_scale, native_dpi, scanned) = if page.kind == PageKind::Scanned {
+    // come from the deskewed canvas, already straight, and stay grayscale.
+    let (pixels, page_scale, native_dpi) = if scanned {
         let dpi = scan::image_dpi(pdf, page.index as usize)?;
         let raster = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
         (
-            Gray8 {
+            Pixels::Gray(Gray8 {
                 width: raster.width,
                 height: raster.height,
                 data: raster.data,
-            },
+            }),
             raster.scale,
             dpi,
-            true,
+        )
+    } else if color {
+        (
+            Pixels::Rgb(pdf.page(page.index as usize)?.pixmap_color([
+                scale, 0.0, 0.0, scale, 0.0, 0.0,
+            ])?),
+            scale,
+            opts.dpi,
         )
     } else {
         (
-            pdf.page(page.index as usize)?
-                .pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0])?,
+            Pixels::Gray(
+                pdf.page(page.index as usize)?
+                    .pixmap([scale, 0.0, 0.0, scale, 0.0, 0.0])?,
+            ),
             scale,
             opts.dpi,
-            false,
         )
     };
 
+    let kaleido = opts.color_mode == ColorMode::Kaleido3;
     let mut crops = Vec::new();
+
     for region in &page.regions {
         let angle = region
             .system_ids
             .first()
             .and_then(|index| page.systems.get(*index as usize))
             .map_or(0.0, |system| system.angle_deg);
+        let skewed = !scanned && angle.abs() > 0.01;
 
-        let image = if !scanned && angle.abs() > 0.01 {
-            render_region(
-                pdf,
-                page.index as usize,
-                region.rect,
-                angle,
-                opts.target_width_px,
-                opts.dpi,
-            )?
-        } else {
-            crop_from_page(
-                &page_image,
-                page_scale,
-                region.rect,
-                opts.target_width_px,
-                native_dpi,
-            )?
+        let image = match &pixels {
+            Pixels::Gray(page_image) => Image::Gray(if skewed {
+                render_region(
+                    pdf,
+                    page.index as usize,
+                    region.rect,
+                    angle,
+                    opts.target_width_px,
+                    opts.dpi,
+                )?
+            } else {
+                crop_from_page(
+                    page_image,
+                    page_scale,
+                    region.rect,
+                    opts.target_width_px,
+                    native_dpi,
+                )?
+            }),
+            Pixels::Rgb(page_image) => {
+                let mut rgb = if skewed {
+                    render_region_color(
+                        pdf,
+                        page.index as usize,
+                        region.rect,
+                        angle,
+                        opts.target_width_px,
+                        opts.dpi,
+                    )?
+                } else {
+                    crop_from_page_color(
+                        page_image,
+                        page_scale,
+                        region.rect,
+                        opts.target_width_px,
+                        native_dpi,
+                    )?
+                };
+                if kaleido {
+                    apply_kaleido(&mut rgb);
+                }
+                Image::Rgb(rgb)
+            }
         };
+
         crops.push(image);
     }
 
     Ok(crops)
 }
 
-pub fn build_epub(doc: &Document, crops: &[(u32, Gray8)]) -> Result<EpubBook> {
+pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
     let expected: usize = doc.pages.iter().map(|page| page.regions.len()).sum();
     if expected != crops.len() {
         anyhow::bail!(
@@ -311,7 +363,7 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Gray8)]) -> Result<EpubBook> {
                         .iter()
                         .find(|(id, _)| *id == crop_id)
                         .ok_or_else(|| anyhow::anyhow!("missing crop for region {crop_id}"))?;
-                    let png = encode_png(image)?;
+                    let png = image.encode_png()?;
                     current.items.push(ChapterItem::Image {
                         id: format!("r{crop_id}"),
                         png,
@@ -335,7 +387,10 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Gray8)]) -> Result<EpubBook> {
     })
 }
 
-pub fn cbz_pages(doc: &Document, crops: &[(u32, Gray8)]) -> Result<Vec<(String, Vec<u8>)>> {
+pub fn cbz_pages(
+    doc: &Document,
+    crops: &[(u32, Image)],
+) -> Result<Vec<(String, Vec<u8>)>> {
     let expected: usize = doc.pages.iter().map(|page| page.regions.len()).sum();
     if expected != crops.len() {
         anyhow::bail!(
@@ -346,6 +401,6 @@ pub fn cbz_pages(doc: &Document, crops: &[(u32, Gray8)]) -> Result<Vec<(String, 
 
     crops
         .iter()
-        .map(|(id, image)| Ok((format!("crop{id}"), encode_png(image)?)))
+        .map(|(id, image)| Ok((format!("crop{id}"), image.encode_png()?)))
         .collect()
 }

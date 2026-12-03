@@ -424,3 +424,36 @@ fn convert_writes_a_cbz_and_a_project_file() {
     assert!(project.exists());
     assert!(report.exists());
 }
+
+#[test]
+fn the_colour_mode_decides_the_png_type() {
+    let (dir, pdf) = write_fixture_to_dir();
+    let out = dir.path().join("book.epub");
+
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--color-mode",
+            "srgb",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let file = std::fs::File::open(&out).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    let mut colour_type = None;
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).unwrap();
+        if entry.name().starts_with("OEBPS/img/") && entry.name().ends_with(".png") {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+            colour_type = Some(bytes[25]);
+            break;
+        }
+    }
+    assert_eq!(colour_type, Some(2), "expected an RGB PNG");
+}

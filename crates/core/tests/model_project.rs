@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use score2ebook_core::model::*;
-use score2ebook_core::project::{Project, PROJECT_VERSION};
+use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
 
 fn sample_document() -> Document {
     Document {
@@ -73,6 +73,13 @@ fn a_region_without_kind_loads_as_a_score() {
     }"#;
     let region: Region = serde_json::from_str(json).unwrap();
     assert_eq!(region.kind, RegionKind::Score);
+}
+
+#[test]
+fn a_project_without_colour_mode_exports_grayscale() {
+    let json = r#"{"target_width_px": 1400, "dpi": 300.0, "screen_px_height": 1872}"#;
+    let settings: Settings = serde_json::from_str(json).unwrap();
+    assert_eq!(settings.color_mode, ColorMode::Grayscale);
 }
 
 #[test]

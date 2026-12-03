@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::model::Document;
+use crate::model::{ColorMode, Document};
 use crate::pipeline::Options;
 
 pub const PROJECT_VERSION: u32 = 1;
@@ -19,6 +19,7 @@ pub struct Settings {
     pub target_width_px: u32,
     pub dpi: f32,
     pub screen_px_height: u32,
+    pub color_mode: ColorMode,
 }
 
 impl Default for Settings {
@@ -27,6 +28,7 @@ impl Default for Settings {
             target_width_px: 1400,
             dpi: 300.0,
             screen_px_height: 1872,
+            color_mode: ColorMode::Grayscale,
         }
     }
 }
@@ -37,6 +39,7 @@ impl Settings {
             dpi: self.dpi,
             target_width_px: self.target_width_px,
             screen_px_height: self.screen_px_height,
+            color_mode: self.color_mode,
         }
     }
 }

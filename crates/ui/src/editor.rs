@@ -296,7 +296,7 @@ impl Editor {
             let image = images
                 .get(position)
                 .ok_or_else(|| anyhow::anyhow!("missing crop"))?;
-            encode_png(image)
+            image.encode_png()
         })();
 
         match rendered {

@@ -5,7 +5,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::write_epub;
-use score2ebook_core::model::Document;
+use score2ebook_core::model::{ColorMode, Document};
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, detect_pages, render_all, Options};
 use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
@@ -45,6 +45,9 @@ enum Command {
         /// Convert only these physical pages, e.g. 1-10 or 12,40,45-48.
         #[arg(long)]
         pages: Option<String>,
+        /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
+        #[arg(long, value_enum)]
+        color_mode: Option<ColorArg>,
         #[arg(long)]
         report: Option<PathBuf>,
     },
@@ -66,6 +69,9 @@ enum Command {
         target_width: Option<u32>,
         #[arg(long)]
         screen_height: Option<u32>,
+        /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
+        #[arg(long, value_enum)]
+        color_mode: Option<ColorArg>,
     },
     /// Open the desktop app (s2eUI); it asks for source and destination.
     Gui {
@@ -85,6 +91,9 @@ enum Command {
         /// DPI for the PDF page images in the left pane.
         #[arg(long, default_value_t = 110.0)]
         dpi: f32,
+        /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
+        #[arg(long, value_enum)]
+        color_mode: Option<ColorArg>,
     },
 }
 
@@ -93,6 +102,23 @@ enum Format {
     Epub,
     Cbz,
     Both,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ColorArg {
+    Grayscale,
+    Srgb,
+    Kaleido3,
+}
+
+impl From<ColorArg> for ColorMode {
+    fn from(value: ColorArg) -> Self {
+        match value {
+            ColorArg::Grayscale => ColorMode::Grayscale,
+            ColorArg::Srgb => ColorMode::Srgb,
+            ColorArg::Kaleido3 => ColorMode::Kaleido3,
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -117,6 +143,7 @@ fn run() -> Result<()> {
             project,
             reuse,
             pages,
+            color_mode,
             report: report_path,
         } => convert(
             pdf,
@@ -128,6 +155,7 @@ fn run() -> Result<()> {
             project,
             reuse,
             pages,
+            color_mode,
             report_path,
         ),
         Command::Edit {
@@ -139,6 +167,7 @@ fn run() -> Result<()> {
             dpi,
             target_width,
             screen_height,
+            color_mode,
         } => edit(
             pdf,
             project,
@@ -148,6 +177,7 @@ fn run() -> Result<()> {
             dpi,
             target_width,
             screen_height,
+            color_mode,
         ),
         Command::Gui { pdf, out } => gui(pdf, out),
         Command::Preview {
@@ -155,7 +185,8 @@ fn run() -> Result<()> {
             pages,
             port,
             dpi,
-        } => preview(pdf, pages, port, dpi),
+            color_mode,
+        } => preview(pdf, pages, port, dpi, color_mode),
     }
 }
 
@@ -170,6 +201,7 @@ fn convert(
     project_path: Option<PathBuf>,
     reuse: bool,
     pages: Option<String>,
+    color_mode: Option<ColorArg>,
     report_path: Option<PathBuf>,
 ) -> Result<()> {
     let doc = PdfDoc::open(&pdf_path)?;
@@ -201,6 +233,9 @@ fn convert(
     }
     if let Some(value) = screen_height {
         settings.screen_px_height = value;
+    }
+    if let Some(mode) = color_mode {
+        settings.color_mode = mode.into();
     }
     let options = settings.to_options();
 
@@ -262,6 +297,7 @@ fn edit(
     dpi: Option<f32>,
     target_width: Option<u32>,
     screen_height: Option<u32>,
+    color_mode: Option<ColorArg>,
 ) -> Result<()> {
     let project_path = project.unwrap_or_else(|| pdf_path.with_extension("score2ebook.json"));
     let out_path = out.unwrap_or_else(|| pdf_path.with_extension("epub"));
@@ -285,6 +321,9 @@ fn edit(
     }
     if let Some(value) = screen_height {
         settings.screen_px_height = value;
+    }
+    if let Some(mode) = color_mode {
+        settings.color_mode = mode.into();
     }
 
     let mut document = match reused {
@@ -378,12 +417,21 @@ fn find_gui_app() -> Result<PathBuf> {
     )
 }
 
-fn preview(pdf_path: PathBuf, pages: Option<String>, port: u16, dpi: f32) -> Result<()> {
+fn preview(
+    pdf_path: PathBuf,
+    pages: Option<String>,
+    port: u16,
+    dpi: f32,
+    color_mode: Option<ColorArg>,
+) -> Result<()> {
     let pdf = PdfDoc::open(&pdf_path)?;
     // Build the book exactly as `convert` would: the preview must show the real
     // output crops, not a lower-resolution version. `dpi` only affects the PDF
     // page images in the left pane.
-    let options = Options::default();
+    let mut options = Options::default();
+    if let Some(mode) = color_mode {
+        options.color_mode = mode.into();
+    }
     let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
 
     let mut document = detect_pages(&pdf, &options, selection.as_ref())?;
