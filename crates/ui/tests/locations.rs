@@ -14,6 +14,8 @@ fn page(index: u32, kind: PageKind) -> Page {
         absorbed_blocks: 0,
         absorbed: vec![],
         skew_deg: 0.0,
+        findings: Vec::new(),
+        review: score2ebook_core::model::ReviewStatus::Pending,
     }
 }
 

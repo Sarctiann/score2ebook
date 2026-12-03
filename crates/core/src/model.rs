@@ -138,6 +138,44 @@ pub struct Region {
     pub source: RegionSource,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewStatus {
+    /// Not looked at yet.
+    #[default]
+    Pending,
+    /// Opened in the editor or edited.
+    Visited,
+    /// The user checked it.
+    Resolved,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingKind {
+    /// An image placement or drawing cluster that looks like a photo or diagram.
+    PossibleFigure,
+    /// The page had systems but the region step kept none.
+    ZeroRegions,
+    /// A surviving text block whose centre sits inside a region.
+    TextInsideRegion,
+    /// A surviving text block that a region edge cuts through.
+    RegionClipsBlock,
+    /// A region whose height/width ratio is implausible for a staff.
+    RegionAspectOutlier,
+    /// A system that needs more deskew than a crop can hide.
+    AngleSpread,
+    /// A scanned block that starts lowercase next to a taller glyph.
+    MissingDropCap,
+}
+
+/// Why a page needs a human decision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Finding {
+    pub kind: FindingKind,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub index: u32,
@@ -155,6 +193,12 @@ pub struct Page {
     /// Deskew angle applied to a scanned page; zero for vector pages.
     #[serde(default)]
     pub skew_deg: f32,
+    /// Pages that need a human decision, computed at detection.
+    #[serde(default)]
+    pub findings: Vec<Finding>,
+    /// Where the user is in the review queue for this page.
+    #[serde(default)]
+    pub review: ReviewStatus,
 }
 
 /// Where a chapter starts and what its nav entry says.

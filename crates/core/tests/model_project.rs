@@ -50,6 +50,8 @@ fn sample_document() -> Document {
             absorbed_blocks: 0,
             absorbed: vec![],
             skew_deg: 0.0,
+            findings: Vec::new(),
+            review: score2ebook_core::model::ReviewStatus::Pending,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -161,6 +163,46 @@ fn a_project_without_skew_loads_with_zero() {
     let project = Project::load(&path).unwrap();
     assert_eq!(project.doc.pages[0].skew_deg, 0.0);
     assert!(project.doc.pages[0].absorbed.is_empty());
+}
+
+#[test]
+fn findings_and_review_status_round_trip_and_old_projects_default_them() {
+    let mut doc = sample_document();
+    doc.pages[0].findings.push(Finding {
+        kind: FindingKind::PossibleFigure,
+        detail: "2 candidates".to_owned(),
+    });
+    doc.pages[0].review = ReviewStatus::Visited;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = project_path(dir.path());
+    Project {
+        version: PROJECT_VERSION,
+        doc,
+        settings: Default::default(),
+        ui: Default::default(),
+    }
+    .save(&path)
+    .unwrap();
+    let back = Project::load(&path).unwrap();
+    assert_eq!(back.doc.pages[0].findings.len(), 1);
+    assert_eq!(back.doc.pages[0].review, ReviewStatus::Visited);
+
+    let old = dir.path().join("old.json");
+    std::fs::write(
+        &old,
+        r#"{
+          "version": 1,
+          "doc": {"source": "", "meta": {"title": "T", "author": null}, "pages": [{
+            "index": 0, "size": [595.0, 842.0], "kind": "vector", "columns": [],
+            "text": [], "systems": [], "regions": [], "absorbed_blocks": 0
+          }]}
+        }"#,
+    )
+    .unwrap();
+    let old = Project::load(&old).unwrap();
+    assert!(old.doc.pages[0].findings.is_empty());
+    assert_eq!(old.doc.pages[0].review, ReviewStatus::Pending);
 }
 
 #[test]

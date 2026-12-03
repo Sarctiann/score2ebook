@@ -210,6 +210,8 @@ pub fn detect_pages(
             absorbed_blocks,
             absorbed: dropped,
             skew_deg,
+            findings: Vec::new(),
+            review: crate::model::ReviewStatus::Pending,
         };
 
         // A book's first page is its cover: one image, never cropped text.
@@ -238,6 +240,7 @@ pub fn detect_pages(
 
     crate::furniture::drop_page_furniture(&mut pages);
     let chapters = crate::chapters::marks(&pages);
+    crate::review::attach_invariants(&mut pages);
 
     Ok(Document {
         source: String::new(),

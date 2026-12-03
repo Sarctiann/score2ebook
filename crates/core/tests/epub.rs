@@ -221,6 +221,8 @@ fn semantic_blocks_render_as_semantic_html() {
             absorbed_blocks: 0,
             absorbed: Vec::new(),
             skew_deg: 0.0,
+            findings: Vec::new(),
+            review: score2ebook_core::model::ReviewStatus::Pending,
         }],
         chapters: Vec::new(),
     };

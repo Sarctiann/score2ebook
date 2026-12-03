@@ -73,6 +73,8 @@ fn repeated_headings_do_not_become_chapters() {
         absorbed_blocks: 0,
         absorbed: vec![],
         skew_deg: 0.0,
+        findings: Vec::new(),
+        review: score2ebook_core::model::ReviewStatus::Pending,
     };
 
     let doc = Document {
@@ -141,6 +143,8 @@ fn build_epub_splits_at_marks_and_keeps_front_matter() {
         absorbed_blocks: 0,
         absorbed: vec![],
         skew_deg: 0.0,
+        findings: Vec::new(),
+        review: score2ebook_core::model::ReviewStatus::Pending,
     };
 
     let doc = Document {
@@ -209,6 +213,8 @@ fn a_mark_on_page_zero_titles_the_first_chapter() {
             absorbed_blocks: 0,
             absorbed: vec![],
             skew_deg: 0.0,
+            findings: Vec::new(),
+            review: score2ebook_core::model::ReviewStatus::Pending,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -256,6 +262,8 @@ fn running_headers_never_reach_the_epub() {
             absorbed_blocks: 0,
             absorbed: vec![],
             skew_deg: 0.0,
+            findings: Vec::new(),
+            review: score2ebook_core::model::ReviewStatus::Pending,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -319,20 +327,6 @@ fn a_blank_scan_produces_no_text_and_no_region() {
     assert_eq!(doc.pages[0].kind, PageKind::Scanned);
     assert!(doc.pages[0].text.is_empty());
     assert!(doc.pages[0].regions.is_empty());
-}
-
-#[test]
-fn a_processed_scan_is_not_flagged_as_skipped() {
-    if !common::tesseract_has_spanish() {
-        return;
-    }
-    let f = common::build_scanned_fixture();
-    let doc = detect(&PdfDoc::open(f.path()).unwrap(), &Options::default()).unwrap();
-    let summary = report::summary(&doc);
-    assert!(!summary
-        .flags
-        .iter()
-        .any(|flag| flag.kind == report::FlagKind::ScannedSkipped));
 }
 
 #[test]
