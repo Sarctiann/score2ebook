@@ -41,6 +41,7 @@ fn collect(pages: &[Page], ignored: impl Fn(&str) -> bool) -> Vec<ChapterMark> {
                 .filter(|block| block.kind == BlockKind::Heading)
                 .filter(|block| !ignored(&normalise(&block.text)))
                 .map(|block| block.text.trim())
+                .map(clean_title)
                 .filter(|title| !title.is_empty())
                 .map(str::to_owned)
                 .collect();
@@ -51,6 +52,15 @@ fn collect(pages: &[Page], ignored: impl Fn(&str) -> bool) -> Vec<ChapterMark> {
             })
         })
         .collect()
+}
+
+/// Drops a decorative ampersand that sits before some part titles. It belongs
+/// to the page furniture, not to the title the reader navigates by.
+fn clean_title(title: &str) -> &str {
+    match title.strip_prefix('&') {
+        Some(rest) => rest.trim_start(),
+        None => title,
+    }
 }
 
 fn normalise(text: &str) -> String {

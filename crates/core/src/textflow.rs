@@ -217,7 +217,11 @@ fn line_text(words: &[Word], large: bool) -> String {
         .collect();
     let mut sorted = gaps.clone();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let threshold = sorted[sorted.len() / 2] * 2.0;
+    // Word gaps run 2-2.5x the letter gaps, but the rebuild transiently narrows
+    // some of them (a capital A followed by D, say). Halfway above the letter
+    // gap is enough to tell them apart; twice the median put real word gaps on
+    // the wrong side in `TEORÍA DEL JAZZ`.
+    let threshold = sorted[sorted.len() / 2] * 1.5;
 
     let mut text = String::new();
     for (index, word) in words.iter().enumerate() {

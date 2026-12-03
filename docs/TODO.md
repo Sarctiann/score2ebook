@@ -38,9 +38,6 @@ where it is specified.
 
 - [ ] Recheck the index (physical pages 3-4) and other multi-column pages: the
       dedication's drop cap is fixed, but the index has not been read.
-- [ ] Physical page 9: the two-line letter-spaced title comes out as
-      `Nota ysobre la terminología` plus a separate paragraph, from the
-      letter-spacing rebuild. The drop cap `L` is fixed.
 
 ## Chapter titles
 
@@ -52,9 +49,6 @@ where it is specified.
 - [ ] Chapter 12 (printed pages 259–260) is scanned and its OCR heading does not
       reach the nav; the full conversion skips from CAPÍTULO ONCE to CAPÍTULO
       TRECE. Check the scan's text and heading on those pages.
-- [ ] Cosmetic: the cover title loses the space (`TEORÍADEL JAZZ`) and the
-      glossary title keeps its leading `&`. Both come from the letter-spacing
-      rebuild and the page furniture; clean them in `chapters::collect`.
 
 ## Quality checks on the converted book
 
@@ -109,10 +103,6 @@ use it for the checks above instead of loading the EPUB on the device.
 
 ## Detection parameters and crop rules
 
-- [ ] Chord symbols are sliced by the top edge (physical page 62,
-      `Ejemplo 3-42`): the fixed 1.5-staff-height cap sits inside the symbols,
-      which are ink here and not text blocks. Extend over contiguous ink up to a
-      bounded reach, stopping at a blank band or a block that must stay text.
 - [ ] Crops sometimes leave out part of the system. The fix is parameterised
       engine geometry (margin x, margin y, vertical and horizontal bounds), not
       more ad-hoc rules.

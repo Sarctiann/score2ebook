@@ -92,3 +92,12 @@ fn legacy_marks_ignore_repeated_headings() {
         ]
     );
 }
+
+#[test]
+fn a_decorative_ampersand_does_not_enter_the_nav_title() {
+    let pages = vec![page(
+        0,
+        vec![block("& TERMINOLOGÍA, JERGA", BlockKind::Heading, 40.0)],
+    )];
+    assert_eq!(marks(&pages)[0].title, "TERMINOLOGÍA, JERGA");
+}

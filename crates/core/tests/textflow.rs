@@ -539,3 +539,29 @@ fn a_title_letter_of_normal_size_is_not_a_drop_cap() {
     );
     assert_eq!(title.kind, BlockKind::Subheading, "{:?}", blocks);
 }
+
+#[test]
+fn a_word_gap_barely_wider_than_a_letter_gap_still_splits_words() {
+    // Real page: letter gaps ~7.8 pt, word gaps ~15.5 pt, so the word gap is
+    // just under twice the letter gap. The title must not lose its spaces.
+    let mut words = Vec::new();
+    let mut x = 40.0;
+    for token in ["T", "E", "O", "R", "Í", "A"] {
+        words.push(word(token, x, x + 10.0, 40.0, 62.0));
+        x += 17.8;
+    }
+    x += 15.5 - 7.8;
+    for token in ["D", "E", "L"] {
+        words.push(word(token, x, x + 10.0, 40.0, 62.0));
+        x += 17.8;
+    }
+    words.extend(body(100.0));
+    words.extend(body(120.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    let heading = blocks
+        .iter()
+        .find(|block| block.kind == BlockKind::Heading)
+        .expect("the title is a heading");
+    assert_eq!(heading.text, "TEORÍA DEL");
+}
