@@ -333,3 +333,45 @@ fn save_settings_persists_preferences_outside_the_project() {
         serde_json::from_slice(&fresh.respond("GET", "/api/meta", &[]).body).unwrap();
     assert_eq!(meta["saved_settings"], meta["settings"]);
 }
+
+#[test]
+fn an_automatic_figure_can_be_deleted_and_restores_its_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FullPagePhoto);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    );
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    assert_eq!(page["regions"].as_array().unwrap().len(), 1);
+    let absorbed_before = page["absorbed"].as_array().unwrap().len();
+
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/regions", b"[]")
+            .status,
+        200
+    );
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    assert!(page["regions"].as_array().unwrap().is_empty());
+    assert_eq!(page["absorbed"].as_array().unwrap().len(), 0);
+    assert_eq!(absorbed_before, 0, "a photo with a caption absorbs no text");
+    assert!(
+        page["text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|block| block["text"].as_str().unwrap().contains("Una foto")),
+        "the caption comes back as text"
+    );
+}
