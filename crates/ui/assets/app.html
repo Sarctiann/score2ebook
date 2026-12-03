@@ -47,7 +47,6 @@
       <button data-theme-choice="light" title="Light">&#9728;</button>
       <button data-theme-choice="dark" title="Dark">&#9790;</button>
     </div>
-    <span class="spacer"></span>
     <button id="export" class="edit-only">Export</button>
   </header>
   <div id="workspace">
@@ -68,12 +67,11 @@
         </div>
       </section>
     </main>
-    <aside id="sidebar" class="edit-only" hidden>
+    <aside id="sidebar" class="edit-only">
+      <div class="sidebar-inner">
       <nav class="tabs">
         <button data-tab="text" class="active">Text</button>
         <button data-tab="settings">Settings</button>
-        <span class="spacer"></span>
-        <button id="sidebar-close" title="Close">&times;</button>
       </nav>
       <div id="text" class="tab"></div>
       <div id="settings" class="tab" hidden>
@@ -93,6 +91,7 @@
         </div>
         <p class="hint">Re-detect discards manual edits.</p>
         <p class="hint" id="paths"></p>
+      </div>
       </div>
     </aside>
   </div>

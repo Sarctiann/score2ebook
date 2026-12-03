@@ -24,16 +24,19 @@ async function api(method, url, body) {
   return type.includes("json") ? response.json() : response;
 }
 
-function setStatus(text, isError = false) {
+function setStatus(text, level = "info") {
   if (!text) return;
   const toast = document.createElement("div");
-  toast.className = "toast" + (isError ? " error" : "");
+  toast.className = `toast ${level}`;
   toast.textContent = text;
   $("toasts").append(toast);
-  setTimeout(() => {
-    toast.classList.add("hide");
-    setTimeout(() => toast.remove(), 300);
-  }, isError ? 6000 : 3000);
+  setTimeout(
+    () => {
+      toast.classList.add("hide");
+      setTimeout(() => toast.remove(), 300);
+    },
+    level === "error" ? 6000 : level === "warn" ? 4500 : 3000
+  );
 }
 
 function readThemeChoice() {
@@ -170,7 +173,6 @@ function bindEditor() {
   $("delete").onclick = () => deleteSelected();
   $("export").onclick = () => exportBook();
   $("sidebar-toggle").onclick = () => toggleSidebar();
-  $("sidebar-close").onclick = () => toggleSidebar(false);
   $("save-settings").onclick = () => saveSettings();
   $("redetect").onclick = () => redetect();
 
@@ -190,7 +192,12 @@ function bindEditor() {
 
 function toggleSidebar(force) {
   const sidebar = $("sidebar");
-  sidebar.hidden = force === undefined ? !sidebar.hidden : !force;
+  const open =
+    force === undefined ? !sidebar.classList.contains("open") : force;
+  sidebar.classList.toggle("open", open);
+  const toggle = $("sidebar-toggle");
+  toggle.textContent = open ? "\u00d7" : "\u22ef";
+  toggle.title = open ? "Close inspector" : "Inspector";
 }
 
 function showTab(name) {
@@ -230,7 +237,7 @@ async function selectPage(index) {
     renderPreview();
     setStatus("");
   } catch (error) {
-    setStatus(error.message, true);
+    setStatus(error.message, "error");
   }
 }
 
@@ -317,7 +324,7 @@ function jump(pageNumber) {
   if (known) {
     selectPage(index);
   } else {
-    setStatus(`page ${pageNumber} is not loaded`, true);
+    setStatus(`page ${pageNumber} is not loaded`, "error");
   }
 }
 
@@ -487,9 +494,9 @@ async function saveRegions() {
     renderOverlays();
     renderText();
     renderPreview();
-    setStatus("saved");
+    setStatus("saved", "success");
   } catch (error) {
-    setStatus(error.message, true);
+    setStatus(error.message, "error");
     await reloadPage();
   }
 }
@@ -502,7 +509,7 @@ async function reloadPage() {
     renderText();
     renderPreview();
   } catch (error) {
-    setStatus(error.message, true);
+    setStatus(error.message, "error");
   }
 }
 
@@ -554,9 +561,9 @@ async function saveSettings() {
     const data = await api("PUT", "/api/settings", settings);
     state.meta.settings = data.settings;
     renderPreview();
-    setStatus("settings saved");
+    setStatus("settings saved", "success");
   } catch (error) {
-    setStatus(error.message, true);
+    setStatus(error.message, "error");
   }
 }
 
@@ -569,9 +576,9 @@ async function redetect() {
     if (state.meta.pages.length) {
       await selectPage(state.meta.pages[0].page);
     }
-    setStatus("detected");
+    setStatus("detected", "success");
   } catch (error) {
-    setStatus(error.message, true);
+    setStatus(error.message, "error");
   }
 }
 
@@ -579,9 +586,9 @@ async function exportBook() {
   setStatus("exporting…");
   try {
     const data = await api("POST", "/api/export");
-    setStatus(`exported ${data.output} in ${data.elapsed_ms} ms`);
+    setStatus(`exported ${data.output} in ${data.elapsed_ms} ms`, "success");
   } catch (error) {
-    setStatus(error.message, true);
+    setStatus(error.message, "error");
   }
 }
 
