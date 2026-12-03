@@ -327,9 +327,9 @@ fn grow_over(rect: Rect, block: Rect) -> Option<Rect> {
         .map(|(_, candidate)| candidate)
 }
 
-/// Moves the region edges out of every block that must stay text. Notation that
-/// sits within the staff width is skipped: it belongs to the score and `absorb`
-/// removes it from the flow.
+/// Moves the region edges out of every block that must stay text. A short
+/// notation label that straddles an edge is grown over instead, so `absorb`
+/// takes it whole; anything else intersecting is pushed out.
 fn snap_rect(mut rect: Rect, staffs: Rect, blocks: &[TextBlock]) -> Rect {
     for _ in 0..SNAP_PASSES {
         let mut moved = false;
