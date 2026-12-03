@@ -40,6 +40,7 @@
   --info: #7cb8ff;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0; height: 100vh; display: flex; flex-direction: column;
   font: 13px system-ui, sans-serif; color: var(--text); background: var(--bg);
