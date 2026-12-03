@@ -17,6 +17,9 @@ const CAPTION_GAP_PT: f32 = 40.0;
 const GUTTER_TOLERANCE_PT: f32 = 20.0;
 /// How far past the staff an annotation block may pull the crop, in staff heights.
 const ANNOTATION_REACH_STAFF_HEIGHTS: f32 = 2.5;
+/// A label sits right under the staff; a bigger blank band means the next block
+/// is something else (a title or the next example).
+const ANNOTATION_GAP_STAFF_HEIGHTS: f32 = 0.9;
 /// A block this close to the staff width, or inside it, is notation the score owns.
 const STAFF_WIDTH_TOLERANCE_PT: f32 = 8.0;
 /// A label narrower than this fraction of the staff is notation, not prose.
@@ -357,14 +360,15 @@ fn extend_over_annotations(
             })
             .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
-        let Some((_, block)) = nearest else {
+        let Some((distance, block)) = nearest else {
             break;
         };
+        let annotatable = block.kind == BlockKind::Prose;
         let narrow = block.rect.width() <= column_width * NARROW_LABEL_FRACTION;
         let inside_x =
             block.rect.x0 >= staffs.x0 - STAFF_WIDTH_TOLERANCE_PT
                 && block.rect.x1 <= staffs.x1 + STAFF_WIDTH_TOLERANCE_PT;
-        if block.kind == BlockKind::Caption || !narrow || !inside_x {
+        if !annotatable || distance > staff_height * ANNOTATION_GAP_STAFF_HEIGHTS || !narrow || !inside_x {
             break;
         }
 
@@ -544,6 +548,17 @@ mod tests {
 
         let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[label]);
         assert!(snapped.y1 >= 220.0, "label still clipped: {snapped:?}");
+    }
+
+    #[test]
+    fn a_title_below_stops_the_extension() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
+        let label = block(BlockKind::Prose, 100.0, 220.0, 160.0, 230.0);
+        let title = block(BlockKind::Subheading, 100.0, 250.0, 200.0, 264.0);
+
+        let extended = extend_over_annotations(rect, SYSTEM, 500.0, 20.0, &[title, label]);
+        assert!(extended.y1 >= 230.0, "{extended:?}");
+        assert!(extended.y1 < 250.0, "the title was taken: {extended:?}");
     }
 
     #[test]
