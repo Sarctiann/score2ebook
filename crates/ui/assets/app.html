@@ -17,72 +17,86 @@
 </head>
 <body>
   <header>
-    <button id="prev" title="Previous page">&larr;</button>
-    <input id="page-input" type="number" min="1" style="width: 74px">
-    <button id="next" title="Next page">&rarr;</button>
-    <span id="page-count"></span>
-    <span id="kind" class="kind"></span>
-    <span id="status" class="status"></span>
-    <span class="spacer"></span>
-    <div class="group edit-only">
+    <div class="group" id="nav-group">
+      <button id="prev" title="Previous page">&larr;</button>
+      <input id="page-input" type="number" min="1">
+      <button id="next" title="Next page">&rarr;</button>
+      <span id="page-count"></span>
+      <span id="kind" class="kind"></span>
+    </div>
+    <div class="group edit-only" id="tools-group">
       <button id="mode-select" class="active">Select</button>
       <button id="mode-add">Add region</button>
+      <button id="delete">Delete</button>
     </div>
-    <button id="delete" class="edit-only">Delete</button>
-    <div class="group" id="sizes"></div>
-    <div class="group" id="orient">
-      <button data-orient="portrait" class="active">Portrait</button>
-      <button data-orient="landscape">Landscape</button>
+    <div class="group" id="preview-group">
+      <div class="group" id="sizes"></div>
+      <div class="group" id="orient">
+        <button data-orient="portrait" class="active">Portrait</button>
+        <button data-orient="landscape">Landscape</button>
+      </div>
+      <select id="font-family" title="Preview font">
+        <option value="serif">Serif</option>
+        <option value="sans-serif">Sans</option>
+        <option value="monospace">Mono</option>
+      </select>
+      <input id="font-size" type="number" min="12" max="32" title="Preview font size in px">
     </div>
     <div class="group" id="theme" title="Theme">
       <button data-theme-choice="auto" class="active" title="Follow the system">Auto</button>
       <button data-theme-choice="light" title="Light">&#9728;</button>
       <button data-theme-choice="dark" title="Dark">&#9790;</button>
     </div>
-    <button id="inspector" class="edit-only">Inspector</button>
+    <span class="spacer"></span>
     <button id="export" class="edit-only">Export</button>
   </header>
-  <main>
-    <section class="pane">
-      <div id="page-wrap">
-        <img id="page-image" alt="PDF page">
-        <div id="overlay"></div>
+  <div id="workspace">
+    <aside id="rail" class="edit-only">
+      <button id="sidebar-toggle" title="Inspector">&#8943;</button>
+    </aside>
+    <main>
+      <section class="pane">
+        <div id="page-wrap">
+          <img id="page-image" alt="PDF page">
+          <div id="overlay"></div>
+        </div>
+        <div id="notice" class="notice" hidden></div>
+      </section>
+      <section class="pane right">
+        <div id="frame-wrap">
+          <iframe id="epub" title="EPUB"></iframe>
+        </div>
+      </section>
+    </main>
+    <aside id="sidebar" class="edit-only" hidden>
+      <nav class="tabs">
+        <button data-tab="text" class="active">Text</button>
+        <button data-tab="settings">Settings</button>
+        <span class="spacer"></span>
+        <button id="sidebar-close" title="Close">&times;</button>
+      </nav>
+      <div id="text" class="tab"></div>
+      <div id="settings" class="tab" hidden>
+        <label>Target width <input id="setting-width" type="number" min="200" max="4000"></label>
+        <label>Crop dpi <input id="setting-dpi" type="number" min="72" max="600"></label>
+        <label>Screen height <input id="setting-screen" type="number" min="400" max="5000"></label>
+        <label>Colour output
+          <select id="setting-color">
+            <option value="grayscale">Grayscale</option>
+            <option value="srgb">Colour (sRGB)</option>
+            <option value="kaleido3">Colour (Kaleido 3)</option>
+          </select>
+        </label>
+        <div class="row">
+          <button id="save-settings">Save settings</button>
+          <button id="redetect" class="danger">Re-detect</button>
+        </div>
+        <p class="hint">Re-detect discards manual edits.</p>
+        <p class="hint" id="paths"></p>
       </div>
-      <div id="notice" class="notice" hidden></div>
-    </section>
-    <section class="pane right">
-      <div id="frame-wrap">
-        <iframe id="epub" title="EPUB"></iframe>
-      </div>
-    </section>
-  </main>
-  <aside id="drawer" hidden>
-    <nav class="tabs">
-      <button data-tab="text" class="active">Text</button>
-      <button data-tab="settings">Settings</button>
-      <span class="spacer"></span>
-      <button id="drawer-close" title="Close">&times;</button>
-    </nav>
-    <div id="text" class="tab"></div>
-    <div id="settings" class="tab" hidden>
-      <label>Target width <input id="setting-width" type="number" min="200" max="4000"></label>
-      <label>Crop dpi <input id="setting-dpi" type="number" min="72" max="600"></label>
-      <label>Screen height <input id="setting-screen" type="number" min="400" max="5000"></label>
-      <label>Colour output
-        <select id="setting-color">
-          <option value="grayscale">Grayscale</option>
-          <option value="srgb">Colour (sRGB)</option>
-          <option value="kaleido3">Colour (Kaleido 3)</option>
-        </select>
-      </label>
-      <div class="row">
-        <button id="save-settings">Save settings</button>
-        <button id="redetect" class="danger">Re-detect</button>
-      </div>
-      <p class="hint">Re-detect discards manual edits.</p>
-      <p class="hint" id="paths"></p>
-    </div>
-  </aside>
+    </aside>
+  </div>
+  <div id="toasts"></div>
   <script src="/assets/app.js"></script>
 </body>
 </html>

@@ -120,6 +120,9 @@ use it for the checks above instead of loading the EPUB on the device.
 
 ## App — left for later
 
+- [ ] Start screen for the editor: pick the source PDF, the page range and the
+      destination inside the app instead of relying on the CLI's `--pages`,
+      `--project` and `--out`.
 - [ ] Manual figure capture: draw a box over a diagram, photo or artwork and mark
       it as an image. It exports whole, absorbs the text it touches, and is the
       escape hatch when automatic detection misses a figure.

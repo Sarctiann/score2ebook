@@ -25,9 +25,15 @@ async function api(method, url, body) {
 }
 
 function setStatus(text, isError = false) {
-  const status = $("status");
-  status.textContent = text;
-  status.style.color = isError ? "var(--danger)" : "";
+  if (!text) return;
+  const toast = document.createElement("div");
+  toast.className = "toast" + (isError ? " error" : "");
+  toast.textContent = text;
+  $("toasts").append(toast);
+  setTimeout(() => {
+    toast.classList.add("hide");
+    setTimeout(() => toast.remove(), 300);
+  }, isError ? 6000 : 3000);
 }
 
 function readThemeChoice() {
@@ -49,6 +55,33 @@ function applyTheme(choice, persist) {
   if (persist) writeThemeChoice(choice);
 }
 
+function readReadingStyle() {
+  const family =
+    (document.cookie.match(/(?:^|; )s2e-font-family=(serif|sans-serif|monospace)/) || [])[1] ||
+    "serif";
+  const size = Number(
+    (document.cookie.match(/(?:^|; )s2e-font-size=(\d+)/) || [])[1] || 18
+  );
+  return { family, size: clamp(size, 12, 32) };
+}
+
+function writeReadingStyle() {
+  const family = $("font-family").value;
+  const size = clamp(Number($("font-size").value) || 18, 12, 32);
+  $("font-size").value = size;
+  document.cookie = `s2e-font-family=${family}; path=/; max-age=31536000; SameSite=Lax`;
+  document.cookie = `s2e-font-size=${size}; path=/; max-age=31536000; SameSite=Lax`;
+}
+
+function applyReadingStyle() {
+  const { family, size } = readReadingStyle();
+  const frame = $("epub");
+  const doc = frame.contentDocument;
+  if (!doc || !doc.body) return;
+  doc.body.style.fontFamily = family;
+  doc.body.style.fontSize = `${size}px`;
+}
+
 async function boot() {
   applyTheme(readThemeChoice(), false);
   $("theme").querySelectorAll("button").forEach((button) => {
@@ -59,6 +92,19 @@ async function boot() {
     .addEventListener("change", () => {
       if (readThemeChoice() === "auto") applyTheme("auto", false);
     });
+
+  const reading = readReadingStyle();
+  $("font-family").value = reading.family;
+  $("font-size").value = reading.size;
+  $("font-family").onchange = () => {
+    writeReadingStyle();
+    applyReadingStyle();
+  };
+  $("font-size").onchange = () => {
+    writeReadingStyle();
+    applyReadingStyle();
+  };
+  $("epub").addEventListener("load", applyReadingStyle);
 
   state.meta = await api("GET", "/api/meta");
   document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
@@ -123,8 +169,8 @@ function bindEditor() {
   $("mode-add").onclick = () => setMode("add");
   $("delete").onclick = () => deleteSelected();
   $("export").onclick = () => exportBook();
-  $("inspector").onclick = () => toggleDrawer();
-  $("drawer-close").onclick = () => toggleDrawer(false);
+  $("sidebar-toggle").onclick = () => toggleSidebar();
+  $("sidebar-close").onclick = () => toggleSidebar(false);
   $("save-settings").onclick = () => saveSettings();
   $("redetect").onclick = () => redetect();
 
@@ -132,14 +178,19 @@ function bindEditor() {
     button.onclick = () => showTab(button.dataset.tab);
   });
   $("overlay").addEventListener("pointerdown", (event) => {
-    if (state.mode !== "add" || event.target !== $("overlay")) return;
-    addRegion(event);
+    if (event.target !== $("overlay")) return;
+    if (state.mode === "add") {
+      addRegion(event);
+      return;
+    }
+    state.selectedId = null;
+    renderOverlays();
   });
 }
 
-function toggleDrawer(force) {
-  const drawer = $("drawer");
-  drawer.hidden = force === undefined ? !drawer.hidden : !force;
+function toggleSidebar(force) {
+  const sidebar = $("sidebar");
+  sidebar.hidden = force === undefined ? !sidebar.hidden : !force;
 }
 
 function showTab(name) {
@@ -152,7 +203,6 @@ function showTab(name) {
 }
 
 async function selectPage(index) {
-  setStatus("loading…");
   try {
     const entry = state.meta.pages.find((page) => page.page === index);
     if (!entry) throw new Error(`page ${index + 1} is not loaded`);
