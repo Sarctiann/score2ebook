@@ -66,7 +66,10 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
     let mut min_heights: Vec<f32> = Vec::new();
     let mut line_counts: Vec<usize> = Vec::new();
 
-    for line in lines {
+    for line in lines
+        .into_iter()
+        .filter(|line| line.text.chars().any(|ch| ch.is_alphanumeric()))
+    {
         let continues = line.kind != BlockKind::ListItem
             && blocks.last().is_some_and(|block| {
                 let gap = line.rect.y0 - block.rect.y1;
@@ -483,8 +486,9 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
         let mut best: Option<usize> = None;
         for (index, word) in kept.iter().enumerate() {
             let overlap = word.rect.y1.min(cap.rect.y1) - word.rect.y0.max(cap.rect.y0);
-            // Never reach up into the heading above the cap.
-            if overlap <= 0.0 || word.rect.y1 <= cap.rect.y0 {
+            // The cap's own line starts below its top; a heading may end just
+            // past that top, so exclude anything that starts above it.
+            if overlap <= 0.0 || word.rect.y0 < cap.rect.y0 {
                 continue;
             }
             let lower = word.text.chars().next().is_some_and(|ch| ch.is_lowercase());

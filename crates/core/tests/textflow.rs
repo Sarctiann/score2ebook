@@ -466,7 +466,9 @@ fn a_drop_cap_line_is_not_a_subheading() {
 #[test]
 fn a_drop_cap_joins_the_word_it_belongs_to() {
     let words = vec![
-        word("A", 40.0, 95.0, 90.0, 170.0),
+        word("El", 40.0, 60.0, 72.0, 88.0),
+        word("piano", 62.0, 96.0, 72.0, 88.0),
+        word("A", 40.0, 95.0, 87.0, 197.0),
         word("unque", 90.0, 130.0, 120.0, 132.0),
         word("los", 135.0, 160.0, 120.0, 132.0),
         word("libros", 165.0, 200.0, 120.0, 132.0),
@@ -491,4 +493,14 @@ fn a_single_letter_word_of_normal_size_is_not_a_drop_cap() {
         blocks.iter().any(|block| block.text == "Nota y sobre"),
         "{blocks:?}"
     );
+}
+
+#[test]
+fn a_line_of_punctuation_is_furniture() {
+    let words = vec![
+        word("========", 40.0, 200.0, 100.0, 101.0),
+        word("&", 40.0, 48.0, 120.0, 129.0),
+    ];
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(blocks.is_empty(), "{blocks:?}");
 }
