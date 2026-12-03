@@ -195,12 +195,13 @@ body.read-only #overlay { pointer-events: none; }
 #sidebar.open .sidebar-inner .tab { opacity: 1; }
 .sidebar-head {
   display: flex; align-items: center; gap: 4px;
-  padding: 8px 40px 8px 6px; border-bottom: 1px solid var(--border-soft);
+  padding: 8px 6px; border-bottom: 1px solid var(--border-soft);
 }
 #sidebar-toggle {
-  position: absolute; right: 6px; top: 8px; z-index: 2;
   width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1;
+  flex: none;
 }
+#sidebar-view-link { width: 28px; height: 28px; flex: none; }
 .sidebar-head .tabs {
   flex: 1; display: flex; gap: 4px; padding: 0; border: 0;
 }

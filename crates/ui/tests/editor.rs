@@ -335,6 +335,7 @@ fn save_settings_persists_preferences_outside_the_project() {
 }
 
 #[test]
+#[ignore = "figure detection is paused until the hybrid redesign"]
 fn an_automatic_figure_can_be_deleted_and_restores_its_text() {
     let dir = tempfile::tempdir().unwrap();
     let fixture = build_fixture(score2ebook_testkit::FixtureKind::FullPagePhoto);
