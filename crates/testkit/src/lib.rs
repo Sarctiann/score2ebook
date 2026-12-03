@@ -28,6 +28,9 @@ pub enum FixtureKind {
     ProseOnly,
     /// One staff with prose beside it, on the same band: a side note.
     StaffWithSideNote,
+    /// One staff with analysis labels below it, then a prose line: the labels
+    /// belong to the image, the prose does not.
+    WithAnalysisBelow,
     /// Two staves 120 pt apart: too far to merge, close enough to share a column.
     TwoStaves,
     /// Two staves 120 pt apart joined by a barline through the gap.
@@ -271,6 +274,13 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             text(&mut content, &font, COLUMN_LEFT, 180.0, SHORT_FILLER);
             text(&mut content, &font, COLUMN_LEFT, 210.0, FILLER);
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+        }
+        FixtureKind::WithAnalysisBelow => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            text(&mut content, &font, 100.0, 380.0, "II");
+            text(&mut content, &font, 100.0, 395.0, "tonalidad de D");
+            text(&mut content, &font, 40.0, 430.0, FILLER);
         }
         FixtureKind::StaffWithSideNote => {
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);

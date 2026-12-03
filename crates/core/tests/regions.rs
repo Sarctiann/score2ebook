@@ -8,6 +8,7 @@ use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::raster::{page_raster, Raster};
 use score2ebook_core::regions::{attach_captions, build_regions, trim_to_ink};
 use score2ebook_core::staves::find_staves;
+use score2ebook_core::textflow::absorb;
 use score2ebook_core::systems::group_systems;
 
 struct PageParts {
@@ -176,4 +177,24 @@ fn caption_above_the_system_is_recorded_on_its_region() {
     assert!(kept
         .iter()
         .any(|b| b.kind == BlockKind::Caption && b.text.trim() == "Ejemplo 3-31"));
+}
+
+#[test]
+fn the_region_takes_analysis_labels_below_the_staff() {
+    let f = common::build_fixture(common::FixtureKind::WithAnalysisBelow);
+    let parts = parts_of(f.path());
+    let regions = build_regions(&parts.systems, &parts.text, parts.column, &parts.raster);
+
+    let region = &regions[0];
+    assert!(region.rect.y1 >= 396.0, "labels left out: {:?}", region.rect);
+
+    let (kept, dropped) = absorb(parts.text.clone(), &regions);
+    assert!(
+        dropped.iter().any(|block| block.text.contains("tonalidad")),
+        "the labels must join the image"
+    );
+    assert!(
+        kept.iter().any(|block| block.text.contains("musica")),
+        "the prose must stay text"
+    );
 }

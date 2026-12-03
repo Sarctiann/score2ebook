@@ -15,6 +15,8 @@ const TRIM_INK_THRESHOLD: u8 = 200;
 const CAPTION_GAP_PT: f32 = 40.0;
 /// A system sticking out of its column by more than this crosses the gutter.
 const GUTTER_TOLERANCE_PT: f32 = 20.0;
+/// How far past the staff an annotation block may pull the crop, in staff heights.
+const ANNOTATION_REACH_STAFF_HEIGHTS: f32 = 2.5;
 /// A block this close to the staff width, or inside it, is notation the score owns.
 const STAFF_WIDTH_TOLERANCE_PT: f32 = 8.0;
 /// A label narrower than this fraction of the staff is notation, not prose.
@@ -62,7 +64,10 @@ pub fn build_regions(
         grow_over_edge_labels(&mut rect, text);
         let trimmed = trim_to_ink(raster, rect, 6);
         let rect = Rect::new(trimmed.x0, rect.y0, trimmed.x1, rect.y1);
-        let rect = snap_rect(rect, staff_bounds(system), text);
+        let staffs = staff_bounds(system);
+        let rect = snap_rect(rect, staffs, column.width(), text);
+        let rect = extend_over_annotations(rect, staffs, column.width(), system_height(system), text);
+        let rect = snap_rect(rect, staffs, column.width(), text);
 
         regions.push(Region {
             id: regions.len() as u32 + 1,
@@ -327,10 +332,52 @@ fn grow_over(rect: Rect, block: Rect) -> Option<Rect> {
         .map(|(_, candidate)| candidate)
 }
 
+/// Analysis labels below the staff are notation too: extend the crop over the
+/// nearest narrow block, one at a time, until a wide block (prose) or the reach
+/// limit stops it. Only blocks below the current edge count: a caption above
+/// the staff must not block the downward walk.
+fn extend_over_annotations(
+    mut rect: Rect,
+    staffs: Rect,
+    column_width: f32,
+    staff_height: f32,
+    blocks: &[TextBlock],
+) -> Rect {
+    let reach = staff_height * ANNOTATION_REACH_STAFF_HEIGHTS;
+    let start_bottom = rect.y1;
+
+    for _ in 0..4 {
+        let nearest = blocks
+            .iter()
+            .filter(|block| block.rect.x1 > staffs.x0 && block.rect.x0 < staffs.x1)
+            .filter_map(|block| {
+                let below = block.rect.y0 - rect.y1;
+                let total = block.rect.y1 - start_bottom;
+                (below >= 0.0 && below <= reach && total <= reach).then_some((below, block))
+            })
+            .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+
+        let Some((_, block)) = nearest else {
+            break;
+        };
+        let narrow = block.rect.width() <= column_width * NARROW_LABEL_FRACTION;
+        let inside_x =
+            block.rect.x0 >= staffs.x0 - STAFF_WIDTH_TOLERANCE_PT
+                && block.rect.x1 <= staffs.x1 + STAFF_WIDTH_TOLERANCE_PT;
+        if block.kind == BlockKind::Caption || !narrow || !inside_x {
+            break;
+        }
+
+        rect.y1 = block.rect.y1 + 1.0;
+    }
+
+    rect
+}
+
 /// Moves the region edges out of every block that must stay text. A short
 /// notation label that straddles an edge is grown over instead, so `absorb`
 /// takes it whole; anything else intersecting is pushed out.
-fn snap_rect(mut rect: Rect, staffs: Rect, blocks: &[TextBlock]) -> Rect {
+fn snap_rect(mut rect: Rect, staffs: Rect, column_width: f32, blocks: &[TextBlock]) -> Rect {
     for _ in 0..SNAP_PASSES {
         let mut moved = false;
 
@@ -347,8 +394,7 @@ fn snap_rect(mut rect: Rect, staffs: Rect, blocks: &[TextBlock]) -> Rect {
                 && rect.y1 >= block.rect.y1;
 
             if block.kind != BlockKind::Caption && inside_staff_width {
-                let narrow =
-                    block.rect.width() <= NARROW_LABEL_FRACTION * staffs.width().max(f32::EPSILON);
+                let narrow = block.rect.width() <= column_width * NARROW_LABEL_FRACTION;
                 if narrow {
                     // Already whole inside: `absorb` claims it.
                     if whole_inside {
@@ -440,7 +486,7 @@ mod tests {
         let rect = Rect::new(40.0, 90.0, 420.0, 210.0);
         let prose = block(BlockKind::Prose, 320.0, 120.0, 420.0, 200.0);
 
-        let snapped = snap_rect(rect, SYSTEM, &[prose]);
+        let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[prose]);
         assert!(snapped.x1 <= 320.0, "prose left inside: {snapped:?}");
         assert_eq!(snapped.x0, 40.0);
         assert_eq!(snapped.y0, 90.0);
@@ -451,7 +497,7 @@ mod tests {
         let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
         let prose = block(BlockKind::Prose, 30.0, 60.0, 330.0, 100.0);
 
-        let snapped = snap_rect(rect, SYSTEM, &[prose]);
+        let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[prose]);
         assert!(snapped.y0 >= 100.0, "prose still clipped: {snapped:?}");
     }
 
@@ -460,7 +506,7 @@ mod tests {
         let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
         let caption = block(BlockKind::Caption, 60.0, 70.0, 200.0, 100.0);
 
-        let snapped = snap_rect(rect, SYSTEM, &[caption]);
+        let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[caption]);
         assert!(snapped.y0 >= 100.0, "caption still clipped: {snapped:?}");
     }
 
@@ -469,7 +515,7 @@ mod tests {
         let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
         let chord = block(BlockKind::Prose, 70.0, 95.0, 140.0, 105.0);
 
-        let snapped = snap_rect(rect, SYSTEM, &[chord]);
+        let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[chord]);
         assert_eq!(snapped, rect, "a label inside the crop must stay");
     }
 
@@ -478,7 +524,7 @@ mod tests {
         let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
         let label = block(BlockKind::Prose, 100.0, 80.0, 150.0, 95.0);
 
-        let snapped = snap_rect(rect, SYSTEM, &[label]);
+        let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[label]);
         assert!(snapped.y0 <= 80.0, "label still clipped: {snapped:?}");
     }
 
@@ -487,7 +533,7 @@ mod tests {
         let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
         let prose = block(BlockKind::Prose, 60.0, 60.0, 280.0, 100.0);
 
-        let snapped = snap_rect(rect, SYSTEM, &[prose]);
+        let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[prose]);
         assert!(snapped.y0 >= 100.0, "prose still clipped: {snapped:?}");
     }
 
@@ -496,7 +542,7 @@ mod tests {
         let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
         let label = block(BlockKind::Prose, 100.0, 190.0, 170.0, 220.0);
 
-        let snapped = snap_rect(rect, SYSTEM, &[label]);
+        let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[label]);
         assert!(snapped.y1 >= 220.0, "label still clipped: {snapped:?}");
     }
 
@@ -505,7 +551,7 @@ mod tests {
         let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
         let prose = block(BlockKind::Prose, 10.0, 120.0, 60.0, 180.0);
 
-        let snapped = snap_rect(rect, SYSTEM, &[prose]);
+        let snapped = snap_rect(rect, SYSTEM, SYSTEM.width(), &[prose]);
         assert_eq!(
             snapped, rect,
             "no push can clear this without cutting the system"

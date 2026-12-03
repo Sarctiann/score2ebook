@@ -61,7 +61,7 @@ still missing and where it is specified.
 - [ ] 181 pages produce no regions. Verify none of them is a music page that
       detection missed; the report only flags pages that had systems.
 - [ ] Check that front matter, index and title pages still emit their text.
-- [ ] Eleven pages (42, 58, 178, 186, 203, 218, 219, 225, 297, 312, 374) still
+- [ ] Twelve pages (58, 171, 178, 186, 203, 218, 219, 225, 295, 297, 331) still
       flag a crop that touches a text block beside or above the staff: one
       rectangle cannot take the notation and leave the prose out. They need the
       ink-based crop below. The report flags area overlap only, so these are
@@ -101,10 +101,6 @@ use it for the checks above instead of loading the EPUB on the device.
 
 ## Detection parameters and crop rules
 
-- [ ] Analysis under the staff is left out of the crop and becomes a vertical
-      list of text: Roman numerals and `tonalidad de D/E` (physical page 34,
-      `Ejemplo 2-13`). It is notation annotation: the crop extends over it and
-      the blocks are absorbed. Prose still stops the crop.
 - [ ] Chord symbols are sliced by the top edge (physical page 62,
       `Ejemplo 3-42`): the fixed 1.5-staff-height cap sits inside the symbols,
       which are ink here and not text blocks. Extend over contiguous ink up to a
@@ -117,6 +113,10 @@ use it for the checks above instead of loading the EPUB on the device.
 
 ## App — left for later
 
+- [ ] A toggle in the preview group, after the font size, that binds the
+      light/dark theme to the EPUB result (the reading pane), not just the app
+      chrome.
+- [ ] Invert the eye and pencil icons of the preview/edit switch.
 - [ ] Start screen for the editor: pick the source PDF, the page range and the
       destination inside the app instead of relying on the CLI's `--pages`,
       `--project` and `--out`.
