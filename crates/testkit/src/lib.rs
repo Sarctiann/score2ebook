@@ -426,6 +426,7 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
                 (345.0, 250.0, "G"),
                 (345.0, 350.0, "Bb"),
                 (160.0, 350.0, "Ciclo"),
+                (485.0, 250.0, "D"),
             ] {
                 text_sized(&mut content, &font, x, y, 12.0, label);
             }

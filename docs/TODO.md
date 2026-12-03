@@ -16,9 +16,11 @@ where it is specified.
 
 ## Figures and front matter
 
-- [ ] Detection only looks for staves. A title page's full-page photo (physical
-      page 1) is dropped entirely: only its text survives. (The cover is already
-      one full-page image.)
+- [ ] Automatic figure detection is paused. The ink-outside-text pass found the
+      title photo and the circle of fifths, but it also captured the index
+      header, chapter panels and a drop cap, and absorbed their text. Redesign
+      around embedded image rects for photos and vector drawings for diagrams;
+      the current module and tests stay unwired until then.
 - [ ] Add an independent figure detector, separate from the score detector, that
       captures photos and illustrations whole.
 - [ ] Diagrams are the same gap: the circle of fifths (`Ejemplo 2-20`, physical

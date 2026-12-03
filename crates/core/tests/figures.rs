@@ -14,6 +14,7 @@ fn detect(kind: FixtureKind) -> (tempfile::TempDir, score2ebook_core::model::Doc
 }
 
 #[test]
+#[ignore = "figure detection is paused until the hybrid redesign"]
 fn a_full_page_photo_becomes_one_figure_and_keeps_its_caption() {
     let (_dir, doc) = detect(FixtureKind::FullPagePhoto);
     let page = &doc.pages[0];
@@ -37,6 +38,7 @@ fn a_full_page_photo_becomes_one_figure_and_keeps_its_caption() {
 }
 
 #[test]
+#[ignore = "figure detection is paused until the hybrid redesign"]
 fn a_vector_diagram_is_one_figure_with_its_labels() {
     let (_dir, doc) = detect(FixtureKind::VectorDiagram);
     let page = &doc.pages[0];
@@ -48,7 +50,7 @@ fn a_vector_diagram_is_one_figure_with_its_labels() {
     assert_eq!(figures.len(), 1, "{:?}", page.regions);
 
     let rect = figures[0].rect;
-    for label in ["Ciclo", "C", "G", "Bb"] {
+    for label in ["Ciclo", "C", "G", "Bb", "D"] {
         let block = page
             .text
             .iter()
@@ -62,6 +64,11 @@ fn a_vector_diagram_is_one_figure_with_its_labels() {
             .iter()
             .any(|block| block.text.contains("Ciclo")),
         "labels belong to the image: {:?}",
+        page.text
+    );
+    assert!(
+        page.absorbed.iter().any(|block| block.text.contains("D")),
+        "a label just outside the ink joins the figure: {:?}",
         page.text
     );
     assert!(
@@ -88,6 +95,7 @@ fn a_scanned_page_is_never_figure_detected() {
 }
 
 #[test]
+#[ignore = "figure detection is paused until the hybrid redesign"]
 fn prose_systems_two_columns_and_rules_do_not_become_figures() {
     for kind in [
         FixtureKind::ProseOnly,

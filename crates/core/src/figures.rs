@@ -29,21 +29,29 @@ pub struct Thresholds {
     /// Share of the candidate that may sit on a score region.
     pub max_score_overlap: f32,
     pub pad_pt: f32,
+    /// Line-art diagrams carry their labels in a ring just outside the ink.
+    pub label_margin_pt: f32,
+    pub label_max_chars: usize,
+    /// Only sparse candidates (diagrams) take the label ring; a photo does not.
+    pub label_max_density: f32,
 }
 
 impl Default for Thresholds {
     fn default() -> Self {
         Self {
             cell_px: 4,
-            cell_ink_min: 2,
+            cell_ink_min: 1,
             mask_margin_pt: 2.0,
-            merge_gap_pt: 12.0,
+            merge_gap_pt: 24.0,
             min_width_fraction: 0.18,
-            min_height_fraction: 0.08,
+            min_height_fraction: 0.18,
             min_area_fraction: 0.05,
             min_density: 0.02,
             max_score_overlap: 0.15,
             pad_pt: 3.0,
+            label_margin_pt: 24.0,
+            label_max_chars: 6,
+            label_max_density: 0.15,
         }
     }
 }
@@ -96,6 +104,11 @@ pub fn detect_figures(
             size,
         );
         let grown = grown.union(&labels_inside(blocks, grown));
+        let grown = if density < thresholds.label_max_density {
+            grown.union(&ring_labels(blocks, grown, &thresholds))
+        } else {
+            grown
+        };
         if !grid.large_enough(grown, &thresholds) {
             continue;
         }
@@ -124,6 +137,21 @@ fn labels_inside(blocks: &[TextBlock], rect: Rect) -> Rect {
     for block in blocks {
         let (cx, cy) = block.rect.centre();
         if cx >= rect.x0 && cx <= rect.x1 && cy >= rect.y0 && cy <= rect.y1 {
+            union = union.union(&block.rect);
+        }
+    }
+    union
+}
+
+/// Labels set around a diagram: short text just outside its ink.
+fn ring_labels(blocks: &[TextBlock], rect: Rect, thresholds: &Thresholds) -> Rect {
+    let ring = rect.expand(thresholds.label_margin_pt, thresholds.label_margin_pt);
+    let mut union = rect;
+    for block in blocks {
+        if block.text.trim().chars().count() > thresholds.label_max_chars {
+            continue;
+        }
+        if ring.intersects(&block.rect) {
             union = union.union(&block.rect);
         }
     }
@@ -163,7 +191,7 @@ struct Component {
 fn merge(mut components: Vec<Component>, gap: f32, grid: &Grid) -> Vec<Component> {
     // A speck that is close to a picture is noise, not part of it; without this
     // guard, stray punctuation could chain two distant figures together.
-    let speck = (grid.cell_px * grid.cell_px * 8) as usize;
+    let speck = 2;
 
     loop {
         let mut merged = true;
