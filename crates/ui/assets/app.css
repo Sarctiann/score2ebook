@@ -202,6 +202,9 @@ body.read-only #overlay { pointer-events: none; }
   flex: none;
 }
 #sidebar-view-link { width: 28px; height: 28px; flex: none; }
+#sidebar:not(.open) .sidebar-head .tabs,
+#sidebar:not(.open) #sidebar-view-link { display: none; }
+#sidebar:not(.open) .sidebar-head { width: 40px; justify-content: center; padding: 8px 0; }
 .sidebar-head .tabs {
   flex: 1; display: flex; gap: 4px; padding: 0; border: 0;
 }
