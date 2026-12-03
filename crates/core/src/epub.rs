@@ -105,11 +105,11 @@ pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
 pub const STYLE: &str = r#"body { font-family: serif; line-height: 1.35; margin: 0 4%; }
 h1 { font-size: 1.3em; }
 h2 { font-size: 1.45em; margin: 1.6em 0 .5em; }
-h3 { font-size: 1.12em; margin: 1.3em 0 .4em; color: #333; }
+h3 { font-size: 1.12em; margin: 1.3em 0 .4em; color: #444; }
 p { margin: .45em 0; text-align: justify; }
-p.caption { font-style: italic; font-size: .9em; color: #444; }
-p.footnote { font-size: .85em; color: #555; margin-top: 1em; }
-aside.note { font-size: .9em; font-style: italic; color: #444;
+p.caption { font-style: italic; font-size: .9em; color: #555; }
+p.footnote { font-size: .85em; color: #666; margin-top: 1em; }
+aside.note { font-size: .9em; font-style: italic; color: #555;
              border-left: 2px solid #bbb; padding-left: .8em; margin: 1em 0; }
 ul { margin: .6em 0 .4em 1.1em; padding: 0; }
 li { margin: .25em 0; text-align: left; }

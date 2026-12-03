@@ -68,14 +68,22 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
     for line in lines {
         let continues = line.kind != BlockKind::ListItem
             && blocks.last().is_some_and(|block| {
-                if block.kind == BlockKind::ListItem {
-                    return false;
-                }
                 let gap = line.rect.y0 - block.rect.y1;
                 // A negative gap means the next line sits *above* this block: never
                 // merge upwards.
-                (0.0..=line.rect.height() * 0.75).contains(&gap)
-                    && (line.rect.x0 - block.rect.x0).abs() <= line.rect.height()
+                let gap_ok = (0.0..=line.rect.height() * 0.75).contains(&gap);
+                let indent = (line.rect.x0 - block.rect.x0).abs() <= line.rect.height() * 1.5;
+                // A wrapped list item is indented past its bullet; a new
+                // paragraph starts on the same left edge.
+                let continuation = block.kind == BlockKind::ListItem
+                    && line.rect.x0 > block.rect.x0 + line.rect.height() * 0.5;
+
+                gap_ok
+                    && if block.kind == BlockKind::ListItem {
+                        continuation
+                    } else {
+                        indent
+                    }
             });
         if continues {
             let block = blocks.last_mut().expect("checked above");
@@ -115,9 +123,16 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                 continue;
             }
             let text = blocks[index].text.trim();
+            let first_word = text.split_whitespace().next().unwrap_or("");
+            let starts_sentence = text
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_uppercase());
             if text.chars().count() > 90
-                || text.ends_with('.')
+                || text.ends_with(['.', ',', ';', ':'])
                 || !text.chars().any(|ch| ch.is_lowercase())
+                || first_word.chars().count() <= 1
+                || !starts_sentence
             {
                 continue;
             }
@@ -157,7 +172,9 @@ fn median_prose_height(blocks: &[TextBlock], heights: &[f32]) -> f32 {
     let mut values: Vec<f32> = blocks
         .iter()
         .zip(heights)
-        .filter(|(block, _)| block.kind == BlockKind::Prose)
+        .filter(|(block, _)| {
+            block.kind == BlockKind::Prose && block.text.chars().count() >= 120
+        })
         .map(|(_, height)| *height)
         .collect();
     if values.is_empty() {
