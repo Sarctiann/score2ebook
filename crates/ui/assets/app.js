@@ -118,6 +118,8 @@ async function boot() {
     link.hidden = false;
     link.textContent = editing ? "Preview" : "Edit";
     link.href = editing ? "/" : "/edit";
+    $("export-preview").hidden = editing;
+    $("export-preview").onclick = () => exportBook();
   }
   document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
   state.preset = state.meta.presets[0].id;
