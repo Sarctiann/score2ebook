@@ -71,7 +71,9 @@ cargo run --release -p s2e -- edit book.pdf --pages 100-110
 ```
 
 The server prints one URL. `/` is the read-only preview and `/edit` is the
-editor; both share the layout, and the header link switches between them.
+editor; both share the layout, and the header link switches between them. The
+inspector (Text and Settings) is available in the preview too, read-only: it
+shows what detection kept and absorbed, and the project settings it used.
 
 The first run detects the book and writes `book.score2ebook.json`; every box
 edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`

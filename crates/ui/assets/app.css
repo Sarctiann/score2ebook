@@ -146,7 +146,11 @@ main {
 
 body.read-only .edit-only,
 body.read-only #sidebar { display: none; }
+body.read-only.inspect #sidebar { display: flex; }
 body.read-only main { margin-left: 0; }
+body.read-only.inspect main { margin-left: 40px; }
+body.read-only #settings input,
+body.read-only #settings select { pointer-events: none; opacity: .75; }
 body.read-only #overlay { pointer-events: none; }
 
 #sidebar {

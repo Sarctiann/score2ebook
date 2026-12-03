@@ -126,6 +126,7 @@ async function boot() {
     $("export-preview").onclick = () => exportBook();
   }
   document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
+  document.body.classList.toggle("inspect", Boolean(state.meta.editor));
   state.preset = state.meta.presets[0].id;
   buildPresets();
 
@@ -146,12 +147,17 @@ async function boot() {
     applyViewport();
   };
 
-  if (!state.meta.read_only) {
-    bindEditor();
-    fillSettings(state.meta.settings);
+  $("sidebar-toggle").onclick = () => toggleSidebar();
+  document.querySelectorAll(".tabs button[data-tab]").forEach((button) => {
+    button.onclick = () => showTab(button.dataset.tab);
+  });
+
+  if (state.meta.settings) fillSettings(state.meta.settings);
+  if (state.meta.editor) {
     $("project-path").textContent = state.meta.project || "(none)";
     $("output-path").textContent = state.meta.output;
   }
+  if (!state.meta.read_only) bindEditor();
 
   $("page-image").addEventListener("load", () => {
     fitPage();
@@ -188,13 +194,9 @@ function bindEditor() {
   $("mode-figure").onclick = () => setMode("figure");
   $("delete").onclick = () => deleteSelected();
   $("export").onclick = () => exportBook();
-  $("sidebar-toggle").onclick = () => toggleSidebar();
   $("save-settings").onclick = () => saveSettings();
   $("redetect").onclick = () => redetect();
 
-  document.querySelectorAll(".tabs button[data-tab]").forEach((button) => {
-    button.onclick = () => showTab(button.dataset.tab);
-  });
   $("overlay").addEventListener("pointerdown", (event) => {
     if (event.target !== $("overlay")) return;
     if (state.mode === "add" || state.mode === "figure") {
@@ -238,7 +240,7 @@ async function selectPage(index) {
 
     if (!state.meta.read_only || state.meta.editor) {
       state.page = await api("GET", `/api/page/${index}`);
-      if (!state.meta.read_only) renderText();
+      renderText();
     } else {
       state.page = null;
     }
