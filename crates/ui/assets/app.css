@@ -170,9 +170,12 @@ body.read-only #overlay { pointer-events: none; }
 .tab { padding: 10px; overflow: auto; }
 #text .text-block { border-bottom: 1px solid var(--border-soft); padding: 4px 0; }
 #text .kind { display: block; }
-#settings label { display: block; margin-bottom: 8px; }
-#settings input { width: 120px; margin-left: 6px; }
-#settings .row { display: flex; gap: 8px; margin-top: 6px; }
+#settings label {
+  display: grid; grid-template-columns: 118px minmax(0, 1fr);
+  align-items: center; gap: 10px; margin-bottom: 10px;
+}
+#settings input, #settings select { width: 100%; margin: 0; }
+#settings .row { display: flex; gap: 8px; margin-top: 14px; }
 .hint { color: var(--muted); font-size: 11px; }
 .paths { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .path-label {
