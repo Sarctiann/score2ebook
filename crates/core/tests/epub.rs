@@ -59,6 +59,7 @@ fn write_sample_epub() -> (tempfile::TempDir, PathBuf) {
                 }],
             },
         ],
+        style: String::new(),
     };
 
     write_epub(&book, &path).unwrap();

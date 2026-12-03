@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use anyhow::{bail, Result};
 use score2ebook_core::cbz::write_cbz;
-use score2ebook_core::epub::{escape, write_epub, STYLE};
+use score2ebook_core::epub::{escape, style_sheet, write_epub};
 use score2ebook_core::model::{
     BlockKind, Document, Page as ModelPage, PageKind, Region, RegionKind, RegionSource,
 };
@@ -87,9 +87,10 @@ impl Editor {
                 "text/css; charset=utf-8",
                 include_str!("../assets/app.css").as_bytes().to_vec(),
             ),
-            ("GET", "/epub/style.css") => {
-                Response::ok("text/css; charset=utf-8", STYLE.as_bytes().to_vec())
-            }
+            ("GET", "/epub/style.css") => Response::ok(
+                "text/css; charset=utf-8",
+                style_sheet(&self.settings.text).into_bytes(),
+            ),
             ("GET", "/api/meta") => Response::json(self.meta()),
             ("PUT", "/api/settings") => self.set_settings(body),
             ("POST", "/api/detect") => self.detect(),
@@ -412,6 +413,23 @@ impl Editor {
         if !(400..=5000).contains(&settings.screen_px_height) {
             return Response::text(400, "screen height must be 400..5000");
         }
+        let text = &settings.text;
+        let sizes = [
+            text.h2_size,
+            text.h3_size,
+            text.note_size,
+            text.footnote_size,
+            text.caption_size,
+        ];
+        if !(1.0..=2.0).contains(&text.line_height) {
+            return Response::text(400, "line height must be 1.0..2.0");
+        }
+        if sizes.iter().any(|size| !(0.6..=2.0).contains(size)) {
+            return Response::text(400, "text sizes must be 0.6..2.0");
+        }
+        if !is_hex_color(&text.secondary_color) {
+            return Response::text(400, "secondary colour must be #rrggbb");
+        }
 
         self.settings = settings;
         let pages: Vec<u32> = self.doc.pages.iter().map(|page| page.index).collect();
@@ -463,7 +481,8 @@ impl Editor {
                 let images = cbz_pages(&self.doc, &crops)?;
                 write_cbz(&images, &self.out_path)?;
             } else {
-                let book = build_epub(&self.doc, &crops)?;
+                let mut book = build_epub(&self.doc, &crops)?;
+                book.style = style_sheet(&self.settings.text);
                 write_epub(&book, &self.out_path)?;
             }
             Ok(())
@@ -522,7 +541,7 @@ impl Editor {
         Project {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
-            settings: self.settings,
+            settings: self.settings.clone(),
         }
         .save(path)
     }
@@ -554,6 +573,13 @@ impl PageRoute {
             _ => None,
         }
     }
+}
+
+fn is_hex_color(value: &str) -> bool {
+    let Some(hex) = value.strip_prefix('#') else {
+        return false;
+    };
+    hex.len() == 6 && hex.chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
 fn validate_regions(page: &ModelPage, regions: &[Region]) -> Result<()> {

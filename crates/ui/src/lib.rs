@@ -8,7 +8,7 @@ use std::io::Write;
 use std::net::{SocketAddr, TcpListener};
 
 use anyhow::Result;
-use score2ebook_core::epub::{chapter_xhtml, EpubBook, STYLE};
+use score2ebook_core::epub::{chapter_xhtml, EpubBook};
 use score2ebook_core::model::{Document, PageKind};
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::render::Image;
@@ -180,7 +180,10 @@ impl Preview {
                 include_str!("../assets/app.css").as_bytes().to_vec(),
             ),
             "/api/meta" => Response::json(meta_json(&self.doc, &self.book)),
-            "/epub/style.css" => Response::ok("text/css; charset=utf-8", STYLE.as_bytes().to_vec()),
+            "/epub/style.css" => Response::ok(
+                "text/css; charset=utf-8",
+                self.book.style.clone().into_bytes(),
+            ),
             _ if path.starts_with("/epub/ch/") => self.chapter(path),
             _ if path.starts_with("/epub/img/") => self.image(path),
             _ if path.starts_with("/pdf/") => self.page_image(path),

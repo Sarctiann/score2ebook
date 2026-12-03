@@ -13,6 +13,8 @@ pub struct EpubBook {
     pub title: String,
     pub author: Option<String>,
     pub chapters: Vec<Chapter>,
+    /// The stylesheet written into the archive.
+    pub style: String,
 }
 
 pub struct Chapter {
@@ -84,7 +86,7 @@ pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
     zip.write_all(nav_xhtml(book).as_bytes())?;
 
     zip.start_file("OEBPS/style.css", deflated)?;
-    zip.write_all(STYLE.as_bytes())?;
+    zip.write_all(book.style.as_bytes())?;
 
     for (index, chapter) in book.chapters.iter().enumerate() {
         zip.start_file(format!("OEBPS/text/ch{}.xhtml", index + 1), deflated)?;
@@ -102,19 +104,40 @@ pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
     Ok(())
 }
 
-pub const STYLE: &str = r#"body { font-family: serif; line-height: 1.35; margin: 0 4%; }
-h1 { font-size: 1.3em; }
-h2 { font-size: 1.45em; margin: 1.6em 0 .5em; }
-h3 { font-size: 1.12em; margin: 1.3em 0 .4em; color: #444; }
-p { margin: .45em 0; text-align: justify; }
-p.caption { font-style: italic; font-size: .9em; color: #555; }
-p.footnote { font-size: .85em; color: #666; margin-top: 1em; }
-aside.note { font-size: .9em; font-style: italic; color: #555;
-             border-left: 2px solid #bbb; padding-left: .8em; margin: 1em 0; }
-ul { margin: .6em 0 .4em 1.1em; padding: 0; }
-li { margin: .25em 0; text-align: left; }
-img { width: 100%; height: auto; }
-"#;
+/// The EPUB stylesheet for one text style. Sizes stay relative so the reader's
+/// own font size still rules.
+pub fn style_sheet(style: &crate::project::TextStyle) -> String {
+    let notes_italic = if style.notes_italic { "italic" } else { "normal" };
+    let captions_italic = if style.captions_italic { "italic" } else { "normal" };
+    let secondary = &style.secondary_color;
+
+    format!(
+        r#"body {{ font-family: serif; line-height: {}; margin: 0 4%; }}
+h1 {{ font-size: 1.3em; }}
+h2 {{ font-size: {}em; margin: 1.6em 0 .5em; }}
+h3 {{ font-size: {}em; margin: 1.3em 0 .4em; color: {}; }}
+p {{ margin: .45em 0; text-align: justify; }}
+p.caption {{ font-style: {}; font-size: {}em; color: {}; }}
+p.footnote {{ font-size: {}em; color: {}; margin-top: 1em; }}
+aside.note {{ font-size: {}em; font-style: {}; color: {}; border-left: 2px solid #bbb; padding-left: .8em; margin: 1em 0; }}
+ul {{ margin: .6em 0 .4em 1.1em; padding: 0; }}
+li {{ margin: .25em 0; text-align: left; }}
+img {{ width: 100%; height: auto; }}
+"#,
+        style.line_height,
+        style.h2_size,
+        style.h3_size,
+        secondary,
+        captions_italic,
+        style.caption_size,
+        secondary,
+        style.footnote_size,
+        secondary,
+        style.note_size,
+        notes_italic,
+        secondary,
+    )
+}
 
 fn container_xml() -> String {
     r#"<?xml version="1.0" encoding="UTF-8"?>

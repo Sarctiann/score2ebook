@@ -40,6 +40,7 @@ fn book(chapters: Vec<Vec<ChapterItem>>) -> EpubBook {
                 items,
             })
             .collect(),
+        style: String::new(),
     }
 }
 

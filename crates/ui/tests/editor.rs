@@ -215,3 +215,30 @@ fn changing_the_colour_mode_refreshes_the_crops() {
     let after = editor.respond("GET", &format!("/api/page/0/regions/{id}.png"), &[]);
     assert_eq!(after.body[25], 2, "the crop must switch to RGB");
 }
+
+#[test]
+fn text_style_settings_reach_the_exported_stylesheet() {
+    let (dir, mut editor) = editor();
+    let settings = br##"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"grayscale","text":{"line_height":1.5,"h2_size":1.8,"h3_size":1.2,"note_size":0.95,"footnote_size":0.8,"caption_size":0.85,"secondary_color":"#666666","notes_italic":false,"captions_italic":true}}"##;
+    assert_eq!(editor.respond("PUT", "/api/settings", settings).status, 200);
+
+    let response = editor.respond("POST", "/api/export", &[]);
+    assert_eq!(response.status, 200);
+
+    let file = std::fs::File::open(dir.path().join("book.epub")).unwrap();
+    let mut zip = zip::ZipArchive::new(file).unwrap();
+    let mut css = String::new();
+    let mut entry = zip.by_name("OEBPS/style.css").unwrap();
+    std::io::Read::read_to_string(&mut entry, &mut css).unwrap();
+    assert!(css.contains("line-height: 1.5"), "{css}");
+    assert!(css.contains("font-size: 1.8em"), "{css}");
+    assert!(css.contains("#666666"), "{css}");
+    assert!(css.contains("font-style: normal"), "{css}");
+}
+
+#[test]
+fn invalid_text_style_is_rejected() {
+    let (_dir, mut editor) = editor();
+    let settings = br##"{"target_width_px":1400,"dpi":300.0,"screen_px_height":1872,"color_mode":"grayscale","text":{"line_height":3.0,"h2_size":1.45,"h3_size":1.12,"note_size":0.9,"footnote_size":0.85,"caption_size":0.9,"secondary_color":"#555555","notes_italic":true,"captions_italic":true}}"##;
+    assert_eq!(editor.respond("PUT", "/api/settings", settings).status, 400);
+}

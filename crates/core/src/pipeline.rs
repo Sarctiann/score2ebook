@@ -489,6 +489,7 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
         title: doc.meta.title.clone(),
         author: doc.meta.author.clone(),
         chapters,
+        style: crate::epub::style_sheet(&crate::project::TextStyle::default()),
     })
 }
 

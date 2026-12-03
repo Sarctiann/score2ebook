@@ -13,13 +13,44 @@ pub const PROJECT_VERSION: u32 = 1;
 
 /// Render and detection knobs that survive in the project and are exposed by
 /// the review app. PNG compression is deliberately absent: it is an invariant.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextStyle {
+    pub line_height: f32,
+    pub h2_size: f32,
+    pub h3_size: f32,
+    pub note_size: f32,
+    pub footnote_size: f32,
+    pub caption_size: f32,
+    pub secondary_color: String,
+    pub notes_italic: bool,
+    pub captions_italic: bool,
+}
+
+impl Default for TextStyle {
+    fn default() -> Self {
+        Self {
+            line_height: 1.35,
+            h2_size: 1.45,
+            h3_size: 1.12,
+            note_size: 0.9,
+            footnote_size: 0.85,
+            caption_size: 0.9,
+            secondary_color: "#555555".to_owned(),
+            notes_italic: true,
+            captions_italic: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub target_width_px: u32,
     pub dpi: f32,
     pub screen_px_height: u32,
     pub color_mode: ColorMode,
+    pub text: TextStyle,
 }
 
 impl Default for Settings {
@@ -29,6 +60,7 @@ impl Default for Settings {
             dpi: 300.0,
             screen_px_height: 1872,
             color_mode: ColorMode::Grayscale,
+            text: TextStyle::default(),
         }
     }
 }

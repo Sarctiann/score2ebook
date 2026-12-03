@@ -104,6 +104,8 @@ main {
 }
 #page-image { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 #overlay { position: absolute; inset: 0; touch-action: none; }
+body.adding #overlay,
+body.adding #page-image { cursor: crosshair; }
 #frame-wrap { position: relative; flex: none; }
 #epub {
   position: absolute; left: 0; top: 0; transform-origin: top left;
@@ -192,6 +194,8 @@ body.read-only #overlay { pointer-events: none; }
   align-items: center; gap: 10px; margin-bottom: 10px;
 }
 #settings input, #settings select { width: 100%; margin: 0; }
+#settings input[type="checkbox"] { width: auto; justify-self: start; }
+#settings h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 8px; }
 #settings .row { display: flex; gap: 8px; margin-top: 14px; }
 .hint { color: var(--muted); font-size: 11px; }
 .paths { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }

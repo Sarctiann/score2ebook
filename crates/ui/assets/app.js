@@ -351,7 +351,7 @@ function setMode(mode) {
   $("mode-select").classList.toggle("active", mode === "select");
   $("mode-add").classList.toggle("active", mode === "add");
   $("mode-figure").classList.toggle("active", mode === "figure");
-  $("overlay").style.cursor = mode === "select" ? "" : "crosshair";
+  document.body.classList.toggle("adding", mode !== "select");
 }
 
 function styleBox(element, rect) {
@@ -571,6 +571,18 @@ function fillSettings(settings) {
   $("setting-dpi").value = settings.dpi;
   $("setting-screen").value = settings.screen_px_height;
   $("setting-color").value = settings.color_mode || "grayscale";
+  if (settings.text) {
+    const round = (value) => Number(value.toFixed(2));
+    $("setting-line-height").value = round(settings.text.line_height);
+    $("setting-h2").value = round(settings.text.h2_size);
+    $("setting-h3").value = round(settings.text.h3_size);
+    $("setting-note").value = round(settings.text.note_size);
+    $("setting-footnote").value = round(settings.text.footnote_size);
+    $("setting-caption").value = round(settings.text.caption_size);
+    $("setting-secondary").value = settings.text.secondary_color;
+    $("setting-notes-italic").checked = settings.text.notes_italic;
+    $("setting-captions-italic").checked = settings.text.captions_italic;
+  }
 }
 
 async function saveSettings() {
@@ -579,6 +591,17 @@ async function saveSettings() {
     dpi: Number($("setting-dpi").value),
     screen_px_height: Number($("setting-screen").value),
     color_mode: $("setting-color").value,
+    text: {
+      line_height: Number($("setting-line-height").value),
+      h2_size: Number($("setting-h2").value),
+      h3_size: Number($("setting-h3").value),
+      note_size: Number($("setting-note").value),
+      footnote_size: Number($("setting-footnote").value),
+      caption_size: Number($("setting-caption").value),
+      secondary_color: $("setting-secondary").value,
+      notes_italic: $("setting-notes-italic").checked,
+      captions_italic: $("setting-captions-italic").checked,
+    },
   };
   try {
     const data = await api("PUT", "/api/settings", settings);

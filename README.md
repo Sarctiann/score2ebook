@@ -74,6 +74,9 @@ The server prints one URL. `/` is the read-only preview and `/edit` is the
 editor; both share the layout, and the header link switches between them. The
 inspector (Text and Settings) is available in the preview too, read-only: it
 shows what detection kept and absorbed, and the project settings it used.
+Settings also carries the text style: line height, heading, note, footnote and
+caption sizes, the secondary grey and the note/caption italics, all written into
+the EPUB stylesheet.
 
 The first run detects the book and writes `book.score2ebook.json`; every box
 edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`

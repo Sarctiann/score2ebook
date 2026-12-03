@@ -1,4 +1,5 @@
-use score2ebook_core::epub::{Chapter, ChapterItem, EpubBook};
+use score2ebook_core::epub::{style_sheet, Chapter, ChapterItem, EpubBook};
+use score2ebook_core::project::TextStyle;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages, Options};
 use score2ebook_core::selection::PageSelection;
@@ -20,6 +21,7 @@ fn preview() -> (tempfile::NamedTempFile, Preview) {
                 page: 0,
             }],
         }],
+        style: style_sheet(&TextStyle::default()),
     };
     (fixture, Preview::new(pdf, doc, book, 110.0))
 }

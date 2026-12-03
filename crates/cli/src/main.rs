@@ -224,7 +224,7 @@ fn convert(
     };
     let mut settings = reused
         .as_ref()
-        .map_or_else(Settings::default, |project: &Project| project.settings);
+        .map_or_else(Settings::default, |project: &Project| project.settings.clone());
     if let Some(value) = dpi {
         settings.dpi = value;
     }
@@ -250,7 +250,8 @@ fn convert(
     let crops = render_all(&doc, &document, &options)?;
 
     if matches!(format, Format::Epub | Format::Both) {
-        let book = build_epub(&document, &crops)?;
+        let mut book = build_epub(&document, &crops)?;
+        book.style = score2ebook_core::epub::style_sheet(&settings.text);
         let epub_path = if format == Format::Both {
             out.with_extension("epub")
         } else {
@@ -312,7 +313,7 @@ fn edit(
 
     let mut settings = reused
         .as_ref()
-        .map_or_else(Settings::default, |project| project.settings);
+        .map_or_else(Settings::default, |project| project.settings.clone());
     if let Some(value) = dpi {
         settings.dpi = value;
     }
@@ -335,7 +336,7 @@ fn edit(
     Project {
         version: PROJECT_VERSION,
         doc: document.clone(),
-        settings,
+        settings: settings.clone(),
     }
     .save(&project_path)?;
 
