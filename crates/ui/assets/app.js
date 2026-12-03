@@ -642,8 +642,8 @@ function wirePreview() {
   if (!doc || !doc.head) return;
   const style = doc.createElement("style");
   style.textContent =
-    ".s2e-highlight { outline: 2px solid #e67e22; outline-offset: 2px; background: rgba(230, 126, 34, .12); }" +
-    "@keyframes s2e-pulse { 0% { box-shadow: 0 0 0 0 rgba(230,126,34,.65); } 70% { box-shadow: 0 0 0 8px rgba(230,126,34,0); } 100% { box-shadow: 0 0 0 0 rgba(230,126,34,0); } }" +
+    ".s2e-highlight { outline: 2px solid #00838f; outline-offset: 2px; background: rgba(0, 131, 143, .12); }" +
+    "@keyframes s2e-pulse { 0% { box-shadow: 0 0 0 0 rgba(0,131,143,.65); } 70% { box-shadow: 0 0 0 8px rgba(0,131,143,0); } 100% { box-shadow: 0 0 0 0 rgba(0,131,143,0); } }" +
     ".s2e-pulse { animation: s2e-pulse 0.8s ease-out 2; }" +
     "html, body { scrollbar-width: none; -ms-overflow-style: none; }" +
     "html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }";
