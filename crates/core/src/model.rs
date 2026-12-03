@@ -67,6 +67,12 @@ pub enum PageKind {
 pub enum BlockKind {
     Prose,
     Heading,
+    /// A section title inside a page: taller than the body, mixed case.
+    Subheading,
+    /// A line that starts with a bullet or a number: part of a list.
+    ListItem,
+    /// Prose set beside a system, tied to the example rather than the flow.
+    Note,
     /// A small page-top all-caps line: part of the page furniture, not content.
     RunningHeader,
     Caption,

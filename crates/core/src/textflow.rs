@@ -52,11 +52,12 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
             let large = rect.height() >= min_heading_height;
-            TextBlock {
-                rect,
-                text: line_text(&collected, large),
-                kind: BlockKind::Prose,
-            }
+            let text = line_text(&collected, large);
+            let (text, kind) = match strip_list_marker(&text) {
+                Some(stripped) => (stripped, BlockKind::ListItem),
+                None => (text, BlockKind::Prose),
+            };
+            TextBlock { rect, text, kind }
         })
         .collect();
 
@@ -65,13 +66,17 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
     let mut line_counts: Vec<usize> = Vec::new();
 
     for line in lines {
-        let continues = blocks.last().is_some_and(|block| {
-            let gap = line.rect.y0 - block.rect.y1;
-            // A negative gap means the next line sits *above* this block: never
-            // merge upwards.
-            (0.0..=line.rect.height() * 0.75).contains(&gap)
-                && (line.rect.x0 - block.rect.x0).abs() <= line.rect.height()
-        });
+        let continues = line.kind != BlockKind::ListItem
+            && blocks.last().is_some_and(|block| {
+                if block.kind == BlockKind::ListItem {
+                    return false;
+                }
+                let gap = line.rect.y0 - block.rect.y1;
+                // A negative gap means the next line sits *above* this block: never
+                // merge upwards.
+                (0.0..=line.rect.height() * 0.75).contains(&gap)
+                    && (line.rect.x0 - block.rect.x0).abs() <= line.rect.height()
+            });
         if continues {
             let block = blocks.last_mut().expect("checked above");
             block.rect = block.rect.union(&line.rect);
@@ -88,15 +93,78 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
         }
     }
 
-    for ((block, count), min_height) in blocks
-        .iter_mut()
-        .zip(line_counts)
-        .zip(min_heights)
-    {
-        block.kind = classify(block, page_size, count, min_height);
+    for index in 0..blocks.len() {
+        if blocks[index].kind == BlockKind::ListItem {
+            continue;
+        }
+        blocks[index].kind = classify(
+            &blocks[index],
+            page_size,
+            line_counts[index],
+            min_heights[index],
+        );
+    }
+
+    let median = median_prose_height(&blocks, &min_heights);
+    if median > 0.0 {
+        for index in 0..blocks.len() {
+            if blocks[index].kind != BlockKind::Prose || line_counts[index] != 1 {
+                continue;
+            }
+            if min_heights[index] < median * 1.15 {
+                continue;
+            }
+            let text = blocks[index].text.trim();
+            if text.chars().count() > 90
+                || text.ends_with('.')
+                || !text.chars().any(|ch| ch.is_lowercase())
+            {
+                continue;
+            }
+            blocks[index].kind = BlockKind::Subheading;
+        }
     }
 
     dedupe(blocks)
+}
+
+/// Strips a leading bullet or `N.`/`N)` marker. The marker is furniture: the
+/// list holds the text alone.
+fn strip_list_marker(text: &str) -> Option<String> {
+    let trimmed = text.trim_start();
+    let mut chars = trimmed.chars();
+    let first = chars.next()?;
+
+    if matches!(
+        first,
+        '\u{2022}' | '\u{25d7}' | '\u{25b2}' | '\u{25bc}' | '\u{25aa}' | '\u{2013}' | '-' | '\u{00b7}'
+    ) {
+        return Some(chars.as_str().trim_start().to_owned());
+    }
+
+    let digits = trimmed.chars().take_while(|ch| ch.is_ascii_digit()).count();
+    if digits > 0 && digits <= 3 {
+        let rest = &trimmed[digits..];
+        if rest.starts_with(". ") || rest.starts_with(") ") {
+            return Some(rest[2..].trim_start().to_owned());
+        }
+    }
+
+    None
+}
+
+fn median_prose_height(blocks: &[TextBlock], heights: &[f32]) -> f32 {
+    let mut values: Vec<f32> = blocks
+        .iter()
+        .zip(heights)
+        .filter(|(block, _)| block.kind == BlockKind::Prose)
+        .map(|(_, height)| *height)
+        .collect();
+    if values.is_empty() {
+        return 0.0;
+    }
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values[values.len() / 2]
 }
 
 /// A page-top title is typeset as spaced-out capitals: one word per character

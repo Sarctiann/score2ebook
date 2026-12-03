@@ -396,3 +396,50 @@ fn caption_is_classified_and_not_duplicated() {
     assert_eq!(captions.len(), 1, "captions: {captions:?}");
     assert_eq!(captions[0].text.trim(), "Ejemplo 3-31");
 }
+
+#[test]
+fn bullet_lines_become_list_items_without_their_marker() {
+    let words = vec![
+        word("\u{2022}escalas", 40.0, 90.0, 100.0, 109.0),
+        word("\u{25d7}acordes", 40.0, 92.0, 112.0, 121.0),
+        word("texto normal", 40.0, 110.0, 124.0, 133.0),
+    ];
+    let blocks = build_blocks(words, (595.0, 842.0));
+    let items: Vec<_> = blocks
+        .iter()
+        .filter(|block| block.kind == BlockKind::ListItem)
+        .map(|block| block.text.as_str())
+        .collect();
+    assert_eq!(items, vec!["escalas", "acordes"]);
+}
+
+#[test]
+fn a_tall_short_line_is_a_subheading() {
+    let mut words = Vec::new();
+    for line in 0..3 {
+        let y = 200.0 + line as f32 * 12.0;
+        words.extend(body(y));
+    }
+    words.push(word("El modo lidio", 40.0, 160.0, 260.0, 274.0));
+    words.extend(body(300.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    let sub = blocks
+        .iter()
+        .find(|block| block.kind == BlockKind::Subheading)
+        .expect("a subheading");
+    assert_eq!(sub.text.trim(), "El modo lidio");
+}
+
+#[test]
+fn a_short_body_line_is_not_a_subheading() {
+    let mut words = Vec::new();
+    for line in 0..3 {
+        let y = 200.0 + line as f32 * 12.0;
+        words.extend(body(y));
+    }
+    words.push(word("nota corta", 40.0, 110.0, 250.0, 259.0));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(blocks.iter().all(|block| block.kind != BlockKind::Subheading));
+}
