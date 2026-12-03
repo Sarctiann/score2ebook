@@ -141,7 +141,7 @@ fn entry_rule(
     );
     if entry.divider {
         css.push_str(&format!(
-            "{selector}::after {{ content: \"\"; display: block; width: {}%; height: {}px; background: {}; margin: .4em 0 0; }}\n",
+            "{selector}::after {{ content: \"\"; display: block; width: {}%; height: {}px; background: {}; margin: .4em auto 0; }}\n",
             divider.width, divider.weight, divider.color
         ));
     }

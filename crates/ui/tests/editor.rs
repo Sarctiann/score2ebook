@@ -235,6 +235,7 @@ fn text_style_settings_reach_the_exported_stylesheet() {
     assert!(css.contains("#666666"), "{css}");
     assert!(css.contains("font-style: normal"), "{css}");
     assert!(css.contains("h2::after"), "{css}");
+    assert!(css.contains("margin: .4em auto 0"), "the rule must centre: {css}");
     assert!(css.contains("width: 60%"), "{css}");
     assert!(css.contains("height: 2px"), "{css}");
     assert!(css.contains("#123456"), "{css}");
