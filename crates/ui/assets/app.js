@@ -192,13 +192,14 @@ async function boot() {
     state.meta.read_only = !editing;
     const label = editing ? "Preview" : "Edit";
     const icon = editing ? EYE_ICON : PENCIL_ICON;
+    state.modePath = editing ? "/" : "/edit";
     for (const link of [$("view-link"), $("sidebar-view-link")]) {
       link.hidden = false;
-      link.href = editing ? "/" : "/edit";
       link.title = label;
       link.setAttribute("aria-label", label);
       link.innerHTML = icon;
     }
+    syncModeLinks();
     $("save-project").hidden = false;
     $("export").hidden = false;
   }
@@ -262,8 +263,13 @@ async function boot() {
     if (!state.meta.read_only) renderOverlays();
   });
 
+  if (state.meta.editor && readInspectorOpen()) toggleSidebar(true);
   if (state.meta.pages.length) {
-    await selectPage(state.meta.pages[0].page);
+    const requested = Number(new URLSearchParams(location.search).get("page"));
+    const wanted =
+      state.meta.pages.find((page) => page.page === requested - 1)?.page ??
+      state.meta.pages[0].page;
+    await selectPage(wanted);
   }
 }
 
@@ -334,6 +340,14 @@ function bindEditor() {
   $("overlay").addEventListener("pointerleave", () => setHovered(null));
 }
 
+function readInspectorOpen() {
+  return /(?:^|; )s2e-inspector=open/.test(document.cookie);
+}
+
+function writeInspectorOpen(open) {
+  document.cookie = `s2e-inspector=${open ? "open" : "closed"}; path=/; max-age=31536000; SameSite=Lax`;
+}
+
 function toggleSidebar(force) {
   const sidebar = $("sidebar");
   const open =
@@ -342,6 +356,7 @@ function toggleSidebar(force) {
   const toggle = $("sidebar-toggle");
   toggle.textContent = open ? "\u00d7" : "\u22ef";
   toggle.title = open ? "Close inspector" : "Open inspector";
+  if (force === undefined) writeInspectorOpen(open);
 }
 
 function showTab(name) {
@@ -360,6 +375,8 @@ async function selectPage(index) {
 
     state.current = index;
     state.selectedId = null;
+    history.replaceState(null, "", `${location.pathname}?page=${index + 1}`);
+    syncModeLinks();
     $("page-input").value = index + 1;
     $("page-count").textContent = `/ ${state.meta.pages.length}`;
     $("kind").textContent = entry.kind;
@@ -545,6 +562,12 @@ function move(delta) {
   const index = state.meta.pages.findIndex((page) => page.page === state.current);
   const next = clamp(index + delta, 0, state.meta.pages.length - 1);
   if (next !== index) selectPage(state.meta.pages[next].page);
+}
+
+function syncModeLinks() {
+  if (!state.modePath) return;
+  const href = `${state.modePath}?page=${(state.current ?? 0) + 1}`;
+  for (const link of [$("view-link"), $("sidebar-view-link")]) link.href = href;
 }
 
 function jump(pageNumber) {

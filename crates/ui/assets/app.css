@@ -201,7 +201,8 @@ body.read-only #overlay { pointer-events: none; }
   width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1;
   flex: none;
 }
-#sidebar-view-link { width: 28px; height: 28px; flex: none; }
+#sidebar-view-link { width: 28px; height: 28px; padding: 0; flex: none; }
+.icon { flex: none; }
 #sidebar:not(.open) .sidebar-head .tabs,
 #sidebar:not(.open) #sidebar-view-link { display: none; }
 #sidebar:not(.open) .sidebar-head { width: 40px; justify-content: center; padding: 8px 0; }
