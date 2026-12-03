@@ -50,9 +50,6 @@
     <button id="export" class="edit-only">Export</button>
   </header>
   <div id="workspace">
-    <aside id="rail" class="edit-only">
-      <button id="sidebar-toggle" title="Inspector">&#8943;</button>
-    </aside>
     <main>
       <section class="pane">
         <div id="page-wrap">
@@ -69,10 +66,13 @@
     </main>
     <aside id="sidebar" class="edit-only">
       <div class="sidebar-inner">
-      <nav class="tabs">
-        <button data-tab="text" class="active">Text</button>
-        <button data-tab="settings">Settings</button>
-      </nav>
+      <div class="sidebar-head">
+        <button id="sidebar-toggle" title="Inspector">&#8943;</button>
+        <nav class="tabs">
+          <button data-tab="text" class="active">Text</button>
+          <button data-tab="settings">Settings</button>
+        </nav>
+      </div>
       <div id="text" class="tab"></div>
       <div id="settings" class="tab" hidden>
         <label>Target width <input id="setting-width" type="number" min="200" max="4000"></label>
