@@ -69,6 +69,10 @@ pub enum FixtureKind {
     /// A letter-spaced running header, a larger letter-spaced chapter title and
     /// body prose.
     ChapterPage,
+    /// A large mid-grey block with a caption below it: a full-width photo page.
+    FullPagePhoto,
+    /// Line-drawn boxes with chord labels inside, prose above and below.
+    VectorDiagram,
 }
 
 /// Writes the fixture to a temporary file that is deleted when dropped.
@@ -402,6 +406,28 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             spaced_text(&mut content, &title_font, 300.0, 40.0, 20.0, "CAPITULO UNO");
             text_sized(&mut content, &font, 40.0, 100.0, 11.0, FILLER);
             text_sized(&mut content, &font, 40.0, 120.0, 11.0, SHORT_FILLER);
+        }
+        FixtureKind::FullPagePhoto => {
+            content.push_str("0.55 0.55 0.55 rg 100 220 400 500 re f\n");
+            text(&mut content, &font, 100.0, 740.0, "Figura 1-1 Una foto");
+        }
+        FixtureKind::VectorDiagram => {
+            text(&mut content, &font, COLUMN_LEFT, 100.0, FILLER);
+            for y in [180.0, 300.0, 420.0] {
+                rule(&mut content, 120.0, 470.0, y);
+            }
+            for x in [120.0, 295.0, 470.0] {
+                vrule(&mut content, x, 180.0, 420.0);
+            }
+            for (x, y, label) in [
+                (170.0, 250.0, "C"),
+                (345.0, 250.0, "G"),
+                (345.0, 350.0, "Bb"),
+                (160.0, 350.0, "Ciclo"),
+            ] {
+                text_sized(&mut content, &font, x, y, 12.0, label);
+            }
+            text(&mut content, &font, COLUMN_LEFT, 520.0, FILLER);
         }
     }
 

@@ -192,6 +192,16 @@ pub fn detect_pages(
 
         attach_captions(&mut regions, &raw_blocks);
 
+        let figures = crate::figures::detect_figures(
+            &raster,
+            size,
+            &raw_blocks,
+            &regions,
+            kind,
+            regions.len() as u32 + 1,
+        );
+        regions.extend(figures);
+
         let (absorbed, dropped) = absorb(raw_blocks, &regions);
         let absorbed_blocks = dropped.len() as u32;
 
