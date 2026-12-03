@@ -5,13 +5,33 @@
 //! back with `y0 ~ 51.5`), so no coordinate flip happens here or anywhere else.
 //! If a future mupdf version changes that, this module is the only place to fix.
 
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 
 use anyhow::Result;
 use mupdf::pdf::{PdfDocument, PdfPage};
-use mupdf::{Colorspace, Matrix, TextExtractOptions};
+use mupdf::{
+    ColorParams, Colorspace, Device, Image, Matrix, NativeDevice, TextExtractOptions,
+};
 
 use crate::model::Rect;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImageRect {
+    pub rect: Rect,
+    pub width_px: u32,
+    pub height_px: u32,
+}
+
+/// One vector path painted on the page: its box and how it was drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawingGroup {
+    pub rect: Rect,
+    pub items: usize,
+    pub filled: bool,
+    pub stroked: bool,
+}
 
 pub struct PdfDoc {
     doc: PdfDocument,
@@ -97,6 +117,104 @@ impl Page {
             .map(|w| Word {
                 text: w.text,
                 rect: Rect::new(w.bounds.x0, w.bounds.y0, w.bounds.x1, w.bounds.y1),
+            })
+            .collect())
+    }
+
+    /// Every painted image and image mask, as a top-left page-point box.
+    ///
+    /// Placement is not part of `images()`; it comes from replaying the page on
+    /// a device that records `fill_image` transforms. Duplicates (one image
+    /// painted twice in the same place) are dropped.
+    pub fn image_rects(&self) -> Result<Vec<ImageRect>> {
+        #[derive(Clone)]
+        struct Collector {
+            rects: Rc<RefCell<Vec<ImageRect>>>,
+            origin: (f32, f32),
+        }
+
+        impl Collector {
+            fn push(&self, image: &Image, cmt: Matrix) {
+                let (ox, oy) = self.origin;
+                let mut x0 = f32::INFINITY;
+                let mut y0 = f32::INFINITY;
+                let mut x1 = f32::NEG_INFINITY;
+                let mut y1 = f32::NEG_INFINITY;
+                for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                    let tx = cmt.a * x + cmt.c * y + cmt.e;
+                    let ty = cmt.b * x + cmt.d * y + cmt.f;
+                    x0 = x0.min(tx);
+                    y0 = y0.min(ty);
+                    x1 = x1.max(tx);
+                    y1 = y1.max(ty);
+                }
+                self.rects.borrow_mut().push(ImageRect {
+                    rect: Rect::new(x0 - ox, y0 - oy, x1 - ox, y1 - oy),
+                    width_px: image.width(),
+                    height_px: image.height(),
+                });
+            }
+        }
+
+        impl NativeDevice for Collector {
+            fn fill_image(&mut self, image: &Image, cmt: Matrix, _alpha: f32, _cp: ColorParams) {
+                self.push(image, cmt);
+            }
+
+            fn fill_image_mask(
+                &mut self,
+                image: &Image,
+                cmt: Matrix,
+                _color_space: &Colorspace,
+                _color: &[f32],
+                _alpha: f32,
+                _cp: ColorParams,
+            ) {
+                self.push(image, cmt);
+            }
+        }
+
+        let collector = Collector {
+            rects: Rc::new(RefCell::new(Vec::new())),
+            origin: self.origin,
+        };
+        let shared = Rc::clone(&collector.rects);
+        let device = Device::from_native(collector)?;
+        self.inner.run(&device, &Matrix::IDENTITY)?;
+        drop(device);
+
+        let mut rects: Vec<ImageRect> = Vec::new();
+        for candidate in shared.borrow().iter() {
+            let duplicate = rects.iter().any(|seen| {
+                (seen.rect.x0 - candidate.rect.x0).abs() < 0.01
+                    && (seen.rect.y0 - candidate.rect.y0).abs() < 0.01
+                    && (seen.rect.x1 - candidate.rect.x1).abs() < 0.01
+                    && (seen.rect.y1 - candidate.rect.y1).abs() < 0.01
+            });
+            if !duplicate {
+                rects.push(*candidate);
+            }
+        }
+        Ok(rects)
+    }
+
+    /// Every vector path painted on the page, in top-left page points.
+    pub fn drawing_groups(&self) -> Result<Vec<DrawingGroup>> {
+        let (ox, oy) = self.origin;
+        Ok(self
+            .inner
+            .drawings()?
+            .into_iter()
+            .map(|drawing| DrawingGroup {
+                rect: Rect::new(
+                    drawing.rect.x0 - ox,
+                    drawing.rect.y0 - oy,
+                    drawing.rect.x1 - ox,
+                    drawing.rect.y1 - oy,
+                ),
+                items: drawing.items.len(),
+                filled: drawing.fill.is_some(),
+                stroked: drawing.color.is_some(),
             })
             .collect())
     }

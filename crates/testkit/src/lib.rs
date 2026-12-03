@@ -5,7 +5,7 @@
 
 use anyhow::{Context, Result};
 use mupdf::pdf::{InsertFontOptions, InsertImageOptions, PageImageSource, PdfDocument};
-use mupdf::{Colorspace, Matrix, Size};
+use mupdf::{Colorspace, Matrix, Pixmap, Size};
 use tempfile::NamedTempFile;
 
 const PAGE_HEIGHT: f32 = 842.0;
@@ -71,6 +71,12 @@ pub enum FixtureKind {
     FullPagePhoto,
     /// Line-drawn boxes with chord labels inside, prose above and below.
     VectorDiagram,
+    /// A boxed panel full of list text: must not be a figure finding.
+    FigurePanel,
+    /// A near-full-page photo with a long prose flow on top: a background.
+    ProsePhoto,
+    /// A photo painted over two staves: its score overlap must win.
+    PhotoOnStaves,
 }
 
 /// Writes the fixture to a temporary file that is deleted when dropped.
@@ -262,6 +268,20 @@ fn build_pages_inner(count: usize) -> Result<NamedTempFile> {
     Ok(file)
 }
 
+/// A flat grey raster used as a synthetic photo.
+fn grey_pixmap(width: i32, height: i32) -> Result<Pixmap> {
+    let mut pixmap = Pixmap::new_with_w_h(&Colorspace::device_gray(), width, height, false)?;
+    pixmap.clear_with(140)?;
+    Ok(pixmap)
+}
+
+/// A blank raster: a placement that must not hide the ink painted over it.
+fn blank_pixmap(width: i32, height: i32) -> Result<Pixmap> {
+    let mut pixmap = Pixmap::new_with_w_h(&Colorspace::device_gray(), width, height, false)?;
+    pixmap.clear_with(255)?;
+    Ok(pixmap)
+}
+
 fn build(kind: FixtureKind) -> Result<NamedTempFile> {
     let mut doc = PdfDocument::new();
     let mut page = doc.new_page(Size::A4)?;
@@ -412,8 +432,59 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             text_sized(&mut content, &font, 40.0, 120.0, 11.0, SHORT_FILLER);
         }
         FixtureKind::FullPagePhoto => {
-            content.push_str("0.55 0.55 0.55 rg 100 220 400 500 re f\n");
+            let pixmap = grey_pixmap(400, 500)?;
+            page.insert_image(
+                &mut doc,
+                mupdf::Rect::new(100.0, 220.0, 500.0, 720.0),
+                PageImageSource::Pixmap(&pixmap),
+                InsertImageOptions::default(),
+            )?;
             text(&mut content, &font, 100.0, 740.0, "Figura 1-1 Una foto");
+        }
+        FixtureKind::FigurePanel => {
+            text(&mut content, &font, COLUMN_LEFT, 120.0, FILLER);
+            for y in [200.0, 500.0] {
+                rule(&mut content, 120.0, 460.0, y);
+            }
+            for x in [120.0, 460.0] {
+                vrule(&mut content, x, 200.0, 500.0);
+            }
+            for n in 0..14 {
+                text_sized(
+                    &mut content,
+                    &font,
+                    130.0,
+                    215.0 + n as f32 * 18.0,
+                    10.0,
+                    "Un tema de forma AABA de treinta y dos compases",
+                );
+            }
+        }
+        FixtureKind::ProsePhoto => {
+            let pixmap = grey_pixmap(555, 740)?;
+            page.insert_image(
+                &mut doc,
+                mupdf::Rect::new(20.0, 82.0, 575.0, 822.0),
+                PageImageSource::Pixmap(&pixmap),
+                InsertImageOptions::default(),
+            )?;
+            for n in 0..8 {
+                text(&mut content, &font, 40.0, 90.0 + n as f32 * 18.0, FILLER);
+            }
+        }
+        FixtureKind::PhotoOnStaves => {
+            // Painted before the staff content, and blank, so the staves stay
+            // detectable: a grey photo would hide them and the fixture would
+            // pass for the wrong reason.
+            let pixmap = blank_pixmap(400, 160)?;
+            page.insert_image(
+                &mut doc,
+                mupdf::Rect::new(40.0, 402.0, 440.0, 562.0),
+                PageImageSource::Pixmap(&pixmap),
+                InsertImageOptions::default(),
+            )?;
+            staff(&mut content, 40.0, 440.0, 300.0);
+            staff(&mut content, 40.0, 440.0, 420.0);
         }
         FixtureKind::VectorDiagram => {
             text(&mut content, &font, COLUMN_LEFT, 100.0, FILLER);

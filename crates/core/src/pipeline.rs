@@ -235,6 +235,12 @@ pub fn detect_pages(
             page_model.systems.clear();
         }
 
+        if kind == PageKind::Vector && page.rotation() == 0 && (index != 0 || page_count == 1) {
+            let images = page.image_rects().unwrap_or_default();
+            let drawings = page.drawing_groups().unwrap_or_default();
+            crate::review::attach_figure(&mut page_model, size, &images, &drawings);
+        }
+
         pages.push(page_model);
     }
 

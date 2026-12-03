@@ -1,7 +1,10 @@
 use score2ebook_core::model::{
     FindingKind, Page, PageKind, Rect, ReviewStatus, Staff, System,
 };
+use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::pipeline::{detect_pages, Options};
 use score2ebook_core::review::attach_invariants;
+use score2ebook_testkit::{build_fixture, FixtureKind};
 
 fn system(angle: f32) -> System {
     System {
@@ -55,4 +58,93 @@ fn a_page_without_systems_or_regions_has_no_findings() {
     let mut p = page(Vec::new(), Vec::new());
     attach_invariants(std::slice::from_mut(&mut p));
     assert!(p.findings.is_empty());
+}
+
+fn detected(kind: FixtureKind) -> (tempfile::TempDir, score2ebook_core::model::Document) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(kind);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    (dir, doc)
+}
+
+fn kinds(page: &Page) -> Vec<FindingKind> {
+    page.findings.iter().map(|f| f.kind).collect()
+}
+
+#[test]
+fn image_rects_are_top_left_page_points() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(FixtureKind::FullPagePhoto);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let rects = pdf.page(0).unwrap().image_rects().unwrap();
+    assert_eq!(rects.len(), 1, "{rects:?}");
+    let rect = rects[0].rect;
+    assert!((rect.x0 - 100.0).abs() < 1.0, "{rect:?}");
+    assert!((rect.y0 - 122.0).abs() < 1.0, "{rect:?}");
+    assert!((rect.x1 - 500.0).abs() < 1.0, "{rect:?}");
+    assert!((rect.y1 - 622.0).abs() < 1.0, "{rect:?}");
+}
+
+#[test]
+fn drawing_groups_keep_one_entry_per_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(FixtureKind::VectorDiagram);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let groups = pdf.page(0).unwrap().drawing_groups().unwrap();
+    assert!(groups.len() >= 8, "{groups:?}");
+    assert!(groups.iter().any(|g| g.rect.width() > 300.0));
+}
+
+#[test]
+fn a_photo_page_is_a_figure_finding() {
+    let (_dir, doc) = detected(FixtureKind::FullPagePhoto);
+    assert!(kinds(&doc.pages[0]).contains(&FindingKind::PossibleFigure));
+}
+
+#[test]
+fn a_vector_diagram_is_a_figure_finding() {
+    let (_dir, doc) = detected(FixtureKind::VectorDiagram);
+    assert!(kinds(&doc.pages[0]).contains(&FindingKind::PossibleFigure));
+}
+
+#[test]
+fn prose_scores_two_columns_and_rules_are_not_figure_findings() {
+    for kind in [
+        FixtureKind::ProseOnly,
+        FixtureKind::PianoSystem,
+        FixtureKind::TwoColumn,
+        FixtureKind::Rule,
+    ] {
+        let (_dir, doc) = detected(kind);
+        assert!(
+            !kinds(&doc.pages[0]).contains(&FindingKind::PossibleFigure),
+            "{kind:?} produced {:?}",
+            doc.pages[0].findings
+        );
+    }
+}
+
+#[test]
+fn a_panel_with_a_long_list_is_not_a_figure() {
+    let (_dir, doc) = detected(FixtureKind::FigurePanel);
+    assert!(!kinds(&doc.pages[0]).contains(&FindingKind::PossibleFigure));
+}
+
+#[test]
+fn a_background_photo_under_a_long_prose_flow_is_not_a_figure() {
+    let (_dir, doc) = detected(FixtureKind::ProsePhoto);
+    assert!(!kinds(&doc.pages[0]).contains(&FindingKind::PossibleFigure));
+}
+
+#[test]
+fn a_photo_over_the_staves_is_not_a_figure() {
+    let (_dir, doc) = detected(FixtureKind::PhotoOnStaves);
+    assert!(!kinds(&doc.pages[0]).contains(&FindingKind::PossibleFigure));
 }
