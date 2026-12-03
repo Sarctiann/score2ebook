@@ -341,16 +341,17 @@ fn snap_rect(mut rect: Rect, staffs: Rect, blocks: &[TextBlock]) -> Rect {
 
             let inside_staff_width = block.rect.x0 >= staffs.x0 - STAFF_WIDTH_TOLERANCE_PT
                 && block.rect.x1 <= staffs.x1 + STAFF_WIDTH_TOLERANCE_PT;
-            let (cx, cy) = block.rect.centre();
-            let centre_inside =
-                cx >= rect.x0 && cx <= rect.x1 && cy >= rect.y0 && cy <= rect.y1;
+            let whole_inside = rect.x0 <= block.rect.x0
+                && rect.y0 <= block.rect.y0
+                && rect.x1 >= block.rect.x1
+                && rect.y1 >= block.rect.y1;
 
             if block.kind != BlockKind::Caption && inside_staff_width {
                 let narrow =
                     block.rect.width() <= NARROW_LABEL_FRACTION * staffs.width().max(f32::EPSILON);
                 if narrow {
                     // Already whole inside: `absorb` claims it.
-                    if centre_inside {
+                    if whole_inside {
                         continue;
                     }
                     // A short label that straddles the edge is notation too: take
@@ -488,6 +489,15 @@ mod tests {
 
         let snapped = snap_rect(rect, SYSTEM, &[prose]);
         assert!(snapped.y0 >= 100.0, "prose still clipped: {snapped:?}");
+    }
+
+    #[test]
+    fn a_narrow_label_whose_centre_is_inside_but_sticks_out_is_taken_whole() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
+        let label = block(BlockKind::Prose, 100.0, 190.0, 170.0, 220.0);
+
+        let snapped = snap_rect(rect, SYSTEM, &[label]);
+        assert!(snapped.y1 >= 220.0, "label still clipped: {snapped:?}");
     }
 
     #[test]

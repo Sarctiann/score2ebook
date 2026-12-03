@@ -72,10 +72,11 @@ still missing and where it is specified.
 - [ ] 181 pages produce no regions. Verify none of them is a music page that
       detection missed; the report only flags pages that had systems.
 - [ ] Check that front matter, index and title pages still emit their text.
-- [ ] Five pages (178, 218, 219, 312, 374) still flag a chord row that shares
-      its line with a prose note; one rectangle cannot include the chords and
-      exclude the prose. They need the ink-based crop below. The report now
-      flags area overlap only, so these are real, not edge noise.
+- [ ] Eleven pages (42, 58, 178, 186, 203, 218, 219, 225, 297, 312, 374) still
+      flag a crop that touches a text block beside or above the staff: one
+      rectangle cannot take the notation and leave the prose out. They need the
+      ink-based crop below. The report flags area overlap only, so these are
+      real, not edge noise.
 - [ ] Eyeball a sample of crops per chapter: narrow staves (found only by the
       fragment pass) are now included, so the crop count went up; confirm the
       extra ones are music and not table rows.
