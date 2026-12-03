@@ -80,8 +80,10 @@ the EPUB stylesheet.
 
 In edit mode the inspector is the third view of the page: hovering a text block
 highlights it in the PDF, the inspector and the EPUB result, and clicking one
-opens the inspector, scrolls to the block and puts the caret in its text. The
-result pane hides its scrollbar.
+opens the inspector, scrolls to the block and puts the caret in its text. Crops
+and figures link the same way: hovering either side lights both, and clicking
+an image in the result selects its box in the PDF. The result pane hides its
+scrollbar.
 
 The first run detects the book and writes `book.score2ebook.json`; every box
 edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`

@@ -424,6 +424,8 @@ function buildRegion(region) {
     (region.id === state.selectedId ? " selected" : "");
   element.dataset.id = region.id;
   styleBox(element, region.rect);
+  element.addEventListener("mouseenter", () => setHoveredRegion(region.id, true));
+  element.addEventListener("mouseleave", () => setHoveredRegion(region.id, false));
 
   element.addEventListener("pointerdown", (event) => {
     if (event.target.classList.contains("handle")) return;
@@ -619,6 +621,27 @@ function renderText() {
   add("Absorbed (inside the image)", state.page.absorbed, false);
 }
 
+function setHoveredRegion(id, on) {
+  document
+    .querySelectorAll(`.region[data-id="${id}"]`)
+    .forEach((element) => element.classList.toggle("highlight", on));
+  const doc = $("epub").contentDocument;
+  doc?.querySelectorAll(`[data-region="${id}"]`).forEach((element) => {
+    element.classList.toggle("s2e-highlight", on);
+  });
+}
+
+function selectRegionFromPreview(id) {
+  if (state.meta.read_only) return;
+  state.selectedId = id;
+  renderOverlays();
+  const region = document.querySelector(`.region[data-id="${id}"]`);
+  if (region) {
+    region.classList.add("pulse");
+    setTimeout(() => region.classList.remove("pulse"), 1600);
+  }
+}
+
 function setHovered(index) {
   if (state.hovered === index) return;
   if (state.hovered !== null) highlightBlock(state.hovered, false);
@@ -655,6 +678,15 @@ function wirePreview() {
     element.addEventListener("click", (event) => {
       event.preventDefault();
       focusBlock(index);
+    });
+  });
+  doc.querySelectorAll("[data-region]").forEach((element) => {
+    const id = Number(element.getAttribute("data-region"));
+    element.addEventListener("mouseenter", () => setHoveredRegion(id, true));
+    element.addEventListener("mouseleave", () => setHoveredRegion(id, false));
+    element.addEventListener("click", (event) => {
+      event.preventDefault();
+      selectRegionFromPreview(id);
     });
   });
 }
