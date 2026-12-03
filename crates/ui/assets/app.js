@@ -7,6 +7,8 @@ const state = {
   preset: null,
   orientation: "portrait",
   viewportFit: false,
+  insTab: "text",
+  modePath: null,
   hovered: null,
 };
 
@@ -146,7 +148,25 @@ function applyReadingStyle() {
   doc.body.style.fontSize = `${size}px`;
 }
 
+const INSPECTOR_TABS = ["text", "settings"];
+
+function readInspectorTab() {
+  const value = new URLSearchParams(location.search).get("insTab");
+  return INSPECTOR_TABS.includes(value) ? value : "text";
+}
+
+function updateUrl() {
+  const params = new URLSearchParams(location.search);
+  if (state.current !== null && state.current !== undefined) {
+    params.set("page", state.current + 1);
+  }
+  params.set("insTab", state.insTab || "text");
+  history.replaceState(null, "", `${location.pathname}?${params.toString()}`);
+}
+
 async function boot() {
+  state.insTab = readInspectorTab();
+  showTab(state.insTab);
   applyTheme(readThemeChoice(), false);
   $("theme").querySelectorAll("button").forEach((button) => {
     button.onclick = () => applyTheme(button.dataset.themeChoice, true);
@@ -360,12 +380,15 @@ function toggleSidebar(force) {
 }
 
 function showTab(name) {
+  state.insTab = name;
   document.querySelectorAll(".tabs button[data-tab]").forEach((button) => {
     button.classList.toggle("active", button.dataset.tab === name);
   });
-  for (const tab of ["text", "settings"]) {
+  for (const tab of INSPECTOR_TABS) {
     $(tab).hidden = tab !== name;
   }
+  updateUrl();
+  syncModeLinks();
 }
 
 async function selectPage(index) {
@@ -375,7 +398,7 @@ async function selectPage(index) {
 
     state.current = index;
     state.selectedId = null;
-    history.replaceState(null, "", `${location.pathname}?page=${index + 1}`);
+    updateUrl();
     syncModeLinks();
     $("page-input").value = index + 1;
     $("page-count").textContent = `/ ${state.meta.pages.length}`;
@@ -566,7 +589,12 @@ function move(delta) {
 
 function syncModeLinks() {
   if (!state.modePath) return;
-  const href = `${state.modePath}?page=${(state.current ?? 0) + 1}`;
+  const params = new URLSearchParams();
+  if (state.current !== null && state.current !== undefined) {
+    params.set("page", state.current + 1);
+  }
+  params.set("insTab", state.insTab || "text");
+  const href = `${state.modePath}?${params.toString()}`;
   for (const link of [$("view-link"), $("sidebar-view-link")]) link.href = href;
 }
 
