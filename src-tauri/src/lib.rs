@@ -36,7 +36,7 @@ pub fn run() {
                 return Ok(());
             }
 
-            let url: url::Url = format!("http://127.0.0.1:{port}/")
+            let url: url::Url = format!("http://127.0.0.1:{port}/edit")
                 .parse()
                 .context("invalid editor URL")?;
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))

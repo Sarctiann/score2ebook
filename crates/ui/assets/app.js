@@ -110,6 +110,15 @@ async function boot() {
   $("epub").addEventListener("load", applyReadingStyle);
 
   state.meta = await api("GET", "/api/meta");
+  const previewAtRoot = location.pathname !== "/edit";
+  if (state.meta.editor) {
+    const editing = !previewAtRoot;
+    state.meta.read_only = !editing;
+    const link = $("view-link");
+    link.hidden = false;
+    link.textContent = editing ? "Preview" : "Edit";
+    link.href = editing ? "/" : "/edit";
+  }
   document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
   state.preset = state.meta.presets[0].id;
   buildPresets();
@@ -221,9 +230,9 @@ async function selectPage(index) {
     $("page-count").textContent = `/ ${state.meta.pages.length}`;
     $("kind").textContent = entry.kind;
 
-    if (!state.meta.read_only) {
+    if (!state.meta.read_only || state.meta.editor) {
       state.page = await api("GET", `/api/page/${index}`);
-      renderText();
+      if (!state.meta.read_only) renderText();
     } else {
       state.page = null;
     }
@@ -246,7 +255,7 @@ function renderPreview() {
   const frame = $("epub");
   const notice = $("notice");
 
-  if (state.meta.read_only) {
+  if (state.meta.read_only && !state.meta.editor) {
     const entry = state.meta.pages.find((page) => page.page === state.current);
     if (!entry || !entry.has_content || !entry.anchor) {
       frame.src = "about:blank";

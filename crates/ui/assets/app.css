@@ -61,6 +61,12 @@ button.active {
   border-color: var(--accent);
 }
 button.danger { color: var(--danger); border-color: var(--danger); }
+a.button {
+  display: inline-block; padding: 4px 10px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--surface); color: var(--text);
+  text-decoration: none; font: inherit;
+}
+a.button:hover { background: var(--surface-alt); }
 .group { display: flex; align-items: center; gap: 4px; }
 header > .group {
   padding: 3px 6px; border: 1px solid var(--border-soft);

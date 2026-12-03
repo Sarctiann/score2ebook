@@ -65,4 +65,5 @@ fn meta_route_is_json() {
     assert!(response.content_type.starts_with("application/json"));
     let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
     assert_eq!(value["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(value["editor"], false);
 }

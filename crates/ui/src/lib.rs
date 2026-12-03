@@ -113,6 +113,7 @@ pub fn meta_json(doc: &Document, book: &EpubBook) -> serde_json::Value {
         "pages": pages,
         "presets": presets_json(),
         "read_only": true,
+        "editor": false,
     })
 }
 

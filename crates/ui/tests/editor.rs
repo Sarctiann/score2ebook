@@ -176,3 +176,17 @@ fn a_figure_absorbs_text_and_releases_it_when_removed() {
         "removing the figure must return the text"
     );
 }
+
+#[test]
+fn the_preview_and_the_editor_share_one_server() {
+    let (_dir, mut editor) = editor();
+    for path in ["/", "/edit"] {
+        let response = editor.respond("GET", path, &[]);
+        assert_eq!(response.status, 200, "{path}");
+        assert!(String::from_utf8_lossy(&response.body).contains("<title>s2e</title>"));
+    }
+
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["editor"], true);
+}

@@ -70,6 +70,9 @@ column never accepts edits.
 cargo run --release -p s2e -- edit book.pdf --pages 100-110
 ```
 
+The server prints one URL. `/` is the read-only preview and `/edit` is the
+editor; both share the layout, and the header link switches between them.
+
 The first run detects the book and writes `book.score2ebook.json`; every box
 edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`
 regions are kept apart in the project. Settings (target width, crop dpi, screen

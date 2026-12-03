@@ -75,7 +75,7 @@ impl Editor {
             .unwrap_or(request_path);
 
         match (method, path) {
-            ("GET", "/") => Response::ok(
+            ("GET", "/") | ("GET", "/edit") => Response::ok(
                 "text/html; charset=utf-8",
                 include_str!("../assets/app.html").as_bytes().to_vec(),
             ),
@@ -136,6 +136,7 @@ impl Editor {
             "project": self.project_path.as_ref().map(|path| path.display().to_string()),
             "output": self.out_path.display().to_string(),
             "read_only": false,
+            "editor": true,
         })
     }
 
