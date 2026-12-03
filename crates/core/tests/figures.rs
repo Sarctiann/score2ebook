@@ -35,3 +35,74 @@ fn a_full_page_photo_becomes_one_figure_and_keeps_its_caption() {
         page.text
     );
 }
+
+#[test]
+fn a_vector_diagram_is_one_figure_with_its_labels() {
+    let (_dir, doc) = detect(FixtureKind::VectorDiagram);
+    let page = &doc.pages[0];
+    let figures: Vec<_> = page
+        .regions
+        .iter()
+        .filter(|region| region.kind == RegionKind::Figure)
+        .collect();
+    assert_eq!(figures.len(), 1, "{:?}", page.regions);
+
+    let rect = figures[0].rect;
+    for label in ["Ciclo", "C", "G", "Bb"] {
+        let block = page
+            .text
+            .iter()
+            .chain(page.absorbed.iter())
+            .find(|block| block.text.contains(label))
+            .unwrap_or_else(|| panic!("{label} is missing"));
+        assert!(rect.intersects(&block.rect), "{label} outside {rect:?}");
+    }
+    assert!(
+        page.absorbed
+            .iter()
+            .any(|block| block.text.contains("Ciclo")),
+        "labels belong to the image: {:?}",
+        page.text
+    );
+    assert!(
+        page.text.iter().any(|block| block.text.contains("musica teoria")),
+        "prose outside the diagram stays text: {:?}",
+        page.text
+    );
+}
+
+#[test]
+fn a_scanned_page_is_never_figure_detected() {
+    use score2ebook_core::figures::detect_figures;
+    use score2ebook_core::raster::Raster;
+
+    let raster = Raster {
+        width: 100,
+        height: 100,
+        data: vec![0; 10_000],
+        dpi: 200.0,
+        scale: 200.0 / 72.0,
+        ink_threshold: 160,
+    };
+    assert!(detect_figures(&raster, (100.0, 100.0), &[], &[], PageKind::Scanned, 1).is_empty());
+}
+
+#[test]
+fn prose_systems_two_columns_and_rules_do_not_become_figures() {
+    for kind in [
+        FixtureKind::ProseOnly,
+        FixtureKind::PianoSystem,
+        FixtureKind::TwoColumn,
+        FixtureKind::Rule,
+    ] {
+        let (_dir, doc) = detect(kind);
+        let page = &doc.pages[0];
+        assert!(
+            page.regions
+                .iter()
+                .all(|region| region.kind != RegionKind::Figure),
+            "{kind:?} produced {:?}",
+            page.regions
+        );
+    }
+}

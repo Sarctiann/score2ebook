@@ -413,11 +413,13 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
         }
         FixtureKind::VectorDiagram => {
             text(&mut content, &font, COLUMN_LEFT, 100.0, FILLER);
-            for y in [180.0, 300.0, 420.0] {
+            // Two boxes 10 pt apart: one figure only if the pieces merge.
+            for y in [180.0, 300.0, 310.0, 420.0] {
                 rule(&mut content, 120.0, 470.0, y);
             }
-            for x in [120.0, 295.0, 470.0] {
-                vrule(&mut content, x, 180.0, 420.0);
+            for x in [120.0, 470.0] {
+                vrule(&mut content, x, 180.0, 300.0);
+                vrule(&mut content, x, 310.0, 420.0);
             }
             for (x, y, label) in [
                 (170.0, 250.0, "C"),
