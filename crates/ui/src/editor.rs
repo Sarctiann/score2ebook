@@ -164,24 +164,51 @@ impl Editor {
         let revision = self.revision(index);
         let order: Vec<usize> = (0..page.text.len()).collect();
         let mut body = String::new();
+        let mut in_list = false;
 
         for item in anchor_figures(&page.text, &order, &page.regions) {
             match item {
                 FlowItem::Text { block } => {
                     let block = &page.text[block];
+
+                    if block.kind == BlockKind::ListItem {
+                        if !in_list {
+                            body.push_str("    <ul>\n");
+                            in_list = true;
+                        }
+                        body.push_str(&format!("    <li>{}</li>\n", escape(&block.text)));
+                        continue;
+                    }
+
+                    if in_list {
+                        body.push_str("    </ul>\n");
+                        in_list = false;
+                    }
+
                     let text = escape(&block.text);
                     match block.kind {
-                        BlockKind::Heading => {
-                            body.push_str(&format!("    <h2>{text}</h2>\n"));
+                        BlockKind::Heading => body.push_str(&format!("    <h2>{text}</h2>\n")),
+                        BlockKind::Subheading => {
+                            body.push_str(&format!("    <h3>{text}</h3>\n"));
                         }
                         BlockKind::Caption => {
                             body.push_str(&format!("    <p class=\"caption\">{text}</p>\n"));
+                        }
+                        BlockKind::Note => {
+                            body.push_str(&format!("    <aside class=\"note\">{text}</aside>\n"));
+                        }
+                        BlockKind::Footnote => {
+                            body.push_str(&format!("    <p class=\"footnote\">{text}</p>\n"));
                         }
                         BlockKind::RunningHeader => {}
                         _ => body.push_str(&format!("    <p>{text}</p>\n")),
                     }
                 }
                 FlowItem::Figure { region } => {
+                    if in_list {
+                        body.push_str("    </ul>\n");
+                        in_list = false;
+                    }
                     let region = &page.regions[region];
                     body.push_str(&format!(
                         "    <p><img src=\"/api/page/{index}/regions/{}.png?rev={revision}\" alt=\"Sistema musical\"/></p>\n",
@@ -189,6 +216,10 @@ impl Editor {
                     ));
                 }
             }
+        }
+
+        if in_list {
+            body.push_str("    </ul>\n");
         }
 
         let xhtml = format!(

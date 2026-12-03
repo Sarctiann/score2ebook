@@ -23,6 +23,10 @@ pub struct Chapter {
 pub enum ChapterItem {
     Paragraph { text: String, page: u32 },
     Heading { text: String, page: u32 },
+    Subheading { text: String, page: u32 },
+    ListItem { text: String, page: u32 },
+    Note { text: String, page: u32 },
+    Footnote { text: String, page: u32 },
     Caption { text: String, page: u32 },
     Image {
         id: String,
@@ -38,6 +42,10 @@ impl ChapterItem {
         match self {
             ChapterItem::Paragraph { page, .. }
             | ChapterItem::Heading { page, .. }
+            | ChapterItem::Subheading { page, .. }
+            | ChapterItem::ListItem { page, .. }
+            | ChapterItem::Note { page, .. }
+            | ChapterItem::Footnote { page, .. }
             | ChapterItem::Caption { page, .. }
             | ChapterItem::Image { page, .. } => *page,
         }
@@ -95,9 +103,16 @@ pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
 }
 
 pub const STYLE: &str = r#"body { font-family: serif; line-height: 1.35; margin: 0 4%; }
-h1 { font-size: 1.2em; }
-p { margin: 0.4em 0; text-align: justify; }
-p.caption { font-style: italic; font-size: 90%; }
+h1 { font-size: 1.3em; }
+h2 { font-size: 1.45em; margin: 1.6em 0 .5em; }
+h3 { font-size: 1.12em; margin: 1.3em 0 .4em; color: #333; }
+p { margin: .45em 0; text-align: justify; }
+p.caption { font-style: italic; font-size: .9em; color: #444; }
+p.footnote { font-size: .85em; color: #555; margin-top: 1em; }
+aside.note { font-size: .9em; font-style: italic; color: #444;
+             border-left: 2px solid #bbb; padding-left: .8em; margin: 1em 0; }
+ul { margin: .6em 0 .4em 1.1em; padding: 0; }
+li { margin: .25em 0; text-align: left; }
 img { width: 100%; height: auto; }
 "#;
 
@@ -197,10 +212,38 @@ fn nav_xhtml(book: &EpubBook) -> String {
 pub fn chapter_xhtml(chapter: &Chapter) -> String {
     let mut body = String::new();
     let mut anchored: Option<u32> = None;
+    let mut in_list = false;
 
     for item in &chapter.items {
         let page = item.page();
-        if anchored != Some(page) {
+        let page_changed = anchored != Some(page);
+
+        if let ChapterItem::ListItem { text, .. } = item {
+            let anchor_inside = page_changed && in_list;
+            if !in_list {
+                if page_changed {
+                    body.push_str(&format!("    <span id=\"p{page}\"></span>\n"));
+                    anchored = Some(page);
+                }
+                body.push_str("    <ul>\n");
+                in_list = true;
+            } else if anchor_inside {
+                anchored = Some(page);
+            }
+            body.push_str("    <li>");
+            if anchor_inside {
+                body.push_str(&format!("<span id=\"p{page}\"></span>"));
+            }
+            body.push_str(&format!("{}</li>\n", escape(text)));
+            continue;
+        }
+
+        if in_list {
+            body.push_str("    </ul>\n");
+            in_list = false;
+        }
+
+        if page_changed {
             body.push_str(&format!("    <span id=\"p{page}\"></span>\n"));
             anchored = Some(page);
         }
@@ -209,8 +252,23 @@ pub fn chapter_xhtml(chapter: &Chapter) -> String {
             ChapterItem::Heading { text, .. } => {
                 body.push_str(&format!("    <h2>{}</h2>\n", escape(text)));
             }
+            ChapterItem::Subheading { text, .. } => {
+                body.push_str(&format!("    <h3>{}</h3>\n", escape(text)));
+            }
             ChapterItem::Paragraph { text, .. } => {
                 body.push_str(&format!("    <p>{}</p>\n", escape(text)));
+            }
+            ChapterItem::Note { text, .. } => {
+                body.push_str(&format!(
+                    "    <aside class=\"note\">{}</aside>\n",
+                    escape(text)
+                ));
+            }
+            ChapterItem::Footnote { text, .. } => {
+                body.push_str(&format!(
+                    "    <p class=\"footnote\">{}</p>\n",
+                    escape(text)
+                ));
             }
             ChapterItem::Caption { text, .. } => {
                 body.push_str(&format!("    <p class=\"caption\">{}</p>\n", escape(text)));
@@ -221,7 +279,12 @@ pub fn chapter_xhtml(chapter: &Chapter) -> String {
                     escape(alt)
                 ));
             }
+            ChapterItem::ListItem { .. } => unreachable!("handled above"),
         }
+    }
+
+    if in_list {
+        body.push_str("    </ul>\n");
     }
 
     format!(

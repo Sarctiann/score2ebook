@@ -390,6 +390,24 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
                             text: block.text.clone(),
                             page: page.index,
                         }),
+                        BlockKind::Subheading => {
+                            current.items.push(ChapterItem::Subheading {
+                                text: block.text.clone(),
+                                page: page.index,
+                            });
+                        }
+                        BlockKind::ListItem => current.items.push(ChapterItem::ListItem {
+                            text: block.text.clone(),
+                            page: page.index,
+                        }),
+                        BlockKind::Note => current.items.push(ChapterItem::Note {
+                            text: block.text.clone(),
+                            page: page.index,
+                        }),
+                        BlockKind::Footnote => current.items.push(ChapterItem::Footnote {
+                            text: block.text.clone(),
+                            page: page.index,
+                        }),
                         BlockKind::Caption => current.items.push(ChapterItem::Caption {
                             text: block.text.clone(),
                             page: page.index,

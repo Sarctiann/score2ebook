@@ -183,3 +183,58 @@ fn text_is_html_escaped() {
     assert!(ch1.contains("a &lt; b &amp; c"), "{ch1}");
     assert!(!ch1.contains("a < b & c"));
 }
+
+fn semantic_block(
+    kind: score2ebook_core::model::BlockKind,
+    text: &str,
+) -> score2ebook_core::model::TextBlock {
+    score2ebook_core::model::TextBlock {
+        rect: score2ebook_core::model::Rect::new(40.0, 100.0, 300.0, 120.0),
+        text: text.to_owned(),
+        kind,
+    }
+}
+
+#[test]
+fn semantic_blocks_render_as_semantic_html() {
+    use score2ebook_core::model::{
+        BlockKind, Document, Meta, Page, PageKind,
+    };
+
+    let doc = Document {
+        source: "synthetic".to_owned(),
+        meta: Meta {
+            title: "t".to_owned(),
+            author: None,
+        },
+        pages: vec![Page {
+            index: 0,
+            size: (595.0, 842.0),
+            kind: PageKind::Vector,
+            columns: Vec::new(),
+            text: vec![
+                semantic_block(BlockKind::Subheading, "Escalas"),
+                semantic_block(BlockKind::ListItem, "uno"),
+                semantic_block(BlockKind::ListItem, "dos"),
+                semantic_block(BlockKind::Note, "nota"),
+                semantic_block(BlockKind::Footnote, "pie"),
+            ],
+            systems: Vec::new(),
+            regions: Vec::new(),
+            absorbed_blocks: 0,
+            absorbed: Vec::new(),
+            skew_deg: 0.0,
+        }],
+        chapters: Vec::new(),
+    };
+
+    let book = score2ebook_core::pipeline::build_epub(&doc, &[]).unwrap();
+    let html = score2ebook_core::epub::chapter_xhtml(&book.chapters[0]);
+
+    assert!(html.contains("<h3>Escalas</h3>"), "{html}");
+    assert!(html.contains("<ul>"), "{html}");
+    assert!(html.contains("<li>uno</li>"), "{html}");
+    assert!(html.contains("<li>dos</li>"), "{html}");
+    assert!(html.contains("<aside class=\"note\">nota</aside>"), "{html}");
+    assert!(html.contains("<p class=\"footnote\">pie</p>"), "{html}");
+}
