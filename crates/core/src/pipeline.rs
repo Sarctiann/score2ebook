@@ -6,7 +6,8 @@ use crate::classify::{classify, probe};
 use crate::columns::detect_columns;
 use crate::epub::{Chapter, ChapterItem, EpubBook};
 use crate::model::{
-    BlockKind, ColorMode, Document, Meta, Page as ModelPage, PageKind, Rect, Region,
+    BlockKind, ColorMode, Document, Meta, Page as ModelPage, PageKind, Rect, Region, System,
+    TextBlock,
 };
 use crate::ocr;
 use crate::pdf::{Gray8, PdfDoc, Rgb8};
@@ -40,6 +41,41 @@ impl Default for Options {
             target_width_px: 1400,
             screen_px_height: 1872,
             color_mode: ColorMode::Grayscale,
+        }
+    }
+}
+
+/// Prose that sits beside a system, on its vertical band and outside its staves,
+/// is an annotation tied to the example: it renders as a note, not as body text.
+fn mark_side_notes(blocks: &mut [TextBlock], systems: &[System]) {
+    for block in blocks {
+        if block.kind != BlockKind::Prose {
+            continue;
+        }
+
+        let beside = systems.iter().any(|system| {
+            let vertical =
+                block.rect.y1.min(system.rect.y1) - block.rect.y0.max(system.rect.y0);
+            if vertical <= 0.0 {
+                return false;
+            }
+
+            let staff_x0 = system
+                .staves
+                .iter()
+                .map(|staff| staff.x0)
+                .fold(f32::MAX, f32::min);
+            let staff_x1 = system
+                .staves
+                .iter()
+                .map(|staff| staff.x1)
+                .fold(f32::MIN, f32::max);
+
+            block.rect.x1 <= staff_x0 - 8.0 || block.rect.x0 >= staff_x1 + 8.0
+        });
+
+        if beside {
+            block.kind = BlockKind::Note;
         }
     }
 }
@@ -100,8 +136,9 @@ pub fn detect_pages(
         }
         systems = merge_across_gutter(systems);
 
-        let raw_blocks = build_blocks(words, size);
+        let mut raw_blocks = build_blocks(words, size);
         systems = merge_short_systems(systems, opts.screen_px_height, px_per_pt, &raw_blocks);
+        mark_side_notes(&mut raw_blocks, &systems);
 
         // One region per system. A system that crosses the gutter gets the union
         // of the columns it touches, not a single column's clamp.

@@ -404,3 +404,17 @@ fn a_scanned_page_stays_gray_by_default() {
     let crops = render_page_crops(&pdf, &doc.pages[0], &options).unwrap();
     assert!(crops.iter().all(|crop| matches!(crop, Image::Gray(_))));
 }
+
+#[test]
+fn prose_beside_a_system_becomes_a_note() {
+    let f = common::build_fixture(common::FixtureKind::StaffWithSideNote);
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let document = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let page = &document.pages[0];
+    let note = page
+        .text
+        .iter()
+        .find(|block| block.text.contains("nota al margen"))
+        .expect("the side note survived");
+    assert_eq!(note.kind, score2ebook_core::model::BlockKind::Note);
+}

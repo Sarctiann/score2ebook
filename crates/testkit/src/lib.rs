@@ -26,6 +26,8 @@ const SHORT_FILLER: &str = "musica teoria armonia escalas acordes";
 pub enum FixtureKind {
     /// Three prose lines, one of them a caption, plus the column rule.
     ProseOnly,
+    /// One staff with prose beside it, on the same band: a side note.
+    StaffWithSideNote,
     /// Two staves 120 pt apart: too far to merge, close enough to share a column.
     TwoStaves,
     /// Two staves 120 pt apart joined by a barline through the gap.
@@ -269,6 +271,11 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             text(&mut content, &font, COLUMN_LEFT, 180.0, SHORT_FILLER);
             text(&mut content, &font, COLUMN_LEFT, 210.0, FILLER);
             rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+        }
+        FixtureKind::StaffWithSideNote => {
+            rule(&mut content, COLUMN_LEFT, COLUMN_RIGHT, 640.0);
+            staff(&mut content, 40.0, 300.0, 300.0);
+            text(&mut content, &font, 340.0, 300.0, "nota al margen del ejemplo");
         }
         FixtureKind::TwoStaves => {
             text(&mut content, &font, COLUMN_LEFT, 150.0, FILLER);
