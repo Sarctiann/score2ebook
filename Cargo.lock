@@ -1650,8 +1650,10 @@ name = "score2ebook-ui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "core-graphics",
  "score2ebook-core",
  "score2ebook-testkit",
+ "serde",
  "serde_json",
  "tempfile",
  "zip",

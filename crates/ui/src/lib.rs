@@ -1,5 +1,6 @@
 //! Local, read-only preview of a converted book.
 
+pub mod display;
 pub mod editor;
 pub mod http;
 
