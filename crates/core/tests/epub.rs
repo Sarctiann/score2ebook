@@ -188,6 +188,7 @@ fn semantic_block(
     text: &str,
 ) -> score2ebook_core::model::TextBlock {
     score2ebook_core::model::TextBlock {
+        id: 0,
         rect: score2ebook_core::model::Rect::new(40.0, 100.0, 300.0, 120.0),
         text: text.to_owned(),
         kind,

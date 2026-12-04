@@ -52,11 +52,12 @@ pub struct Editor {
 impl Editor {
     pub fn new(
         pdf: PdfDoc,
-        doc: Document,
+        mut doc: Document,
         settings: Settings,
         project_path: Option<PathBuf>,
         out_path: PathBuf,
     ) -> Self {
+        score2ebook_core::project::normalize_block_ids(&mut doc);
         let settings_path = score2ebook_core::project::settings_path();
         let saved = settings_path
             .as_deref()

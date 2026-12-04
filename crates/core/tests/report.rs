@@ -7,6 +7,7 @@ use score2ebook_core::review::attach_invariants;
 
 fn block(x0: f32, y0: f32, x1: f32, y1: f32) -> TextBlock {
     TextBlock {
+        id: 0,
         rect: Rect::new(x0, y0, x1, y1),
         text: "texto".to_owned(),
         kind: BlockKind::Prose,

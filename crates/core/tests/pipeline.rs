@@ -53,11 +53,13 @@ fn repeated_headings_do_not_become_chapters() {
     use score2ebook_core::model::{BlockKind, Document, Meta, Page, Rect, TextBlock};
 
     let heading = |text: &str, y: f32| TextBlock {
+        id: 0,
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind: BlockKind::Heading,
     };
     let paragraph = |text: &str, y: f32| TextBlock {
+        id: 0,
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind: BlockKind::Prose,
@@ -123,11 +125,13 @@ fn build_epub_splits_at_marks_and_keeps_front_matter() {
     };
 
     let prose = |text: &str, y: f32| TextBlock {
+        id: 0,
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind: BlockKind::Prose,
     };
     let heading = |text: &str| TextBlock {
+        id: 0,
         rect: Rect::new(40.0, 30.0, 300.0, 52.0),
         text: text.to_owned(),
         kind: BlockKind::Heading,
@@ -204,6 +208,7 @@ fn a_mark_on_page_zero_titles_the_first_chapter() {
             kind: PageKind::Vector,
             columns: vec![],
             text: vec![TextBlock {
+                id: 0,
                 rect: Rect::new(40.0, 30.0, 300.0, 52.0),
                 text: "One".to_owned(),
                 kind: BlockKind::Heading,
@@ -247,11 +252,13 @@ fn running_headers_never_reach_the_epub() {
             columns: vec![],
             text: vec![
                 TextBlock {
+                    id: 0,
                     rect: Rect::new(40.0, 20.0, 300.0, 29.0),
                     text: "C A P I T U L O".to_owned(),
                     kind: BlockKind::RunningHeader,
                 },
                 TextBlock {
+                    id: 0,
                     rect: Rect::new(40.0, 100.0, 300.0, 110.0),
                     text: "prose".to_owned(),
                     kind: BlockKind::Prose,

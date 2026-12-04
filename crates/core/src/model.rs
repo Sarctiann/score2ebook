@@ -78,6 +78,9 @@ pub enum BlockKind {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextBlock {
+    /// Stable per page; assigned by `build_blocks`, preserved by region edits.
+    #[serde(default)]
+    pub id: u32,
     pub rect: Rect,
     pub text: String,
     pub kind: BlockKind,

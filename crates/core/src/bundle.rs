@@ -81,12 +81,13 @@ pub fn read_bundle(path: &Path) -> Result<(Vec<u8>, Project)> {
         entry.read_to_end(&mut pdf).context("reading source.pdf")?;
     }
 
-    let project = {
+    let mut project: Project = {
         let mut entry = zip
             .by_name("project.json")
             .context("the bundle has no project.json")?;
         serde_json::from_reader(&mut entry).context("parsing project.json")?
     };
+    crate::project::normalize_block_ids(&mut project.doc);
 
     Ok((pdf, project))
 }

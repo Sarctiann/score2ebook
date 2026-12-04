@@ -22,6 +22,7 @@ fn page(index: u32, blocks: Vec<TextBlock>) -> Page {
 
 fn block(text: &str, kind: BlockKind, y: f32) -> TextBlock {
     TextBlock {
+        id: 0,
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind,

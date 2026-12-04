@@ -58,7 +58,12 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                 Some(stripped) => (stripped, BlockKind::ListItem),
                 None => (text, BlockKind::Prose),
             };
-            TextBlock { rect, text, kind }
+            TextBlock {
+                id: 0,
+                rect,
+                text,
+                kind,
+            }
         })
         .collect();
 
@@ -152,7 +157,11 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
         }
     }
 
-    dedupe(blocks)
+    let mut blocks = dedupe(blocks);
+    for (index, block) in blocks.iter_mut().enumerate() {
+        block.id = index as u32 + 1;
+    }
+    blocks
 }
 
 /// Strips a leading bullet or `N.`/`N)` marker. The marker is furniture: the

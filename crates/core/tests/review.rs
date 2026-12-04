@@ -181,6 +181,7 @@ fn lowercase_page() -> Page {
     let mut p = page(Vec::new(), Vec::new());
     p.kind = PageKind::Scanned;
     p.text = vec![TextBlock {
+        id: 0,
         rect: Rect::new(100.0, 100.0, 300.0, 120.0),
         text: "e tenido una idea".to_owned(),
         kind: BlockKind::Prose,

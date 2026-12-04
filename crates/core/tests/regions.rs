@@ -45,6 +45,7 @@ fn parts_of(path: &Path) -> PageParts {
             last.text.push_str(&word.text);
         } else {
             text.push(TextBlock {
+                id: 0,
                 rect: word.rect,
                 text: word.text,
                 kind: BlockKind::Prose,

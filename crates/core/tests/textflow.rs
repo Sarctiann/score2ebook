@@ -247,11 +247,13 @@ fn absorb_returns_the_blocks_that_left_the_text_flow() {
     };
     let blocks = vec![
         TextBlock {
+            id: 0,
             rect: Rect::new(50.0, 50.0, 100.0, 60.0),
             text: "G-7".to_owned(),
             kind: BlockKind::Prose,
         },
         TextBlock {
+            id: 0,
             rect: Rect::new(50.0, 200.0, 100.0, 210.0),
             text: "prose".to_owned(),
             kind: BlockKind::Prose,
@@ -301,16 +303,19 @@ fn a_single_caption_in_the_margin_does_not_lead_the_page() {
     ];
     let blocks = vec![
         TextBlock {
+            id: 0,
             rect: Rect::new(30.0, 400.0, 120.0, 414.0),
             text: "Ejemplo 1-1".to_owned(),
             kind: BlockKind::Caption,
         },
         TextBlock {
+            id: 0,
             rect: Rect::new(310.0, 100.0, 550.0, 114.0),
             text: "heading".to_owned(),
             kind: BlockKind::Heading,
         },
         TextBlock {
+            id: 0,
             rect: Rect::new(310.0, 140.0, 550.0, 154.0),
             text: "body".to_owned(),
             kind: BlockKind::Prose,
@@ -395,11 +400,13 @@ fn an_uncited_caption_appears_once() {
 fn a_figure_absorbs_every_block_it_touches() {
     let blocks = vec![
         TextBlock {
+            id: 0,
             rect: Rect::new(10.0, 10.0, 60.0, 20.0),
             text: "Ejemplo 9-9".to_owned(),
             kind: BlockKind::Caption,
         },
         TextBlock {
+            id: 0,
             rect: Rect::new(10.0, 30.0, 60.0, 40.0),
             text: "prosa".to_owned(),
             kind: BlockKind::Prose,
@@ -422,6 +429,7 @@ fn a_figure_absorbs_every_block_it_touches() {
 #[test]
 fn a_score_region_keeps_its_caption_as_text() {
     let blocks = vec![TextBlock {
+        id: 0,
         rect: Rect::new(10.0, 10.0, 60.0, 20.0),
         text: "Ejemplo 9-9".to_owned(),
         kind: BlockKind::Caption,
@@ -611,4 +619,17 @@ fn a_word_gap_barely_wider_than_a_letter_gap_still_splits_words() {
         .find(|block| block.kind == BlockKind::Heading)
         .expect("the title is a heading");
     assert_eq!(heading.text, "TEORÍA DEL");
+}
+
+#[test]
+fn build_blocks_assigns_unique_positive_ids() {
+    let mut words = long_body(100.0);
+    words.extend(long_body(120.0));
+    words.extend(long_body(140.0));
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(blocks.len() > 1);
+    let ids: Vec<u32> = blocks.iter().map(|block| block.id).collect();
+    assert!(ids.iter().all(|id| *id > 0), "{ids:?}");
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "{ids:?}");
 }

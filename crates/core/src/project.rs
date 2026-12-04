@@ -229,6 +229,33 @@ impl Project {
             bail!("unsupported project version {version}, expected {PROJECT_VERSION}");
         }
 
-        Ok(serde_json::from_value(value)?)
+        let mut project: Project = serde_json::from_value(value)?;
+        normalize_block_ids(&mut project.doc);
+        Ok(project)
+    }
+}
+
+/// Assign a unique positive id to every text block of an old project.
+///
+/// Blocks built by detection already carry ids; this only touches zeros and
+/// duplicates, so it is idempotent and safe to call on every open.
+pub fn normalize_block_ids(doc: &mut Document) {
+    for page in &mut doc.pages {
+        let mut seen = std::collections::HashSet::new();
+        let mut next = page
+            .text
+            .iter()
+            .chain(page.absorbed.iter())
+            .map(|block| block.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        for block in page.text.iter_mut().chain(page.absorbed.iter_mut()) {
+            if block.id == 0 || !seen.insert(block.id) {
+                block.id = next;
+                next += 1;
+                seen.insert(block.id);
+            }
+        }
     }
 }

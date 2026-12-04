@@ -16,6 +16,7 @@ fn sample_document() -> Document {
             kind: PageKind::Vector,
             columns: vec![Rect::new(40.0, 40.0, 555.0, 800.0)],
             text: vec![TextBlock {
+                id: 0,
                 rect: Rect::new(40.0, 60.0, 200.0, 72.0),
                 text: "Prose".to_owned(),
                 kind: BlockKind::Prose,
@@ -276,4 +277,33 @@ fn preferences_round_trip_and_fall_back_to_defaults() {
     };
     save_settings(&path, &settings).unwrap();
     assert_eq!(load_settings(&path), settings);
+}
+
+#[test]
+fn old_projects_get_unique_block_ids_on_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.json");
+    std::fs::write(
+        &path,
+        r#"{
+          "version": 1,
+          "doc": {
+            "source": "", "meta": {"title": "T", "author": null},
+            "pages": [{
+              "index": 0, "size": [595.0, 842.0], "kind": "vector",
+              "columns": [], "systems": [], "regions": [], "absorbed_blocks": 0,
+              "text": [
+                {"rect": {"x0":0,"y0":0,"x1":10,"y1":10}, "text": "a", "kind": "prose"},
+                {"rect": {"x0":0,"y0":20,"x1":10,"y1":30}, "text": "b", "kind": "prose"}
+              ]
+            }]
+          }
+        }"#,
+    )
+    .unwrap();
+
+    let project = Project::load(&path).unwrap();
+    let ids: Vec<u32> = project.doc.pages[0].text.iter().map(|b| b.id).collect();
+    assert!(ids.iter().all(|id| *id > 0), "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
 }
