@@ -258,6 +258,11 @@ async function boot() {
   buildPresets();
   applyProjectUi(ui);
   await refreshDisplay();
+  watchResolution();
+  setInterval(checkDisplay, 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkDisplay();
+  });
 
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
@@ -286,6 +291,7 @@ async function boot() {
     fitPage();
     applyViewport();
     applyRowStacking();
+    checkDisplay();
   };
 
   $("sidebar-toggle").onclick = () => toggleSidebar();
@@ -817,6 +823,25 @@ async function refreshDisplay() {
   }
   state.displayKey = key;
   applyViewport();
+}
+
+/// Re-measures when the browser moves to another display or the zoom changes.
+function checkDisplay() {
+  if (screenKey() !== state.displayKey) refreshDisplay();
+}
+
+/// The dppx media query only fires when the ratio changes; re-arm it after
+/// every change. The poll below covers displays that share a dpr.
+function watchResolution() {
+  const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  query.addEventListener(
+    "change",
+    () => {
+      watchResolution();
+      checkDisplay();
+    },
+    { once: true }
+  );
 }
 
 /// Scale that draws the panel at its real size. Each axis uses its own mm
