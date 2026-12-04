@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             start::pick_bundle,
             start::pick_output,
@@ -18,21 +18,16 @@ pub fn run() {
             let mut arguments = std::env::args().skip(1);
             let source = arguments.next().map(PathBuf::from);
             let output = arguments.next().map(PathBuf::from);
-            if let (Some(source), Some(output)) = (source, output) {
+            if let Some(source) = source {
                 if source.is_file() {
-                    let receiver = start::spawn_session(start::direct_request(source, output));
-                    match receiver.recv() {
-                        Ok(Ok(port)) => match start::editor_window(app.handle(), port) {
-                            Ok(()) => return Ok(()),
-                            Err(error) => eprintln!("s2e: {error:#}"),
-                        },
-                        Ok(Err(error)) => eprintln!("s2e: {error:#}"),
-                        Err(_) => {
-                            eprintln!("s2e: the editor thread stopped before it was ready");
+                    match start::open_blocking(app.handle(), source, output) {
+                        Ok(()) => return Ok(()),
+                        Err(error) => {
+                            eprintln!("s2e: {error:#}");
+                            app.handle().exit(1);
+                            return Ok(());
                         }
                     }
-                    app.handle().exit(1);
-                    return Ok(());
                 }
             }
 
@@ -66,6 +61,24 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running the s2e app");
+        .build(tauri::generate_context!())
+        .expect("error while building the s2e app");
+
+    app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = event {
+            for url in urls {
+                if let Ok(path) = url.to_file_path() {
+                    if path.extension().is_some_and(|extension| {
+                        extension.eq_ignore_ascii_case("s2e")
+                            || extension.eq_ignore_ascii_case("pdf")
+                    }) {
+                        start::open_async(app.clone(), path);
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
+    });
 }

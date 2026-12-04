@@ -16,12 +16,29 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
+    "fileAssociations": [
+      {
+        "ext": ["s2e"],
+        "name": "score2ebook project",
+        "description": "score2ebook project bundle",
+        "role": "Editor",
+        "mimeType": "application/x-score2ebook",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "com.sarciann.score2ebook.project",
+          "conformsTo": ["public.data"]
+        }
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "infoPlist": "Info.plist"
+    }
   }
 }

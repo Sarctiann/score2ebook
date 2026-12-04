@@ -51,6 +51,10 @@ impl Launcher {
                 "text/javascript; charset=utf-8",
                 include_str!("../assets/start.js").as_bytes().to_vec(),
             ),
+            ("GET", "/assets/favicon.png") => Response::ok(
+                "image/png",
+                include_bytes!("../assets/favicon.png").to_vec(),
+            ),
             ("POST", "/api/open") => self.open(request_path, body),
             ("POST", "/api/open-path") => self.open_path(request_path),
             _ => Response::text(404, "not found"),

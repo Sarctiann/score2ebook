@@ -215,6 +215,10 @@ impl Preview {
                 "text/css; charset=utf-8",
                 include_str!("../assets/app.css").as_bytes().to_vec(),
             ),
+            "/assets/favicon.png" => Response::ok(
+                "image/png",
+                include_bytes!("../assets/favicon.png").to_vec(),
+            ),
             "/api/meta" => Response::json(meta_json_with_ui(&self.doc, &self.book, &self.ui)),
             "/epub/style.css" => Response::ok(
                 "text/css; charset=utf-8",

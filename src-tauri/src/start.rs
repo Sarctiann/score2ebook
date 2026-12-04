@@ -4,9 +4,9 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides};
-use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[tauri::command]
 pub fn pick_source() -> Option<String> {
@@ -82,6 +82,59 @@ pub fn spawn_session(request: SessionRequest) -> Receiver<Result<u16>> {
     receiver
 }
 
+pub fn open_blocking(app: &AppHandle, source: PathBuf, output: Option<PathBuf>) -> Result<()> {
+    let request = SessionRequest {
+        source,
+        pages: None,
+        project: None,
+        output: output.map(with_epub_default),
+        overrides: SettingsOverrides::default(),
+    };
+    let receiver = spawn_session(request);
+    let port = receiver
+        .recv()
+        .map_err(|_| anyhow!("the editor thread stopped before it was ready"))??;
+    show_editor(app, port)
+}
+
+pub fn open_async(app: AppHandle, source: PathBuf) {
+    std::thread::spawn(move || {
+        let request = SessionRequest {
+            source,
+            pages: None,
+            project: None,
+            output: None,
+            overrides: SettingsOverrides::default(),
+        };
+        let receiver = spawn_session(request);
+        match receiver.recv() {
+            Ok(Ok(port)) => {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Err(error) = show_editor(&handle, port) {
+                        eprintln!("s2e: {error:#}");
+                    }
+                });
+            }
+            Ok(Err(error)) => eprintln!("s2e: {error:#}"),
+            Err(_) => eprintln!("s2e: the editor thread stopped before it was ready"),
+        }
+    });
+}
+
+pub fn show_editor(app: &AppHandle, port: u16) -> Result<()> {
+    let url: url::Url = format!("http://127.0.0.1:{port}/edit?shell=tauri")
+        .parse()
+        .context("invalid editor URL")?;
+    if let Some(window) = app.get_webview_window("main") {
+        window.navigate(url)?;
+        let _ = window.set_focus();
+        Ok(())
+    } else {
+        editor_window(app, port)
+    }
+}
+
 pub fn editor_window(app: &AppHandle, port: u16) -> Result<()> {
     let url: url::Url = format!("http://127.0.0.1:{port}/edit?shell=tauri")
         .parse()
@@ -116,16 +169,6 @@ pub fn start_window(app: &AppHandle, port: u16) -> Result<()> {
     let window = window.build()?;
     window.show()?;
     Ok(())
-}
-
-pub fn direct_request(source: PathBuf, output: PathBuf) -> SessionRequest {
-    SessionRequest {
-        source,
-        pages: None,
-        project: None,
-        output: Some(with_epub_default(output)),
-        overrides: SettingsOverrides::default(),
-    }
 }
 
 fn dialog_at(mut dialog: rfd::FileDialog, default: Option<String>) -> rfd::FileDialog {

@@ -149,6 +149,10 @@ impl Editor {
                 "text/css; charset=utf-8",
                 include_str!("../assets/app.css").as_bytes().to_vec(),
             ),
+            ("GET", "/assets/favicon.png") => Response::ok(
+                "image/png",
+                include_bytes!("../assets/favicon.png").to_vec(),
+            ),
             ("GET", "/epub/style.css") => Response::ok(
                 "text/css; charset=utf-8",
                 style_sheet(&self.settings.text).into_bytes(),

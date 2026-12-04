@@ -2,6 +2,7 @@
 const tauriInvoke = window.__TAURI__?.core?.invoke;
 const $ = (id) => document.getElementById(id);
 let sourcePath = null;
+let bundle = false;
 let busy = false;
 
 function value(id) {
@@ -17,16 +18,53 @@ function report(error) {
   setStatus(String(error), true);
 }
 
+function applyKind() {
+  const disabled = busy || bundle;
+  $("pages-from").disabled = disabled;
+  $("pages-to").disabled = disabled;
+  $("pages-note").textContent = bundle
+    ? "The bundle carries its own pages."
+    : "Leave both empty for the whole document.";
+}
+
 function setBusy(next) {
   busy = next;
-  for (const id of ["source", "pages", "open", "browse-source"]) {
+  for (const id of ["source", "open", "browse-source"]) {
     if ($(id)) $(id).disabled = next;
   }
+  applyKind();
+}
+
+function pageRange() {
+  const from = value("pages-from");
+  const to = value("pages-to");
+  if (!from && !to) return "";
+  for (const [name, value] of [["From", from], ["To", to]]) {
+    if (value && !/^[1-9]\d*$/.test(value)) {
+      throw new Error(`${name} must be a positive page number.`);
+    }
+  }
+  if (from && to && Number(from) > Number(to)) {
+    throw new Error("From must not be greater than To.");
+  }
+  if (from && to) return `${from}-${to}`;
+  if (from) return `${from}-`;
+  return `1-${to}`;
+}
+
+function describeSource(name) {
+  bundle = name.toLowerCase().endsWith(".s2e");
+  if (bundle) {
+    $("pages-from").value = "";
+    $("pages-to").value = "";
+  }
+  applyKind();
 }
 
 function describeFile() {
   const file = $("source").files[0];
   $("kind").textContent = file ? file.name : "";
+  describeSource(file ? file.name : "");
   setStatus("");
 }
 
@@ -36,6 +74,7 @@ async function pickSource() {
   sourcePath = path;
   $("source-path").textContent = path;
   $("kind").textContent = "";
+  describeSource(path);
   setStatus("");
 }
 
@@ -54,12 +93,20 @@ async function openEditor() {
     return;
   }
 
+  let pages = "";
+  try {
+    pages = bundle ? "" : pageRange();
+  } catch (error) {
+    report(error);
+    return;
+  }
+
   setBusy(true);
   setStatus("Opening… detection can take a while");
   try {
     const query = tauriInvoke
-      ? new URLSearchParams({ path: sourcePath, pages: value("pages") })
-      : new URLSearchParams({ name: payload.body.name, pages: value("pages") });
+      ? new URLSearchParams({ path: sourcePath, pages })
+      : new URLSearchParams({ name: payload.body.name, pages });
     const response = await fetch(`${payload.url}?${query}`, {
       method: payload.method,
       body: payload.body,
@@ -82,6 +129,7 @@ if (tauriInvoke) {
 } else {
   $("source").onchange = describeFile;
 }
+applyKind();
 $("open").onclick = () => openEditor().catch(report);
 
 })();

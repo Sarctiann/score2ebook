@@ -101,6 +101,15 @@ use it for the checks above instead of loading the EPUB on the device.
 - [ ] Expose those parameters once the engine structure is settled, so the app
       can tune them per book. Do not hardcode another round of constants.
 
+## Releases
+
+- [ ] Generate GitHub releases: a workflow that builds `s2e` and `s2eUI` for
+      macOS, Windows and Linux, attaches the CLI binaries and app bundles, and
+      signs/notarises the macOS app.
+- [ ] Decide the distribution backend first: the current build uses MuPDF
+      (AGPL-3.0), so a public release needs the pdfium backend or an
+      AGPL-compatible distribution plan.
+
 ## App — left for later
 
 - [ ] Region split/merge and manual system assignment in the editor.

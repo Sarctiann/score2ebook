@@ -228,29 +228,23 @@ async function boot() {
   const ui = state.meta.ui || {};
   const previewAtRoot = location.pathname !== "/edit";
   if (state.meta.editor) {
-    const editing = !previewAtRoot;
-    state.meta.read_only = !editing;
-    const label = editing ? "Preview" : "Edit";
-    const icon = editing ? EYE_ICON : PENCIL_ICON;
-    state.modePath = editing ? "/" : "/edit";
     for (const link of [$("view-link"), $("sidebar-view-link")]) {
       link.hidden = false;
-      link.title = label;
-      link.setAttribute("aria-label", label);
-      link.innerHTML = icon;
+      link.onclick = (event) => {
+        event.preventDefault();
+        applyMode(!editing());
+      };
     }
-    syncModeLinks();
     $("save-project").hidden = false;
     $("export").hidden = false;
+    applyMode(!previewAtRoot, false);
+  } else {
+    document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
+    setSettingsDisabled(Boolean(state.meta.read_only));
   }
-  document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
-  document.body.classList.toggle("inspect", Boolean(state.meta.editor));
-  if (state.meta.read_only) {
-    const reviewTab = document.querySelector('.tabs button[data-tab="review"]');
-    if (reviewTab) reviewTab.hidden = true;
-    if (state.insTab === "review") showTab("text");
-  }
-  setSettingsDisabled(Boolean(state.meta.read_only));
+  window.addEventListener("popstate", () => {
+    if (state.meta?.editor) applyMode(location.pathname !== "/", false);
+  });
   state.preset = state.meta.presets.some((preset) => preset.id === ui.preset)
     ? ui.preset
     : state.meta.presets[0].id;
@@ -438,6 +432,39 @@ function showTab(name) {
 
 function editing() {
   return Boolean(state.meta?.editor) && !state.meta?.read_only;
+}
+
+function applyMode(edit, push) {
+  if (!state.meta?.editor) return;
+  state.meta.read_only = !edit;
+  state.modePath = edit ? "/" : "/edit";
+  const label = edit ? "Preview" : "Edit";
+  const icon = edit ? EYE_ICON : PENCIL_ICON;
+  for (const link of [$("view-link"), $("sidebar-view-link")]) {
+    link.title = label;
+    link.setAttribute("aria-label", label);
+    link.innerHTML = icon;
+  }
+  document.body.classList.toggle("read-only", !edit);
+  document.body.classList.toggle("inspect", true);
+  const reviewTab = document.querySelector('.tabs button[data-tab="review"]');
+  if (reviewTab) reviewTab.hidden = !edit;
+  if (!edit && state.insTab === "review") showTab("text");
+  setSettingsDisabled(!edit);
+  if (edit) {
+    if (state.page) renderOverlays();
+  } else {
+    $("overlay").innerHTML = "";
+  }
+  if (push) {
+    const params = new URLSearchParams(location.search);
+    if (state.current !== null && state.current !== undefined) {
+      params.set("page", state.current + 1);
+    }
+    params.set("insTab", state.insTab || "text");
+    history.pushState(null, "", `${edit ? "/edit" : "/"}?${params.toString()}`);
+  }
+  syncModeLinks();
 }
 
 function unresolvedReviews() {

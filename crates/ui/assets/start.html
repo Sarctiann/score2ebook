@@ -11,6 +11,7 @@
       }
     })();
   </script>
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="stylesheet" href="/assets/start.css">
 </head>
 <body>
@@ -35,12 +36,16 @@
     </div>
 
     <div class="field">
-      <label for="pages">Pages</label>
-      <div class="row">
-        <input id="pages" type="text" spellcheck="false" autocomplete="off"
-               placeholder="empty opens the whole document">
+      <span class="field-label">Pages</span>
+      <div class="row range">
+        <label class="inline" for="pages-from">From</label>
+        <input id="pages-from" type="number" min="1" inputmode="numeric"
+               placeholder="first">
+        <label class="inline" for="pages-to">To</label>
+        <input id="pages-to" type="number" min="1" inputmode="numeric"
+               placeholder="last">
       </div>
-      <p class="note">Empty opens the whole document.</p>
+      <p id="pages-note" class="note">Leave both empty for the whole document.</p>
     </div>
 
     <div class="actions">
