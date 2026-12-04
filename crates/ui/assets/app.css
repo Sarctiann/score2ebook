@@ -277,6 +277,27 @@ body.read-only #overlay { pointer-events: none; }
 .tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--border-soft); }
 .tab { padding: 10px; overflow: auto; }
 #text .text-block { border-bottom: 1px solid var(--border-soft); padding: 4px 0; }
+#text .flow-row { display: flex; align-items: flex-start; gap: 8px; }
+#text .flow-row .text-value { flex: 1; }
+#text .flow-handle {
+  flex: none; cursor: grab; user-select: none;
+  -webkit-user-select: none;
+}
+#text .flow-handle:active { cursor: grabbing; }
+#text .flow-row.dragging { opacity: .5; }
+#text .flow-dot {
+  display: inline-block; width: 8px; height: 8px; margin-right: 4px;
+  border-radius: 2px; vertical-align: middle;
+}
+#text .flow-dot.score { background: #2a9d6f; }
+#text .flow-dot.figure { background: #e6b800; }
+#text .flow-line { height: 2px; margin: 2px 0; border-radius: 1px; }
+.flow-ghost {
+  position: fixed; z-index: 90; pointer-events: none; opacity: .9;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; box-shadow: 0 6px 18px var(--shadow);
+  padding: 6px 8px;
+}
 #text .kind { display: block; }
 #settings label {
   display: grid; grid-template-columns: 118px minmax(0, 1fr);

@@ -1023,7 +1023,7 @@ function addRegion(event) {
 }
 
 async function saveRegions() {
-  setStatus("saving…");
+  const busy = setBusyStatus("saving…");
   try {
     const adding = state.selectedId === 0;
     await api("PUT", `/api/page/${state.current}/regions`, state.page.regions);
@@ -1037,8 +1037,10 @@ async function saveRegions() {
     renderOverlays();
     renderText();
     renderPreview();
+    clearBusyStatus(busy);
     setStatus("saved", "success");
   } catch (error) {
+    clearBusyStatus(busy);
     setStatus(error.message, "error");
     await reloadPage();
   }
@@ -1068,46 +1070,256 @@ function renderText() {
   box.innerHTML = "";
   if (!state.page) return;
 
-  const add = (title, blocks, editable) => {
-    const heading = document.createElement("h3");
-    heading.textContent = `${title} (${blocks.length})`;
-    box.append(heading);
-    blocks.forEach((block, index) => {
+  const byId = new Map(
+    state.page.text.map((block, index) => [block.id, { block, index }])
+  );
+  const flow = state.page.flow || [];
+
+  const heading = (title, count) => {
+    const element = document.createElement("h3");
+    element.textContent = `${title} (${count})`;
+    box.append(element);
+  };
+
+  const textRow = (block, index, flowId) => {
+    const row = document.createElement("div");
+    row.className = "text-block flow-row";
+    row.dataset.block = index;
+    row.dataset.flowKind = "text";
+    row.dataset.flowId = flowId;
+    row.dataset.blockKind = block.kind;
+
+    const kind = document.createElement("span");
+    kind.className = "kind flow-handle";
+    kind.textContent = block.kind;
+    kind.title = "Drag to reorder";
+
+    const value = document.createElement("div");
+    value.className = "text-value";
+    value.textContent = block.text;
+    if (!state.meta.read_only) {
+      value.contentEditable = "true";
+      value.spellcheck = false;
+      value.dataset.index = index;
+      value.addEventListener("focus", () => value.classList.add("editing"));
+      value.addEventListener("blur", () => {
+        value.classList.remove("editing");
+        saveText(index, value.textContent);
+      });
+    }
+
+    row.append(kind, value);
+    row.addEventListener("mouseenter", () => setHovered(index));
+    row.addEventListener("mouseleave", () => setHovered(null));
+    attachFlowHandle(row, kind);
+    return row;
+  };
+
+  const regionRow = (region) => {
+    const row = document.createElement("div");
+    row.className = "text-block flow-row region-row";
+    row.dataset.flowKind = "region";
+    row.dataset.flowId = region.id;
+
+    const kind = document.createElement("span");
+    kind.className = "kind flow-handle";
+    kind.title = "Drag to reorder";
+    const dot = document.createElement("span");
+    dot.className = `flow-dot ${region.kind === "figure" ? "figure" : "score"}`;
+    const label = region.kind === "figure" ? "Figure" : "Score";
+    kind.append(dot, `${label} · #${region.id}`);
+
+    row.append(kind);
+    attachFlowHandle(row, kind);
+    return row;
+  };
+
+  if (!state.meta.read_only) {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent =
+      "Click a text to edit it; drag a kind name to reorder the page.";
+    box.append(hint);
+  }
+
+  heading("Page flow", flow.length);
+  const list = document.createElement("div");
+  list.className = "flow-list";
+  for (const reference of flow) {
+    if (reference.kind === "text") {
+      const found = byId.get(reference.block);
+      if (found) list.append(textRow(found.block, found.index, reference.block));
+    } else {
+      const region = state.page.regions.find(
+        (item) => item.id === reference.region
+      );
+      if (region) list.append(regionRow(region));
+    }
+  }
+  box.append(list);
+
+  const furniture = state.page.text.filter(
+    (block) => block.kind === "running_header"
+  );
+  if (furniture.length) {
+    heading("Not in flow", furniture.length);
+    for (const block of furniture) {
       const row = document.createElement("div");
       row.className = "text-block";
-      if (editable) row.dataset.block = index;
       const kind = document.createElement("span");
       kind.className = "kind";
       kind.textContent = block.kind;
       const value = document.createElement("div");
       value.className = "text-value";
       value.textContent = block.text;
-      if (editable && !state.meta.read_only) {
-        value.contentEditable = "true";
-        value.spellcheck = false;
-        value.dataset.index = index;
-        value.addEventListener("focus", () => value.classList.add("editing"));
-        value.addEventListener("blur", () => {
-          value.classList.remove("editing");
-          saveText(index, value.textContent);
-        });
-      }
       row.append(kind, value);
-      row.addEventListener("mouseenter", () => setHovered(editable ? index : null));
-      row.addEventListener("mouseleave", () => setHovered(null));
       box.append(row);
-    });
+    }
+  }
+
+  const absorbed = state.page.absorbed || [];
+  if (absorbed.length) {
+    heading("Absorbed (inside the image)", absorbed.length);
+    for (const block of absorbed) {
+      const row = document.createElement("div");
+      row.className = "text-block";
+      const kind = document.createElement("span");
+      kind.className = "kind";
+      kind.textContent = block.kind;
+      const value = document.createElement("div");
+      value.className = "text-value";
+      value.textContent = block.text;
+      row.append(kind, value);
+      box.append(row);
+    }
+  }
+}
+
+function attachFlowHandle(row, handle) {
+  if (state.meta.read_only) return;
+  handle.addEventListener("pointerdown", (event) => startFlowRowDrag(event, row));
+}
+
+function flowRows() {
+  return [...document.querySelectorAll("#text .flow-row")].map((row) => ({
+    row,
+    kind: row.dataset.flowKind,
+    id: Number(row.dataset.flowId),
+  }));
+}
+
+function flowRef(kind, id) {
+  return kind === "text"
+    ? { kind: "text", block: id }
+    : { kind: "region", region: id };
+}
+
+function flowRowColor(kind, id) {
+  if (kind === "text") return "#2b7cff";
+  const region = state.page.regions.find((item) => item.id === id);
+  return region?.kind === "figure" ? "#e6b800" : "#2a9d6f";
+}
+
+let flowDrag = null;
+
+function startFlowRowDrag(event, row) {
+  if (event.button !== 0 || state.meta.read_only || flowDrag) return;
+  event.preventDefault();
+
+  const rows = flowRows();
+  const index = rows.findIndex((candidate) => candidate.row === row);
+  if (index < 0) return;
+
+  const refs = rows.map((candidate) => flowRef(candidate.kind, candidate.id));
+  const kind = row.dataset.flowKind;
+  const id = Number(row.dataset.flowId);
+
+  let unit = [index];
+  if (kind === "region" && index > 0) {
+    const previous = rows[index - 1];
+    const block = state.page.text.find((candidate) => candidate.id === previous.id);
+    if (previous.kind === "text" && block?.kind === "caption") {
+      unit = [index - 1, index];
+    }
+  }
+
+  const unitRefs = unit.map((position) => refs[position]);
+  const remaining = refs.filter((_, position) => !unit.includes(position));
+  const remainingRows = rows.filter((_, position) => !unit.includes(position));
+  const color = flowRowColor(kind, id);
+  const list = row.closest(".flow-list");
+
+  const ghost = row.cloneNode(true);
+  ghost.classList.add("flow-ghost");
+  ghost.style.width = `${row.getBoundingClientRect().width}px`;
+  ghost.style.left = `${event.clientX + 12}px`;
+  ghost.style.top = `${event.clientY + 12}px`;
+  document.body.append(ghost);
+  for (const position of unit) rows[position].row.classList.add("dragging");
+
+  const line = document.createElement("div");
+  line.className = "flow-line";
+  line.style.background = color;
+  line.hidden = true;
+  list.append(line);
+
+  let insertAt = remaining.length;
+
+  const move = (moveEvent) => {
+    ghost.style.left = `${moveEvent.clientX + 12}px`;
+    ghost.style.top = `${moveEvent.clientY + 12}px`;
+    insertAt = remainingRows.length;
+    for (let position = 0; position < remainingRows.length; position += 1) {
+      const rect = remainingRows[position].row.getBoundingClientRect();
+      if (moveEvent.clientY < rect.top + rect.height / 2) {
+        insertAt = position;
+        break;
+      }
+    }
+    line.hidden = false;
+    const anchor = remainingRows[insertAt]?.row;
+    if (anchor) {
+      anchor.parentNode.insertBefore(line, anchor);
+    } else {
+      list.append(line);
+    }
   };
 
-  if (!state.meta.read_only) {
-    const hint = document.createElement("p");
-    hint.className = "hint";
-    hint.textContent = "Click a block to edit its text.";
-    box.append(hint);
-  }
-  add("Text", state.page.text, true);
-  add("Absorbed (inside the image)", state.page.absorbed, false);
+  const cleanup = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", cancel);
+    ghost.remove();
+    line.remove();
+    for (const candidate of rows) candidate.row.classList.remove("dragging");
+    flowDrag = null;
+  };
+
+  const finish = async () => {
+    cleanup();
+    const next = [...remaining];
+    next.splice(insertAt, 0, ...unitRefs);
+    await saveFlow(next);
+  };
+
+  const cancel = () => cleanup();
+
+  flowDrag = { row };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", cancel);
 }
+
+async function saveFlow(refs) {
+  try {
+    await api("PUT", `/api/page/${state.current}/flow`, { flow: refs });
+    await reloadPage();
+  } catch (error) {
+    setStatus(error.message, "error");
+    await reloadPage();
+  }
+}
+
 
 function setHoveredRegion(id, on) {
   document
@@ -1157,7 +1369,12 @@ function wirePreview() {
     "@keyframes s2e-pulse { 0% { box-shadow: 0 0 0 0 rgba(0,131,143,.65); } 70% { box-shadow: 0 0 0 8px rgba(0,131,143,0); } 100% { box-shadow: 0 0 0 0 rgba(0,131,143,0); } }" +
     ".s2e-pulse { animation: s2e-pulse 0.8s ease-out 2; }" +
     "html, body { scrollbar-width: none; -ms-overflow-style: none; }" +
-    "html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }";
+    "html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }" +
+    "body { user-select: none; -webkit-user-select: none; }" +
+    ".s2e-flow-dragging { opacity: .5; }" +
+    ".s2e-flow-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .9;" +
+    " background: #ffffff; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }" +
+    ".s2e-flow-line { position: fixed; z-index: 9998; height: 3px; pointer-events: none; }";
   doc.head.append(style);
   doc.querySelectorAll("[data-block]").forEach((element) => {
     const index = Number(element.getAttribute("data-block"));
@@ -1165,6 +1382,7 @@ function wirePreview() {
     element.addEventListener("mouseleave", () => setHovered(null));
     element.addEventListener("click", (event) => {
       event.preventDefault();
+      if (Date.now() - state.lastPreviewDrag < 500) return;
       focusBlock(index);
     });
   });
@@ -1174,7 +1392,154 @@ function wirePreview() {
     element.addEventListener("mouseleave", () => setHoveredRegion(id, false));
     element.addEventListener("click", (event) => {
       event.preventDefault();
+      if (Date.now() - state.lastPreviewDrag < 500) return;
       selectRegionFromPreview(id);
+    });
+  });
+  wirePreviewFlowDrag(doc);
+}
+
+function previewFlowItems(doc) {
+  return [...doc.querySelectorAll("[data-flow-block], [data-region]")];
+}
+
+function previewFlowRef(element) {
+  if (element.hasAttribute("data-flow-block")) {
+    return { kind: "text", block: Number(element.getAttribute("data-flow-block")) };
+  }
+  return { kind: "region", region: Number(element.getAttribute("data-region")) };
+}
+
+function previewFlowColor(element) {
+  if (element.hasAttribute("data-flow-block")) return "#2b7cff";
+  const id = Number(element.getAttribute("data-region"));
+  const region = state.page.regions.find((candidate) => candidate.id === id);
+  return region?.kind === "figure" ? "#e6b800" : "#2a9d6f";
+}
+
+function wirePreviewFlowDrag(doc) {
+  if (!editing()) return;
+
+  doc.querySelectorAll("[data-flow-block], [data-region]").forEach((element) => {
+    element.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      let started = false;
+      let ghost = null;
+      let line = null;
+      let moving = [];
+      let dropIndex = null;
+
+      const items = previewFlowItems(doc);
+      const position = items.indexOf(element);
+      moving = [element];
+      if (element.hasAttribute("data-region") && position > 0) {
+        const previous = items[position - 1];
+        if (previous.classList.contains("caption")) moving.unshift(previous);
+      }
+
+      const cleanup = () => {
+        doc.removeEventListener("pointermove", move);
+        doc.removeEventListener("pointerup", up);
+        doc.removeEventListener("pointercancel", cancel);
+        ghost?.remove();
+        line?.remove();
+        moving.forEach((item) => item.classList.remove("s2e-flow-dragging"));
+        clearTimeout(timer);
+      };
+
+      const moveGhost = (moveEvent) => {
+        if (ghost) {
+          ghost.style.left = `${moveEvent.clientX + 12}px`;
+          ghost.style.top = `${moveEvent.clientY + 12}px`;
+        }
+      };
+
+      const beginDrag = () => {
+        started = true;
+        const rect = element.getBoundingClientRect();
+        ghost = element.cloneNode(true);
+        ghost.querySelectorAll("[data-block], [data-region]").forEach((child) => {
+          child.removeAttribute("data-block");
+          child.removeAttribute("data-flow-block");
+          child.removeAttribute("data-region");
+        });
+        ghost.className = "s2e-flow-ghost";
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.left = `${startX + 12}px`;
+        ghost.style.top = `${startY + 12}px`;
+        doc.body.append(ghost);
+        moving.forEach((item) => item.classList.add("s2e-flow-dragging"));
+
+        line = doc.createElement("div");
+        line.className = "s2e-flow-line";
+        line.style.background = previewFlowColor(element);
+        line.hidden = true;
+        doc.body.append(line);
+      };
+
+      const timer = setTimeout(() => {
+        if (!started) beginDrag();
+      }, 250);
+
+      const cancel = () => cleanup();
+
+      const move = (moveEvent) => {
+        if (!started) {
+          if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > 6) {
+            cleanup();
+          }
+          return;
+        }
+        moveGhost(moveEvent);
+
+        const candidates = previewFlowItems(doc).filter(
+          (candidate) => !moving.includes(candidate)
+        );
+        dropIndex = candidates.length;
+        let anchor = null;
+        for (let index = 0; index < candidates.length; index += 1) {
+          const rect = candidates[index].getBoundingClientRect();
+          if (moveEvent.clientY < rect.top + rect.height / 2) {
+            dropIndex = index;
+            anchor = candidates[index];
+            break;
+          }
+        }
+        line.hidden = false;
+        const target = anchor ?? candidates[candidates.length - 1];
+        if (target) {
+          const rect = target.getBoundingClientRect();
+          line.style.left = `${rect.left}px`;
+          line.style.width = `${rect.width}px`;
+          line.style.top = `${anchor ? rect.top : rect.bottom}px`;
+        }
+      };
+
+      const up = async () => {
+        doc.removeEventListener("pointermove", move);
+        doc.removeEventListener("pointerup", up);
+        doc.removeEventListener("pointercancel", cancel);
+        clearTimeout(timer);
+        if (!started || dropIndex === null) {
+          cleanup();
+          return;
+        }
+        const movingRefs = moving.map(previewFlowRef);
+        const candidates = previewFlowItems(doc).filter(
+          (candidate) => !moving.includes(candidate)
+        );
+        const refs = candidates.map(previewFlowRef);
+        refs.splice(Math.min(dropIndex, refs.length), 0, ...movingRefs);
+        state.lastPreviewDrag = Date.now();
+        cleanup();
+        await saveFlow(refs);
+      };
+
+      doc.addEventListener("pointermove", move);
+      doc.addEventListener("pointerup", up);
+      doc.addEventListener("pointercancel", cancel);
     });
   });
 }
@@ -1364,27 +1729,32 @@ async function redetect() {
 }
 
 async function saveProject() {
+  const busy = setBusyStatus("saving…");
   try {
     const data = await api("POST", "/api/save", {});
     clearDirty();
+    clearBusyStatus(busy);
     setStatus(`project saved to ${data.path}`, "success");
   } catch (error) {
+    clearBusyStatus(busy);
     setStatus(error.message, "error");
   }
 }
 
 async function exportBook() {
-  setStatus("exporting…");
+  const busy = setBusyStatus("exporting…");
   try {
     const data = await api("POST", "/api/export");
     clearDirty();
     const pending =
       data.unresolved > 0 ? ` · ${data.unresolved} pending review` : "";
+    clearBusyStatus(busy);
     setStatus(
       `exported ${data.output} in ${data.elapsed_ms} ms${pending}`,
       "success"
     );
   } catch (error) {
+    clearBusyStatus(busy);
     setStatus(error.message, "error");
   }
 }
