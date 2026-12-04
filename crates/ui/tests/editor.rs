@@ -21,6 +21,15 @@ fn editor() -> (tempfile::TempDir, Editor) {
 }
 
 #[test]
+fn the_editor_serves_the_display_endpoint() {
+    let (_dir, mut editor) = editor();
+    let response = editor.respond("GET", "/api/display?w=1352&h=878&dpr=2", &[]);
+    assert_eq!(response.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert!(value.get("display").is_some());
+}
+
+#[test]
 fn page_json_reports_regions_text_and_absorbed() {
     let (_dir, mut editor) = editor();
     let response = editor.respond("GET", "/api/page/0", &[]);

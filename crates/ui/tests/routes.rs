@@ -51,6 +51,20 @@ fn chapters_and_images_are_served_with_their_source_bytes() {
 }
 
 #[test]
+fn the_display_endpoint_reports_the_screen() {
+    let (_fixture, mut preview) = preview();
+    let query = preview.respond("/api/display?w=1352&h=878&dpr=2");
+    assert_eq!(query.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&query.body).unwrap();
+    assert!(value.get("display").is_some());
+
+    let list = preview.respond("/api/display");
+    assert_eq!(list.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&list.body).unwrap();
+    assert!(value["displays"].is_array());
+}
+
+#[test]
 fn unselected_pages_are_not_rendered() {
     let (_fixture, mut preview) = preview();
     assert_eq!(preview.respond("/pdf/1.png").status, 404);

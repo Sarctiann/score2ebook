@@ -104,6 +104,14 @@ impl Editor {
     }
 
     pub fn respond(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
+        if method == "GET" {
+            if request_path == "/api/display" {
+                return Response::json(crate::display::list());
+            }
+            if let Some(query) = request_path.strip_prefix("/api/display?") {
+                return Response::json(crate::display::lookup(query));
+            }
+        }
         let path = request_path
             .split(['?', '#'])
             .next()
