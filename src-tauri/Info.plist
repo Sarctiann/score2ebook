@@ -14,13 +14,39 @@
       <key>CFBundleTypeExtensions</key>
       <array>
         <string>s2e</string>
+        <string>S2E</string>
       </array>
       <key>LSItemContentTypes</key>
       <array>
         <string>com.sarciann.score2ebook.project</string>
       </array>
       <key>CFBundleTypeIconFile</key>
-      <string>icon.icns</string>
+      <string>document.icns</string>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.sarciann.score2ebook.project</string>
+      <key>UTTypeDescription</key>
+      <string>score2ebook project bundle</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeIconFile</key>
+      <string>document.icns</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>s2e</string>
+          <string>S2E</string>
+        </array>
+        <key>public.mime-type</key>
+        <string>application/x-score2ebook</string>
+      </dict>
     </dict>
   </array>
 </dict>

@@ -18,7 +18,7 @@
     "targets": ["app"],
     "fileAssociations": [
       {
-        "ext": ["s2e"],
+        "ext": ["s2e", "S2E"],
         "name": "score2ebook project",
         "description": "score2ebook project bundle",
         "role": "Editor",
@@ -38,6 +38,9 @@
       "icons/icon.ico"
     ],
     "macOS": {
+      "files": {
+        "Resources/document.icns": "icons/document.icns"
+      },
       "infoPlist": "Info.plist"
     }
   }
