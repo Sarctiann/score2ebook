@@ -1299,8 +1299,13 @@ function startFlowRowDrag(event, row) {
     insertAt = next;
 
     const atOrigin = insertAt === originalInsert;
-    ghost.classList.toggle("at-origin", atOrigin);
-    ghost.style.setProperty("--flow-color", color);
+    for (const position of unit) {
+      const original = rows[position].row;
+      original.classList.toggle("at-origin", atOrigin);
+      original.style.setProperty("--flow-color", color);
+    }
+    ghost.classList.remove("at-origin");
+    ghost.style.removeProperty("--flow-color");
     line.hidden = atOrigin;
     if (!atOrigin) {
       const anchor = remainingRows[insertAt]?.row;
@@ -1318,7 +1323,10 @@ function startFlowRowDrag(event, row) {
     window.removeEventListener("pointercancel", cancel);
     ghost.remove();
     line.remove();
-    for (const candidate of rows) candidate.row.classList.remove("dragging");
+    for (const candidate of rows) {
+      candidate.row.classList.remove("dragging", "at-origin");
+      candidate.row.style.removeProperty("--flow-color");
+    }
     flowDrag = null;
   };
 
@@ -1405,7 +1413,7 @@ function wirePreview() {
     ".s2e-flow-dragging { opacity: .5; }" +
     ".s2e-flow-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .9;" +
     " background: #ffffff; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }" +
-    ".s2e-flow-ghost.at-origin { outline: 2px solid var(--flow-color, #2b7cff); outline-offset: 2px; }" +
+    ".s2e-flow-dragging.at-origin { outline: 2px solid var(--flow-color, #2b7cff); outline-offset: 2px; }" +
     ".s2e-flow-line { position: fixed; z-index: 9998; height: 3px; pointer-events: none; }";
   doc.head.append(style);
   doc.querySelectorAll("[data-block]").forEach((element) => {
@@ -1478,7 +1486,10 @@ function wirePreviewFlowDrag(doc) {
         doc.removeEventListener("pointercancel", cancel);
         ghost?.remove();
         line?.remove();
-        moving.forEach((item) => item.classList.remove("s2e-flow-dragging"));
+        moving.forEach((item) => {
+          item.classList.remove("s2e-flow-dragging", "at-origin");
+          item.style.removeProperty("--flow-color");
+        });
         clearTimeout(timer);
       };
 
@@ -1546,8 +1557,11 @@ function wirePreviewFlowDrag(doc) {
         if (dropIndex === null) dropIndex = candidates.length;
 
         const atOrigin = dropIndex === originalIndex;
-        ghost.classList.toggle("at-origin", atOrigin);
-        ghost.style.setProperty("--flow-color", previewFlowColor(element));
+        moving.forEach((item) => {
+          item.classList.toggle("at-origin", atOrigin);
+          item.style.setProperty("--flow-color", previewFlowColor(element));
+        });
+        ghost.classList.remove("at-origin");
         line.hidden = atOrigin;
         if (!atOrigin) {
           const target = anchor ?? candidates[candidates.length - 1];
