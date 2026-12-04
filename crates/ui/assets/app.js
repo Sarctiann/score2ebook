@@ -7,6 +7,8 @@ const state = {
   preset: null,
   orientation: "portrait",
   viewportFit: false,
+  display: null,
+  displayKey: null,
   insTab: "text",
   modePath: null,
   hovered: null,
@@ -255,6 +257,7 @@ async function boot() {
   state.orientation = ui.orientation === "landscape" ? "landscape" : "portrait";
   buildPresets();
   applyProjectUi(ui);
+  await refreshDisplay();
 
   $("prev").onclick = () => move(-1);
   $("next").onclick = () => move(1);
@@ -792,8 +795,44 @@ function clearDirty() {
   $("save-project").classList.remove("dirty");
 }
 
-/// CSS treats an inch as 96 pixels; the device panel is 3:4 like the presets.
+/// Pixels per CSS inch the browser assumes when the display is unknown.
 const CSS_DPI = 96;
+
+function screenKey() {
+  return `${screen.width}x${screen.height}@${window.devicePixelRatio}`;
+}
+
+/// Asks the local server which display the page is on. The server reads the
+/// panel size from the OS; the browser only knows how many CSS px it spans.
+async function refreshDisplay() {
+  const key = screenKey();
+  try {
+    const data = await api(
+      "GET",
+      `/api/display?w=${screen.width}&h=${screen.height}&dpr=${window.devicePixelRatio}`
+    );
+    state.display = data.display || null;
+  } catch {
+    state.display = null;
+  }
+  state.displayKey = key;
+  applyViewport();
+}
+
+/// Scale that draws the panel at its real size. Each axis uses its own mm
+/// ratio and the smaller scale wins.
+function physicalScale(preset, width, height, landscape) {
+  const panelW = landscape ? preset.height_mm : preset.width_mm;
+  const panelH = landscape ? preset.width_mm : preset.height_mm;
+  const display = state.display;
+  const sx = display
+    ? (panelW * screen.width) / (width * display.mm_w)
+    : ((panelW / 25.4) * CSS_DPI) / width;
+  const sy = display
+    ? (panelH * screen.height) / (height * display.mm_h)
+    : ((panelH / 25.4) * CSS_DPI) / height;
+  return Math.min(sx, sy);
+}
 
 function updateFitButton() {
   const button = $("fit-view");
@@ -809,15 +848,7 @@ function applyViewport() {
   const landscape = state.orientation === "landscape";
   const width = landscape ? preset.height : preset.width;
   const height = landscape ? preset.width : preset.height;
-
-  // The selected inches are the panel diagonal; the presets are 3:4, so the
-  // real footprint follows from that aspect.
-  const aspect = preset.width / preset.height;
-  const panelHeight = (Number(preset.id) * CSS_DPI) / Math.sqrt(1 + aspect * aspect);
-  const panelWidth = panelHeight * aspect;
-  const physicalWidth = landscape ? panelHeight : panelWidth;
-  const physicalHeight = landscape ? panelWidth : panelHeight;
-  const natural = Math.min(physicalWidth / width, physicalHeight / height);
+  const natural = physicalScale(preset, width, height, landscape);
 
   const frame = $("epub");
   const wrap = $("frame-wrap");
@@ -826,8 +857,7 @@ function applyViewport() {
     (pane.clientWidth - 28) / width,
     (pane.clientHeight - 28) / height
   );
-  const scale = state.viewportFit ? fit : Math.min(natural, fit);
-  const physical = Math.round((scale / natural) * 100);
+  const scale = state.viewportFit ? fit : natural;
 
   frame.style.width = width + "px";
   frame.style.height = height + "px";
@@ -836,10 +866,24 @@ function applyViewport() {
   wrap.style.height = Math.round(height * scale) + "px";
 
   const badge = $("scale-badge");
-  badge.hidden = physical >= 100;
-  badge.textContent = `${physical}%`;
-  badge.classList.add("warn");
-  badge.title = `Scaled to ${physical}% to fit the pane; the device is ${preset.id}″`;
+  if (state.viewportFit) {
+    const percent = Math.round((scale / natural) * 100);
+    badge.hidden = percent >= 100;
+    badge.textContent = `${percent}%`;
+    badge.classList.remove("warn");
+    badge.title = `Fitted to ${percent}% of the device's real size`;
+  } else if (state.display) {
+    const ppi = Math.round(screen.width / (state.display.mm_w / 25.4));
+    badge.hidden = false;
+    badge.textContent = "100%";
+    badge.classList.remove("warn");
+    badge.title = `Real size on a ${ppi} ppi display`;
+  } else {
+    badge.hidden = false;
+    badge.textContent = "estimated";
+    badge.classList.add("warn");
+    badge.title = "The display size is unknown; assuming 96 dpi";
+  }
 }
 
 function move(delta) {
