@@ -181,6 +181,67 @@ fn a_figure_absorbs_text_and_releases_it_when_removed() {
 }
 
 #[test]
+fn released_text_returns_to_its_reading_position() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::ProseOnly);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    );
+
+    let page_texts = |editor: &mut Editor| -> Vec<String> {
+        let page: serde_json::Value =
+            serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+        page["text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|block| block["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    let before = page_texts(&mut editor);
+    assert!(before.len() >= 3, "the fixture needs several prose blocks");
+    let rect = page["text"][1]["rect"].clone();
+
+    // A figure over the second block hides it, exactly like dragging a crop
+    // upwards until it swallows the text above it.
+    let figure = format!(
+        r#"[{{"id":99,"kind":"figure","rect":{{"x0":{},"y0":{},"x1":{},"y1":{}}},"system_ids":[],"caption":null,"source":"manual"}}]"#,
+        rect["x0"].as_f64().unwrap() - 10.0,
+        rect["y0"].as_f64().unwrap() - 10.0,
+        rect["x1"].as_f64().unwrap() + 10.0,
+        rect["y1"].as_f64().unwrap() + 10.0
+    );
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/regions", figure.as_bytes())
+            .status,
+        200
+    );
+    let mut without_covered = before.clone();
+    without_covered.remove(1);
+    assert_eq!(page_texts(&mut editor), without_covered);
+
+    // Shrinking it back must return the block to where it was read, not after
+    // the text that used to follow it.
+    assert_eq!(
+        editor.respond("PUT", "/api/page/0/regions", b"[]").status,
+        200
+    );
+    assert_eq!(page_texts(&mut editor), before);
+}
+
+#[test]
 fn the_preview_and_the_editor_share_one_server() {
     let (_dir, mut editor) = editor();
     for path in ["/", "/edit"] {
