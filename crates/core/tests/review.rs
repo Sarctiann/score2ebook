@@ -169,7 +169,7 @@ fn raster_with_drop_cap(with_glyph: bool) -> Raster {
         }
     };
     if with_glyph {
-        ink(60, 95, 90, 135);
+        ink(20, 90, 85, 130);
     }
     for n in 0..8 {
         ink(100 + n * 20, 100, 108 + n * 20, 110);

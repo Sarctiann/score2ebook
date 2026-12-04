@@ -312,6 +312,9 @@ fn convert(
         let summary = report::summary(&document);
         std::fs::write(&path, serde_json::to_string_pretty(&summary)?)
             .with_context(|| format!("writing {}", path.display()))?;
+        if !summary.unresolved_pages.is_empty() {
+            eprintln!("{} pages pending review", summary.unresolved_pages.len());
+        }
     }
 
     Ok(())

@@ -1,6 +1,6 @@
 use score2ebook_core::model::{
-    BlockKind, ChapterMark, Document, FindingKind, Meta, Page, PageKind, Rect, Region, RegionKind,
-    RegionSource, TextBlock,
+    BlockKind, ChapterMark, Document, Finding, FindingKind, Meta, Page, PageKind, Rect, Region,
+    RegionKind, RegionSource, ReviewStatus, TextBlock,
 };
 use score2ebook_core::report::summary;
 use score2ebook_core::review::attach_invariants;
@@ -103,4 +103,19 @@ fn clear_text_next_to_a_region_is_silent() {
         flag.kind,
         FindingKind::TextInsideRegion | FindingKind::RegionClipsBlock
     )));
+}
+
+#[test]
+fn unresolved_pages_are_the_finding_pages_that_are_not_resolved() {
+    let mut doc = document(Vec::new(), Vec::new());
+    doc.pages[0].findings.push(Finding {
+        kind: FindingKind::PossibleFigure,
+        detail: "1 candidate".to_owned(),
+    });
+    doc.pages[0].review = ReviewStatus::Pending;
+    let report = summary(&doc);
+    assert_eq!(report.unresolved_pages, vec![0]);
+
+    doc.pages[0].review = ReviewStatus::Resolved;
+    assert!(summary(&doc).unresolved_pages.is_empty());
 }

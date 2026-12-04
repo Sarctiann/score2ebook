@@ -7,15 +7,14 @@ where it is specified.
 
 ## Where to continue
 
-1. Redesign automatic figure detection. The ink pass is off; the hybrid
-   (embedded image rects for photos, vector drawing paths for diagrams) is the
-   biggest content gap.
+1. Work through the **Review** tab's findings on both target books: draw the
+   missing figures, fix the flagged text and mark each page resolved.
 2. Start screen and `.S2E` support in `s2eUI`, so the desktop app opens a
    bundle without the CLI.
 3. Crop geometry: fourteen pages still flag a crop that clips a text block, and
    the margins are still ad-hoc. Parameterise them per book.
-4. Scanned quality: drop caps, low-contrast systems and the OCR model choice.
-5. Report flags for the failures that are still invisible, plus the index and
+4. Scanned quality: low-contrast systems and the OCR model choice.
+5. Finding kinds for the failures that are still invisible, plus the index and
    chapter checks.
 6. Web deployment, region split/merge, side text and capture UX.
 
@@ -28,16 +27,8 @@ where it is specified.
       OCR on its 21 scanned pages. A debug build is ~20× slower, so the README
       insists on `--release`.
 
-## Figures and front matter
+## Front matter
 
-- [ ] Automatic figure detection is paused. The ink-outside-text pass found the
-      title photo and the circle of fifths, but it also captured the index's
-      decorative header, the chapter-contents panel and the dedication's drop
-      cap, and absorbed their prose. Redesign around embedded image rects for
-      photos and vector drawing paths for diagrams; the current module and tests
-      stay unwired until then. Requirements: one image per photo/diagram, labels
-      absorbed, full-page images emitted in reading order, and images never
-      overlapping text.
 - [ ] Front matter needs page kinds of its own (image, text, mixed): cover,
       title, copyright, index and dedication currently fall through the score
       path.
@@ -73,9 +64,9 @@ where it is specified.
 - [ ] Eyeball a sample of crops per chapter: narrow staves (found only by the
       fragment pass) are now included, so the crop count went up; confirm the
       extra ones are music and not table rows.
-- [ ] Add report flags for the failures that are still invisible: a notation
+- [ ] Add finding kinds for the failures that are still invisible: a notation
       label left outside every crop, a page image dropped, and scrambled reading
-      order. The region/text invariants already have flags.
+      order. The region/text invariants are already findings in the Review tab.
 - [ ] Read three chapters on the Bigme and note failures (manual acceptance).
 
 `s2e preview --pages ...` shows the PDF page and its EPUB content side by side;
@@ -88,11 +79,6 @@ use it for the checks above instead of loading the EPUB on the device.
       (`TEORÍA`) and the script line ("El Autor …") do not reach the OCR. The
       cover ships as an image so the book is unaffected; the same decorative
       fonts may appear inside scanned pages.
-- [ ] Scanned drop caps are skipped by Tesseract: physical page 5 starts
-      "e tenido" because the huge `H` is read as a graphic. The glyph cropped
-      tightly does OCR as `H` with `--psm 8`; recovering it needs a connected
-      component pass to find its box (a per-line window took slices and made up
-      letters).
 - [ ] Some low-contrast systems are missed (the top example on printed page 89
       is one). Tune the run threshold, band or per-page binarisation.
 - [ ] Scans vary between 150 and 200 dpi; narrow systems stop below the 1400 px

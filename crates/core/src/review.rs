@@ -204,11 +204,12 @@ pub fn attach_drop_cap(page: &mut Page, raster: &Raster) {
         let first_y = inside.iter().map(|rect| rect.y0).fold(f32::INFINITY, f32::min);
         let glyph = components.iter().find(|component| {
             let rect = **component;
-            (rect.y0 - first_y).abs() <= 0.5 * h
+            rect.y0 <= first_y + h
+                && rect.y1 >= first_y + h
                 && rect.x1 <= block.rect.x0 + 0.1 * h
-                && rect.x1 >= block.rect.x0 - h
-                && rect.width() <= 4.0 * h
-                && rect.height() >= 1.6 * h
+                && rect.x1 >= block.rect.x0 - 3.0 * h
+                && rect.width() <= 8.0 * h
+                && rect.height() >= 3.0 * h
         });
 
         if let Some(glyph) = glyph {
