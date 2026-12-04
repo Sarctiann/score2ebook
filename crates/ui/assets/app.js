@@ -11,6 +11,7 @@ const state = {
   modePath: null,
   hovered: null,
   review: [],
+  lastPreviewDrag: 0,
 };
 
 let uiSaveTimer = null;
@@ -1466,6 +1467,9 @@ function wirePreviewFlowDrag(doc) {
           child.removeAttribute("data-region");
         });
         ghost.className = "s2e-flow-ghost";
+        ghost.removeAttribute("data-block");
+        ghost.removeAttribute("data-flow-block");
+        ghost.removeAttribute("data-region");
         ghost.style.width = `${rect.width}px`;
         ghost.style.left = `${startX + 12}px`;
         ghost.style.top = `${startY + 12}px`;
