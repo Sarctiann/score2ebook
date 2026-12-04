@@ -1270,6 +1270,11 @@ function startFlowRowDrag(event, row) {
 
   const ghost = row.cloneNode(true);
   ghost.classList.add("flow-ghost");
+  ghost.classList.remove("highlight", "selected", "dragging", "at-origin");
+  ghost.removeAttribute("data-block");
+  ghost.removeAttribute("data-flow-kind");
+  ghost.removeAttribute("data-flow-id");
+  ghost.removeAttribute("data-block-kind");
   ghost.style.width = `${row.getBoundingClientRect().width}px`;
   ghost.style.left = `${event.clientX + 12}px`;
   ghost.style.top = `${event.clientY + 12}px`;
