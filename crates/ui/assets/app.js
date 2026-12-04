@@ -575,6 +575,7 @@ function updateSplitAction() {
   const entry = state.review.find((item) => item.page === state.current);
   const pendingHere = Boolean(entry) && entry.status !== "resolved";
   button.hidden = false;
+  button.dataset.state = entry ? entry.status : "none";
   button.classList.toggle("check", pendingHere);
   button.classList.toggle("next", !pendingHere);
   button.innerHTML = pendingHere ? CHECK_ICON : NEXT_ICON;
