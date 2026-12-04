@@ -294,6 +294,34 @@ fn reading_order_finishes_left_column_before_right() {
 }
 
 #[test]
+fn a_single_caption_in_the_margin_does_not_lead_the_page() {
+    let columns = vec![
+        Rect::new(40.0, 0.0, 280.0, 800.0),
+        Rect::new(300.0, 0.0, 560.0, 800.0),
+    ];
+    let blocks = vec![
+        TextBlock {
+            rect: Rect::new(30.0, 400.0, 120.0, 414.0),
+            text: "Ejemplo 1-1".to_owned(),
+            kind: BlockKind::Caption,
+        },
+        TextBlock {
+            rect: Rect::new(310.0, 100.0, 550.0, 114.0),
+            text: "heading".to_owned(),
+            kind: BlockKind::Heading,
+        },
+        TextBlock {
+            rect: Rect::new(310.0, 140.0, 550.0, 154.0),
+            text: "body".to_owned(),
+            kind: BlockKind::Prose,
+        },
+    ];
+
+    let order = order(&blocks, &columns);
+    assert_eq!(order, vec![1, 2, 0], "{:?}", order);
+}
+
+#[test]
 fn figure_is_placed_after_the_paragraph_that_cites_it() {
     let page = page_citing_example();
     let order = order(&page.blocks, &page.columns);

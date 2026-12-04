@@ -334,7 +334,13 @@ fn belongs_to_score(block: &TextBlock, regions: &[Region]) -> bool {
 }
 
 /// Column-aware reading order: all of column 1, then column 2.
+///
+/// A column that holds a single block is not a column: it is a margin caption
+/// or a stray label, and finishing it before the body would put its figure at
+/// the top of the page. Those pages fall back to top-to-bottom order.
 pub fn order(blocks: &[TextBlock], columns: &[Rect]) -> Vec<usize> {
+    const MIN_COLUMN_BLOCKS: usize = 2;
+
     let mut indexed: Vec<(usize, usize, u32)> = blocks
         .iter()
         .enumerate()
@@ -347,6 +353,19 @@ pub fn order(blocks: &[TextBlock], columns: &[Rect]) -> Vec<usize> {
             (index, column, 0)
         })
         .collect();
+
+    let mut counts = vec![0usize; columns.len().max(1)];
+    for (_, column, _) in &indexed {
+        counts[*column] += 1;
+    }
+    let sparse_column = counts
+        .iter()
+        .any(|&count| count > 0 && count < MIN_COLUMN_BLOCKS);
+    if sparse_column {
+        for item in &mut indexed {
+            item.1 = 0;
+        }
+    }
 
     indexed.sort_by(|a, b| {
         let (a_block, b_block) = (&blocks[a.0], &blocks[b.0]);
