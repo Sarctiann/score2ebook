@@ -12,11 +12,23 @@
         (choice === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
       document.documentElement.dataset.theme = dark ? "dark" : "light";
     })();
+    (function () {
+      var shell = null;
+      try {
+        if (new URLSearchParams(location.search).get("shell") === "tauri") {
+          sessionStorage.setItem("s2e-shell", "tauri");
+        }
+        shell = sessionStorage.getItem("s2e-shell");
+      } catch (error) {
+        shell = new URLSearchParams(location.search).get("shell");
+      }
+      if (shell === "tauri") document.documentElement.dataset.shell = "tauri";
+    })();
   </script>
   <link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
-  <header>
+  <header data-tauri-drag-region>
     <div class="group" id="nav-group">
       <button id="prev" title="Previous page">&larr;</button>
       <input id="page-input" type="number" min="1">
@@ -142,48 +154,70 @@
         <label>Line height <input id="setting-line-height" type="number" step="0.05" min="1" max="2"></label>
         <div class="style-entry" data-entry="h2">
           <h4>H2</h4>
-          <label>Size <input id="setting-h2-size" type="number" step="0.05" min="0.6" max="2"></label>
-          <label>Bold <input id="setting-h2-bold" type="checkbox"></label>
-          <label>Italic <input id="setting-h2-italic" type="checkbox"></label>
-          <label>Divider <input id="setting-h2-divider" type="checkbox"></label>
-          <label>Colour <input id="setting-h2-color" type="color"></label>
+          <div class="style-fields">
+            <label>Size <input id="setting-h2-size" type="number" step="0.05" min="0.6" max="2"></label>
+            <label>Colour <input id="setting-h2-color" type="color"></label>
+          </div>
+          <div class="style-flags">
+            <label>Bold <input id="setting-h2-bold" type="checkbox"></label>
+            <label>Italic <input id="setting-h2-italic" type="checkbox"></label>
+            <label>Divider <input id="setting-h2-divider" type="checkbox"></label>
+          </div>
         </div>
         <div class="style-entry" data-entry="h3">
           <h4>H3</h4>
-          <label>Size <input id="setting-h3-size" type="number" step="0.05" min="0.6" max="2"></label>
-          <label>Bold <input id="setting-h3-bold" type="checkbox"></label>
-          <label>Italic <input id="setting-h3-italic" type="checkbox"></label>
-          <label>Divider <input id="setting-h3-divider" type="checkbox"></label>
-          <label>Colour <input id="setting-h3-color" type="color"></label>
+          <div class="style-fields">
+            <label>Size <input id="setting-h3-size" type="number" step="0.05" min="0.6" max="2"></label>
+            <label>Colour <input id="setting-h3-color" type="color"></label>
+          </div>
+          <div class="style-flags">
+            <label>Bold <input id="setting-h3-bold" type="checkbox"></label>
+            <label>Italic <input id="setting-h3-italic" type="checkbox"></label>
+            <label>Divider <input id="setting-h3-divider" type="checkbox"></label>
+          </div>
         </div>
         <div class="style-entry" data-entry="note">
           <h4>Note</h4>
-          <label>Size <input id="setting-note-size" type="number" step="0.05" min="0.6" max="2"></label>
-          <label>Bold <input id="setting-note-bold" type="checkbox"></label>
-          <label>Italic <input id="setting-note-italic" type="checkbox"></label>
-          <label>Divider <input id="setting-note-divider" type="checkbox"></label>
-          <label>Colour <input id="setting-note-color" type="color"></label>
+          <div class="style-fields">
+            <label>Size <input id="setting-note-size" type="number" step="0.05" min="0.6" max="2"></label>
+            <label>Colour <input id="setting-note-color" type="color"></label>
+          </div>
+          <div class="style-flags">
+            <label>Bold <input id="setting-note-bold" type="checkbox"></label>
+            <label>Italic <input id="setting-note-italic" type="checkbox"></label>
+            <label>Divider <input id="setting-note-divider" type="checkbox"></label>
+          </div>
         </div>
         <div class="style-entry" data-entry="footnote">
           <h4>Footnote</h4>
-          <label>Size <input id="setting-footnote-size" type="number" step="0.05" min="0.6" max="2"></label>
-          <label>Bold <input id="setting-footnote-bold" type="checkbox"></label>
-          <label>Italic <input id="setting-footnote-italic" type="checkbox"></label>
-          <label>Divider <input id="setting-footnote-divider" type="checkbox"></label>
-          <label>Colour <input id="setting-footnote-color" type="color"></label>
+          <div class="style-fields">
+            <label>Size <input id="setting-footnote-size" type="number" step="0.05" min="0.6" max="2"></label>
+            <label>Colour <input id="setting-footnote-color" type="color"></label>
+          </div>
+          <div class="style-flags">
+            <label>Bold <input id="setting-footnote-bold" type="checkbox"></label>
+            <label>Italic <input id="setting-footnote-italic" type="checkbox"></label>
+            <label>Divider <input id="setting-footnote-divider" type="checkbox"></label>
+          </div>
         </div>
         <div class="style-entry" data-entry="caption">
           <h4>Caption</h4>
-          <label>Size <input id="setting-caption-size" type="number" step="0.05" min="0.6" max="2"></label>
-          <label>Bold <input id="setting-caption-bold" type="checkbox"></label>
-          <label>Italic <input id="setting-caption-italic" type="checkbox"></label>
-          <label>Divider <input id="setting-caption-divider" type="checkbox"></label>
-          <label>Colour <input id="setting-caption-color" type="color"></label>
+          <div class="style-fields">
+            <label>Size <input id="setting-caption-size" type="number" step="0.05" min="0.6" max="2"></label>
+            <label>Colour <input id="setting-caption-color" type="color"></label>
+          </div>
+          <div class="style-flags">
+            <label>Bold <input id="setting-caption-bold" type="checkbox"></label>
+            <label>Italic <input id="setting-caption-italic" type="checkbox"></label>
+            <label>Divider <input id="setting-caption-divider" type="checkbox"></label>
+          </div>
         </div>
         <h3>Divider</h3>
-        <label>Width % <input id="setting-divider-width" type="number" step="1" min="10" max="100"></label>
-        <label>Thickness <input id="setting-divider-weight" type="number" step="0.5" min="0.5" max="8"></label>
-        <label>Colour <input id="setting-divider-color" type="color"></label>
+        <div class="divider-fields">
+          <label>Width % <input id="setting-divider-width" type="number" step="1" min="10" max="100"></label>
+          <label>Thickness <input id="setting-divider-weight" type="number" step="0.5" min="0.5" max="8"></label>
+          <label>Colour <input id="setting-divider-color" type="color"></label>
+        </div>
         <div class="row">
           <button id="save-settings" class="edit-only" disabled>Apply settings</button>
           <button id="save-defaults" class="edit-only" disabled>Save Settings</button>

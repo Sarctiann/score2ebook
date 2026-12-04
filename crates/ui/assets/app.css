@@ -22,6 +22,7 @@
   --review-visited: #b26a00;
   --review-resolved: #2e7d32;
   --attention-border: #8a1c1c;
+  --control-height: 26px;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -59,7 +60,11 @@ header {
   padding: 8px 10px; border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
-header button, header input, .tabs button { font: inherit; }
+/* The Tauri window overlays its transparent native bar on the header; the
+   extra top padding keeps the controls clear of the traffic lights. */
+:root[data-shell="tauri"] header { padding-top: 30px; }
+header button, header input, header select, .tabs button { font: inherit; }
+header button, header input, header select { height: var(--control-height); }
 button {
   padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--surface); color: var(--text); cursor: pointer;
@@ -95,6 +100,7 @@ header > .group {
   width: 5px; height: 5px; border-radius: 50%; background: #e67e22;
 }
 .scale-badge {
+  display: inline-flex; align-items: center; height: var(--control-height);
   font-size: 11px; font-variant-numeric: tabular-nums; padding: 2px 5px;
   border-radius: 4px; background: var(--surface-alt); color: var(--muted);
 }
@@ -104,10 +110,17 @@ header > .group {
   color: var(--muted); font-size: 11px; text-transform: uppercase;
   letter-spacing: .05em;
 }
-input {
+input, select {
   background: var(--surface-alt); color: var(--text);
   border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px;
 }
+input[type="color"] {
+  appearance: none; -webkit-appearance: none;
+  padding: 0; cursor: pointer; overflow: hidden;
+}
+input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+input[type="color"]::-moz-color-swatch { border: 0; border-radius: 0; }
 input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
@@ -316,11 +329,29 @@ body.read-only #overlay { pointer-events: none; }
 #settings input[type="checkbox"] { width: auto; justify-self: start; }
 #settings h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 18px 0 8px; }
 #settings .style-entry {
-  border: 1px solid var(--border-soft); border-radius: 6px;
-  padding: 8px 10px 4px; margin-bottom: 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
 }
-#settings .style-entry h4 { font-size: 12px; margin: 0 0 8px; }
-#settings .style-entry label { margin-bottom: 6px; }
+#settings .style-entry,
+#settings .divider-fields {
+  border: 1px solid var(--border-soft); border-radius: 6px;
+  padding: 8px; margin-bottom: 10px;
+}
+#settings .style-entry h4 { flex: none; min-width: 56px; font-size: 12px; margin: 0; }
+#settings .style-fields,
+#settings .style-flags { display: contents; }
+#settings .style-entry label {
+  display: inline-flex; align-items: center; gap: 3px; margin: 0;
+}
+#settings .style-entry input[type="number"] { width: 42px; height: 22px; }
+#settings .style-entry input[type="color"] { width: 38px; height: 22px; }
+#settings .divider-fields {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+}
+#settings .divider-fields label {
+  display: inline-flex; align-items: center; gap: 3px; margin: 0;
+}
+#settings .divider-fields input[type="number"] { width: 56px; height: 22px; }
+#settings .divider-fields input[type="color"] { width: 38px; height: 22px; }
 #settings .row { display: flex; gap: 8px; margin-top: 14px; }
 .hint { color: var(--muted); font-size: 11px; }
 .paths { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }

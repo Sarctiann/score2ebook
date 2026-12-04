@@ -1,0 +1,129 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f5f5f5;
+  --surface: #ffffff;
+  --text: #222222;
+  --muted: #666666;
+  --border: #cccccc;
+  --accent: #333333;
+  --accent-text: #ffffff;
+  --danger: #a00000;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1c;
+    --surface: #2a2a2a;
+    --text: #ededed;
+    --muted: #b0b0b0;
+    --border: #4f4f4f;
+    --accent: #ededed;
+    --accent-text: #111111;
+    --danger: #ff8a7a;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 system-ui, sans-serif;
+}
+
+/* The Tauri window draws its transparent native bar over this strip; the
+   traffic lights sit on it and the rest stays draggable. */
+.titlebar { height: 30px; }
+
+main {
+  width: min(680px, calc(100% - 48px));
+  margin: 8px auto 40px;
+  padding: 24px 28px 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.intro {
+  margin: 6px 0 22px;
+  color: var(--muted);
+}
+
+code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg);
+  font: inherit;
+}
+
+.field { margin-bottom: 16px; }
+
+label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+input:disabled { opacity: .55; }
+
+button {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .5; cursor: default; }
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.note {
+  margin: 5px 0 0;
+  min-height: 1em;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+#status { color: var(--muted); }
+#status.error { color: var(--danger); }
