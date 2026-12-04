@@ -492,6 +492,7 @@ function renderReview() {
     };
     row.onclick = open;
     row.onkeydown = (event) => {
+      if (event.target !== row) return;
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         open();
