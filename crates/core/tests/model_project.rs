@@ -343,3 +343,24 @@ fn a_page_flow_round_trips_and_old_projects_default_to_none() {
     .unwrap();
     assert!(Project::load(&old).unwrap().doc.pages[0].flow.is_none());
 }
+
+#[test]
+fn fill_metadata_uses_the_source_only_when_empty() {
+    let mut doc = Document {
+        source: String::new(),
+        meta: Meta {
+            title: String::new(),
+            author: None,
+        },
+        pages: Vec::new(),
+        chapters: Vec::new(),
+    };
+    score2ebook_core::project::fill_metadata(&mut doc, Path::new("/books/teoría.pdf"));
+    assert_eq!(doc.source, "/books/teoría.pdf");
+    assert_eq!(doc.meta.title, "teoría");
+
+    let mut kept = doc.clone();
+    score2ebook_core::project::fill_metadata(&mut kept, Path::new("/other.pdf"));
+    assert_eq!(kept.source, "/books/teoría.pdf");
+    assert_eq!(kept.meta.title, "teoría");
+}

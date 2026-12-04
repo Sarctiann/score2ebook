@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use score2ebook_core::bundle::write_bundle;
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::write_epub;
-use score2ebook_core::model::{ColorMode, Document};
+use score2ebook_core::model::ColorMode;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, detect_pages, render_all, Options};
 use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
@@ -319,7 +319,7 @@ fn convert(
         detect_pages(&doc, &options, selection.as_ref())?
     };
 
-    fill_metadata(&mut document, &input_path);
+    score2ebook_core::project::fill_metadata(&mut document, &input_path);
 
     let crops = render_all(&doc, &document, &options)?;
 
@@ -424,7 +424,7 @@ fn bundle(
             Default::default(),
         ),
     };
-    fill_metadata(&mut document, &pdf_path);
+    score2ebook_core::project::fill_metadata(&mut document, &pdf_path);
 
     let project = Project {
         version: PROJECT_VERSION,
@@ -504,7 +504,7 @@ fn edit(
         Some(project) => project.doc,
         None => detect_pages(&pdf, &settings.to_options(), selection.as_ref())?,
     };
-    fill_metadata(&mut document, &input_path);
+    score2ebook_core::project::fill_metadata(&mut document, &input_path);
 
     Project {
         version: PROJECT_VERSION,
@@ -635,7 +635,7 @@ fn preview(
         Some((_, _, project)) => project.doc.clone(),
         None => detect_pages(&pdf, &options, selection.as_ref())?,
     };
-    fill_metadata(&mut document, &input_path);
+    score2ebook_core::project::fill_metadata(&mut document, &input_path);
 
     let crops = render_all(&pdf, &document, &options)?;
     let book = build_epub(&document, &crops)?;
@@ -665,17 +665,4 @@ fn extract_bundle(path: &Path) -> Result<(PathBuf, PathBuf, Project)> {
 fn is_bundle(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("s2e"))
-}
-
-fn fill_metadata(document: &mut Document, pdf_path: &Path) {
-    if document.source.is_empty() {
-        document.source = pdf_path.display().to_string();
-    }
-    if document.meta.title.is_empty() {
-        document.meta.title = pdf_path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or("score2ebook")
-            .to_owned();
-    }
 }

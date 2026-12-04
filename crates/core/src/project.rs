@@ -11,6 +11,21 @@ use crate::pipeline::Options;
 
 pub const PROJECT_VERSION: u32 = 1;
 
+/// Fills the document's source and title from the input path when they are
+/// still empty; a project that already carries them keeps its values.
+pub fn fill_metadata(document: &mut Document, source: &Path) {
+    if document.source.is_empty() {
+        document.source = source.display().to_string();
+    }
+    if document.meta.title.is_empty() {
+        document.meta.title = source
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("score2ebook")
+            .to_owned();
+    }
+}
+
 /// Where the app keeps the preferences that outlive a single project:
 /// `$XDG_CONFIG_HOME/score2ebook/settings.json`, or `~/.config/...` when unset.
 /// `SCORE2EBOOK_CONFIG_DIR` overrides the directory, which keeps tests and

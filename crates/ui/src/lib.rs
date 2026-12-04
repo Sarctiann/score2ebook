@@ -3,6 +3,7 @@
 pub mod display;
 pub mod editor;
 pub mod http;
+pub mod session;
 
 use std::collections::HashMap;
 use std::io::Write;
