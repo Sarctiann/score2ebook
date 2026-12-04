@@ -103,6 +103,20 @@ fn a_scanned_page_with_items_has_content() {
 }
 
 #[test]
+fn presets_carry_their_physical_size() {
+    let doc = doc(vec![page(0, PageKind::Vector)]);
+    let meta = meta_json(&doc, &book(vec![]));
+    let presets = meta["presets"].as_array().unwrap();
+    assert_eq!(presets.len(), 3);
+    assert_eq!(presets[0]["width_mm"].as_f64(), Some(90.8));
+    assert_eq!(presets[0]["height_mm"].as_f64(), Some(122.6));
+    assert_eq!(presets[1]["width_mm"].as_f64(), Some(107.0));
+    assert_eq!(presets[1]["height_mm"].as_f64(), Some(142.2));
+    assert_eq!(presets[2]["width_mm"].as_f64(), Some(152.4));
+    assert_eq!(presets[2]["height_mm"].as_f64(), Some(203.2));
+}
+
+#[test]
 fn meta_lists_pages_and_the_three_presets() {
     let doc = doc(vec![page(0, PageKind::Vector), page(1, PageKind::Scanned)]);
     let book = book(vec![vec![ChapterItem::Paragraph {

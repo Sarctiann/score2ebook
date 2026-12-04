@@ -29,33 +29,45 @@ pub struct PageLocation {
     pub has_content: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Preset {
     pub id: &'static str,
     pub label: &'static str,
     pub width: u32,
     pub height: u32,
+    pub width_mm: f64,
+    pub height_mm: f64,
 }
 
-/// CSS-pixel viewports for the target readers, portrait.
+/// CSS-pixel viewports for the target readers, portrait, with the physical
+/// size of the panel they stand for.
 pub const PRESETS: &[Preset] = &[
     Preset {
         id: "6",
         label: "6\"",
         width: 536,
         height: 724,
+        // Bigme B6 Pro: 1072x1448 at 300 ppi.
+        width_mm: 90.8,
+        height_mm: 122.6,
     },
     Preset {
         id: "7",
         label: "7\"",
         width: 632,
         height: 840,
+        // 1264x1680 at 300 ppi.
+        width_mm: 107.0,
+        height_mm: 142.2,
     },
     Preset {
         id: "10",
         label: "10\"",
         width: 702,
         height: 936,
+        // 6x8 in.
+        width_mm: 152.4,
+        height_mm: 203.2,
     },
 ];
 
@@ -133,6 +145,8 @@ pub fn presets_json() -> serde_json::Value {
                     "label": preset.label,
                     "width": preset.width,
                     "height": preset.height,
+                    "width_mm": preset.width_mm,
+                    "height_mm": preset.height_mm,
                 })
             })
             .collect(),
