@@ -26,7 +26,9 @@ Born-digital books work end to end: page classification, column bands, staff
 and system detection, per-system crops, text in reading order, EPUB 3 and CBZ.
 A 537-page book converts in about a minute, including OCR on its scanned pages.
 Scanned books take the same path after a deskew and margin mask, with Tesseract
-Spanish supplying the text.
+Spanish supplying the text. Detection also records page-level findings (possible
+figures, crops that clip text, missing drop caps); the editor turns them into a
+review queue, and the page flow can be reordered by hand per page.
 
 ```bash
 cargo run --release -p s2e -- convert book.pdf \
@@ -76,14 +78,16 @@ remembered too.
 ## Editor
 
 `s2e preview` and `s2e edit` share one layout: the PDF page fitted on the left
-and the EPUB result on the right, always read-only, at 6"/7"/10" in portrait or
-landscape. Edit mode adds draggable and resizable region boxes, an **Add figure** mode
-that marks a drawing or photo as one image and absorbs the text it covers, text
-and absorbed-block overlays, a collapsible inspector, and Export; the right
-column never accepts edits. Every region, text and settings change is written to
-the project file as it happens, so reopening the same `--project` keeps the
-work; the disk button saves on demand and reports the path. Export builds from
-those decisions.
+and the EPUB result on the right, read-only for content, at 6"/7"/10" in
+portrait or landscape. Edit mode adds draggable and resizable region boxes, an
+**Add figure** mode that marks a drawing or photo as one image and absorbs the
+text it covers, text and absorbed-block overlays, a collapsible inspector with
+**Text**, **Review** and **Settings**, and Export; the right column never
+accepts box or text edits (in edit mode its blocks can be dragged to reorder the
+page flow). The header shows the pending-review count; clicking it opens Review.
+Every region, text, review-status and flow change is written to the project file
+as it happens, so reopening the same `--project` keeps the work; the disk button
+saves on demand and reports the path. Export builds from those decisions.
 
 ```bash
 cargo run --release -p s2e -- edit book.pdf --pages 100-110
@@ -94,9 +98,10 @@ The server prints one URL. `/` is the read-only preview and `/edit` is the
 editor; both share the layout, and both have the mode, save and export buttons
 in the header. The sidebar repeats the mode switch next to its close button.
 The current page and inspector tab live in the URL (`?page=10&insTab=settings`),
-so a refresh or a mode switch lands where you were. The
-inspector (Text and Settings) is available in the preview too, read-only: it
-shows what detection kept and absorbed, and the project settings it used.
+so a refresh or a mode switch lands where you were. The inspector is available
+in the preview too, read-only: it shows what detection kept and absorbed and the
+project settings it used. **Review** is edit-mode only; the preview keeps the
+badge hidden.
 Settings also carries the text style: line height plus one entry per role
 (heading, subheading, note, footnote, caption) with size, bold, italic, an
 optional divider and a colour. A separate divider block sets the rule width,
@@ -111,14 +116,29 @@ start from them. `SCORE2EBOOK_CONFIG_DIR` overrides that directory.
 In edit mode the inspector is the third view of the page: hovering a text block
 highlights it in the PDF, the inspector and the EPUB result, and clicking one
 opens the inspector, scrolls to the block and puts the caret in its text. Crops
-and figures link the same way: hovering either side lights both, and clicking
-an image in the result selects its box in the PDF. The result pane hides its
-scrollbar.
+and figures link through their inspector rows: hovering the row, the PDF box or
+the result image lights the other two, and clicking an image in the result
+selects its box in the PDF. The result pane hides its scrollbar.
+
+**Review** lists only the pages detection flagged, with three states: pending
+(red), visited (yellow) and resolved (green). A row opens its page and closes
+the inspector; its check resolves the page in place. The split control between
+the panes resolves the current page and jumps to the next pending one (check),
+or jumps to the next pending one when the page needs no review (arrow); its ring
+carries the page state. Export never blocks on pending pages: it counts them and
+keeps going.
+
+A page can also be reordered by hand. In the result pane, hold a text block, a
+system or a figure until the card lifts, then drop it between two others; in the
+inspector, drag the kind label of any row in **Page flow**. Both surfaces write
+the same persisted flow, and Export uses it. The caption above a figure moves
+with it. Releasing without changing the position leaves the order intact.
 
 The first run detects the book and writes `book.score2ebook.json`; every box
-edit is saved there, and Export never re-detects. `Auto`, `Edited` and `Manual`
-regions are kept apart in the project. Settings (target width, crop dpi, screen
-height) live in the project; `Re-detect` discards manual edits with a warning.
+edit, review status and page flow is saved there, and Export never re-detects.
+`Auto`, `Edited` and `Manual` regions are kept apart in the project. Settings
+(target width, crop dpi, screen height) live in the project; `Re-detect`
+discards manual edits and review state with a warning.
 
 A project can also be one portable file: `book.S2E` is a ZIP with
 `manifest.json`, the source `source.pdf` and `project.json`, including the
@@ -160,11 +180,15 @@ waits for detection before the editor window appears.
    Bullets become lists, taller short lines subtitles, and prose beside a system
    a note; footnotes and captions carry their own class. The first page of a
    multi-page book is the cover: it becomes one full-page image, never text.
+   The editor can save an explicit page flow that overrides this order for a page.
 6. Each region is cropped from a single page render, resized to 1400 px wide,
    and written as an 8-bit PNG: grayscale by default, or colour when the project
    asks for `srgb` / `kaleido3`.
 7. Chapters start at large page-top lines that are all capitals or begin with
    `CAPÍTULO` / `PARTE`; short page-top running headers are dropped.
+8. Detection also records page-level findings (a possible figure, a system that
+   lost its regions, a crop that clips text, a missing drop cap) for the editor
+   review queue. Export counts unresolved pages and never blocks.
 
 Scanned pages estimate their skew, render the deskewed page, mask the outer
 margins (spiral holes, page numbers), and run the same column/staff/region
@@ -181,7 +205,8 @@ local Tesseract.
 - Per-system crops, merging short systems that fit one screen.
 - Outputs: EPUB 3 (primary) and CBZ, grayscale PNG, 1400 px target width.
 - A JSON project file keeps the decisions, so re-export never re-detects.
-- Automatic detection now, human review in a later phase.
+- Detection is automatic; the editor records page findings for a manual review
+  queue, and the page flow can be reordered by hand.
 
 ## Limitations
 
