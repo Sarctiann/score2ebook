@@ -298,7 +298,7 @@ body.read-only #overlay { pointer-events: none; }
 #text .flow-dot.figure { background: #e6b800; }
 #text .flow-line { height: 2px; margin: 2px 0; border-radius: 1px; }
 .flow-ghost {
-  position: fixed; z-index: 90; pointer-events: none; opacity: .9;
+  position: fixed; z-index: 90; pointer-events: none; opacity: 1;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; box-shadow: 0 6px 18px var(--shadow);
   padding: 6px 8px;

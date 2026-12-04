@@ -1416,7 +1416,7 @@ function wirePreview() {
     "html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }" +
     "body { user-select: none; -webkit-user-select: none; }" +
     ".s2e-flow-dragging { opacity: .5; }" +
-    ".s2e-flow-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .9;" +
+    ".s2e-flow-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: 1;" +
     " background: #ffffff; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }" +
     ".s2e-flow-dragging.at-origin { outline: 2px solid var(--flow-color, #2b7cff); outline-offset: 2px; }" +
     ".s2e-flow-line { position: fixed; z-index: 9998; height: 3px; pointer-events: none; }";
