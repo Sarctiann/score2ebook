@@ -24,6 +24,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
@@ -46,16 +47,9 @@ main {
   background: var(--surface);
 }
 
-h1 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-}
+h1 { margin: 0; font-size: 20px; font-weight: 600; }
 
-.intro {
-  margin: 6px 0 22px;
-  color: var(--muted);
-}
+.intro { margin: 6px 0 22px; color: var(--muted); }
 
 code {
   padding: 1px 4px;
@@ -66,17 +60,9 @@ code {
 
 .field { margin-bottom: 16px; }
 
-label {
-  display: block;
-  margin-bottom: 5px;
-  font-weight: 600;
-}
+label { display: block; margin-bottom: 5px; font-weight: 600; }
 
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+.row { display: flex; align-items: center; gap: 8px; }
 
 input {
   flex: 1;
@@ -87,6 +73,17 @@ input {
   background: var(--bg);
   color: var(--text);
   font: inherit;
+}
+
+input[type="file"] { padding: 5px; }
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
 }
 
 input:disabled { opacity: .55; }

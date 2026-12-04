@@ -40,7 +40,8 @@ debug build (22 minutes instead of 40 seconds for that book).
 
 Options: `--format epub|cbz|both`, `--dpi N` (native render dpi for crops),
 `--pages <spec>` (only these physical pages, e.g. `1-10` or `12,40,45-48`),
-`--project <json>` (save or reuse the detection decisions), `--reuse`,
+`--project <bundle.S2E>` (write or reuse the detection decisions as a bundle),
+`--reuse`,
 `--report <json>` (pages, regions, absorbed blocks, flags),
 `--color-mode grayscale|srgb|kaleido3` (default grayscale; `srgb` for tablets,
 `kaleido3` pre-compensates saturation and contrast for a colour e-ink panel).
@@ -88,9 +89,9 @@ text it covers, text and absorbed-block overlays, a collapsible inspector with
 **Text**, **Review** and **Settings**, and Export; the right column never
 accepts box or text edits (in edit mode its blocks can be dragged to reorder the
 page flow). The header shows the pending-review count; clicking it opens Review.
-Every region, text, review-status and flow change is written to the project file
-as it happens, so reopening the same `--project` keeps the work; the disk button
-saves on demand and reports the path. Export builds from those decisions.
+Every region, text, review-status and flow change is marked unsaved; the disk
+button writes the `.S2E` (the browser downloads it), and reopening the same
+bundle keeps the work. Export builds from those decisions.
 
 ```bash
 cargo run --release -p s2e -- edit book.pdf --pages 100-110
@@ -137,11 +138,14 @@ inspector, drag the kind label of any row in **Page flow**. Both surfaces write
 the same persisted flow, and Export uses it. The caption above a figure moves
 with it. Releasing without changing the position leaves the order intact.
 
-The first run detects the book and writes `book.score2ebook.json`; every box
-edit, review status and page flow is saved there, and Export never re-detects.
-`Auto`, `Edited` and `Manual` regions are kept apart in the project. Settings
-(target width, crop dpi, screen height) live in the project; `Re-detect`
-discards manual edits and review state with a warning.
+The first run detects the book and opens the editor without creating a project.
+**Save project** writes a single `.S2E` with the source PDF and the decisions
+inside; the browser downloads that same bundle. `s2e convert --project
+book.S2E` writes the bundle too. Nothing creates a JSON sidecar. Once saved,
+every box edit, review status and page flow belongs to the project, and Export
+never re-detects. `Auto`, `Edited` and `Manual` regions are kept apart in the
+project. Settings (target width, crop dpi, screen height) live in the project;
+`Re-detect` discards manual edits and review state with a warning.
 
 A project can also be one portable file: `book.S2E` is a ZIP with
 `manifest.json`, the source `source.pdf` and `project.json`, including the
@@ -150,15 +154,19 @@ accept it wherever they accept a PDF. Edits keep autosaving the extracted
 working copy; the disk button (with a dot when there are unsaved bundle changes)
 rewrites the ZIP, and Export writes it too.
 
-Pack an existing project without opening the editor:
+Project files are always `.S2E`; `--project` must end in `.s2e` and no JSON
+sidecar is ever written. `s2e edit book.pdf --project book.S2E` opens an
+existing bundle, and `s2e convert book.pdf --project book.S2E` writes one.
+
+Pack a PDF without opening the editor:
 
 ```bash
-s2e bundle book.pdf --project book.score2ebook.json --reuse --out book.S2E
+s2e bundle book.pdf --out book.S2E
 ```
 
-Without `--reuse` the command detects the pages, writes the project JSON and
-then packs both; `--pages` limits the detected pages. `--project` defaults to
-the PDF's sidecar and `--out` must end in `.s2e`.
+It detects the pages and writes the bundle. `--project old.json` is only for
+migrating a project JSON from an older version; the JSON is read, never written.
+`--out` must end in `.s2e`.
 
 The desktop version is `s2eUI`; see Distributables.
 
@@ -171,15 +179,23 @@ Two artifacts share the same engine:
   **bundle** and **preview**.
 - **`s2eUI` (desktop app).** `bunx tauri build` writes `s2eUI.app` under the
   Cargo target's `release/bundle/macos/`. `s2e gui [pdf] [out]` launches it;
-  the launcher looks next to the CLI and in `/Applications`. With no paths it
-  shows the start screen: source PDF or `.S2E`, page range, project JSON and
-  output. The project and output default next to the source; the output's
-  extension chooses EPUB (`.epub`) or CBZ (`.cbz`). A bundle carries its own
-  project and pages, so those fields are disabled for it.
+  the launcher looks next to the CLI and in `/Applications`. The start screen
+  asks only for the document or project (PDF or `.S2E`) and an optional page
+  range; empty means the whole document. The project and output locations are
+  chosen the first time **Save project** or **Export** is pressed. **Save
+  project** writes a single `.S2E` with the PDF and the project inside; native
+  dialogs start in `~/Documents` for the source, `~/Documents/s2eProjects` for
+  the bundle and `~/Documents/s2eOutputs` for the export. A bundle carries its
+  own project and pages, so the range is disabled for it.
+- **Web app.** `s2e edit` without a source serves the same start screen in the
+  browser, with a file input for the PDF/`.S2E`; `s2e edit book.pdf` opens the
+  editor directly like the CLI. In the browser, **Save project** downloads a
+  portable `.S2E` bundle and **Export** downloads the EPUB; the browser picks
+  the download folder. In `s2eUI` the same buttons use native save dialogs.
 - **Direct launch.** `s2eUI book.pdf book.epub` (or `s2e gui book.pdf
-  book.epub`) skips the start screen and opens the editor; `s2eUI book.S2E
-  book.epub` does the same for a bundle. With one path the start screen opens
-  prefilled.
+  book.epub`) skips the start screen and opens the editor with that output; the
+  project is chosen on the first save. `s2eUI book.S2E book.epub` does the same
+  for a bundle. With one path the start screen opens prefilled.
 
 Both read and write the same project format, so a book converted with the CLI
 can be edited in `s2eUI` and vice versa. The first launch on a 500-page book

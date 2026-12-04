@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
@@ -36,7 +36,7 @@ pub struct Editor {
     doc: Document,
     settings: Settings,
     project_path: Option<PathBuf>,
-    out_path: PathBuf,
+    out_path: Option<PathBuf>,
     settings_path: Option<PathBuf>,
     bundle_path: Option<PathBuf>,
     source_pdf: Option<PathBuf>,
@@ -47,6 +47,16 @@ pub struct Editor {
     revisions: HashMap<u32, u32>,
     crops: HashMap<(u32, u32, u32), Vec<u8>>,
     page_images: HashMap<u32, Vec<u8>>,
+    /// Files built for the browser to download, keyed by `project` or `output`.
+    downloads: HashMap<String, Download>,
+    /// Where browser downloads are built; a per-session temp directory when set.
+    download_dir: Option<PathBuf>,
+}
+
+struct Download {
+    path: PathBuf,
+    mime: &'static str,
+    name: String,
 }
 
 impl Editor {
@@ -55,7 +65,7 @@ impl Editor {
         mut doc: Document,
         settings: Settings,
         project_path: Option<PathBuf>,
-        out_path: PathBuf,
+        out_path: Option<PathBuf>,
     ) -> Self {
         score2ebook_core::project::normalize_block_ids(&mut doc);
         let settings_path = score2ebook_core::project::settings_path();
@@ -77,6 +87,8 @@ impl Editor {
             revisions: HashMap::new(),
             crops: HashMap::new(),
             page_images: HashMap::new(),
+            downloads: HashMap::new(),
+            download_dir: None,
         }
     }
 
@@ -88,6 +100,13 @@ impl Editor {
     pub fn with_bundle(mut self, path: PathBuf, source_pdf: PathBuf) -> Self {
         self.bundle_path = Some(path);
         self.source_pdf = Some(source_pdf);
+        self
+    }
+
+    /// Downloads are built here so the browser never leaves files next to the
+    /// user's book.
+    pub fn with_download_dir(mut self, path: PathBuf) -> Self {
+        self.download_dir = Some(path);
         self
     }
 
@@ -139,9 +158,11 @@ impl Editor {
             ("PUT", "/api/settings") => self.set_settings(body),
             ("PUT", "/api/ui") => self.set_ui(body),
             ("POST", "/api/settings/save") => self.save_preferences(),
-            ("POST", "/api/save") => self.save_now(),
+            ("POST", "/api/save") => self.save_now(body),
             ("POST", "/api/detect") => self.detect(),
-            ("POST", "/api/export") => self.export(),
+            ("POST", "/api/export") => self.export(body),
+            ("GET", "/download/project") => self.download("project"),
+            ("GET", "/download/output") => self.download("output"),
             _ if path.starts_with("/api/page/") => self.page_route(method, path, body),
             _ if path.starts_with("/pdf/") => self.page_image(path),
             _ => Response::text(404, "not found"),
@@ -197,8 +218,9 @@ impl Editor {
             "saved_settings": self.saved,
             "ui": self.ui,
             "bundle": self.bundle_path.as_ref().map(|path| path.display().to_string()),
+            "source": self.doc.source.clone(),
             "project": self.project_path.as_ref().map(|path| path.display().to_string()),
-            "output": self.out_path.display().to_string(),
+            "output": self.out_path.as_ref().map(|path| path.display().to_string()),
             "settings_path": self.settings_path.as_ref().map(|path| path.display().to_string()),
             "read_only": false,
             "editor": true,
@@ -749,51 +771,136 @@ impl Editor {
         }
     }
 
-    fn export(&mut self) -> Response {
+    fn export(&mut self, body: &[u8]) -> Response {
+        if flag_from_body(body, "download") {
+            let format = text_from_body(body, "format").unwrap_or_else(|| "epub".to_owned());
+            let extension = if format.eq_ignore_ascii_case("cbz") {
+                "cbz"
+            } else {
+                "epub"
+            };
+            let out_path =
+                self.download_dir()
+                    .join(format!("{}.{}", self.download_stem(), extension));
+            let started = Instant::now();
+            if let Err(error) = self.save_project().and_then(|()| self.write_bundle()) {
+                return Response::text(500, format!("saving the project: {error:#}"));
+            }
+            if let Err(error) = self.render_to(&out_path) {
+                return Response::text(500, format!("export failed: {error:#}"));
+            }
+            let name = file_name(&out_path);
+            let mime = if extension == "cbz" {
+                "application/vnd.comicbook+zip"
+            } else {
+                "application/epub+zip"
+            };
+            self.downloads.insert(
+                "output".to_owned(),
+                Download {
+                    path: out_path.clone(),
+                    mime,
+                    name: name.clone(),
+                },
+            );
+            return Response::json(json!({
+                "output": out_path.display().to_string(),
+                "download": "/download/output",
+                "name": name,
+                "elapsed_ms": started.elapsed().as_millis(),
+                "unresolved": self.unresolved(),
+            }));
+        }
+
+        match path_from_body(body, "output") {
+            Ok(Some(path)) => self.out_path = Some(path),
+            Ok(None) => {}
+            Err(error) => return Response::text(400, error),
+        }
+        let Some(out_path) = self.out_path.clone() else {
+            return Response::text(400, "choose an output path");
+        };
         let started = Instant::now();
         if let Err(error) = self.save_project().and_then(|()| self.write_bundle()) {
             return Response::text(500, format!("saving the project: {error:#}"));
         }
-        let rendered = (|| -> Result<()> {
-            let options = self.settings.to_options();
-            let crops = render_all(&self.pdf, &self.doc, &options)?;
-            let is_cbz = self
-                .out_path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("cbz"));
-
-            if is_cbz {
-                let images = cbz_pages(&self.doc, &crops)?;
-                write_cbz(&images, &self.out_path)?;
-            } else {
-                let mut book = build_epub(&self.doc, &crops)?;
-                book.style = style_sheet(&self.settings.text);
-                write_epub(&book, &self.out_path)?;
-            }
-            Ok(())
-        })();
-
-        match rendered {
+        match self.render_to(&out_path) {
             Ok(()) => {
                 if let Err(error) = self.save_project() {
                     return Response::text(500, format!("saving the project: {error:#}"));
                 }
-                let unresolved = self
-                    .doc
-                    .pages
-                    .iter()
-                    .filter(|page| {
-                        !page.findings.is_empty() && page.review != ReviewStatus::Resolved
-                    })
-                    .count();
                 Response::json(json!({
-                    "output": self.out_path.display().to_string(),
+                    "output": out_path.display().to_string(),
                     "elapsed_ms": started.elapsed().as_millis(),
-                    "unresolved": unresolved,
+                    "unresolved": self.unresolved(),
                 }))
             }
             Err(error) => Response::text(500, format!("export failed: {error:#}")),
         }
+    }
+
+    fn render_to(&self, out_path: &Path) -> Result<()> {
+        let options = self.settings.to_options();
+        let crops = render_all(&self.pdf, &self.doc, &options)?;
+        let is_cbz = out_path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("cbz"));
+
+        if is_cbz {
+            let images = cbz_pages(&self.doc, &crops)?;
+            write_cbz(&images, out_path)?;
+        } else {
+            let mut book = build_epub(&self.doc, &crops)?;
+            book.style = style_sheet(&self.settings.text);
+            write_epub(&book, out_path)?;
+        }
+        Ok(())
+    }
+
+    fn unresolved(&self) -> usize {
+        self.doc
+            .pages
+            .iter()
+            .filter(|page| !page.findings.is_empty() && page.review != ReviewStatus::Resolved)
+            .count()
+    }
+
+    fn download(&self, kind: &str) -> Response {
+        let Some(download) = self.downloads.get(kind) else {
+            return Response::text(404, "nothing to download yet");
+        };
+        match std::fs::read(&download.path) {
+            Ok(bytes) => Response::attachment(download.mime, download.name.clone(), bytes),
+            Err(error) => {
+                Response::text(500, format!("reading {}: {error}", download.path.display()))
+            }
+        }
+    }
+
+    fn download_dir(&self) -> PathBuf {
+        if let Some(dir) = &self.download_dir {
+            return dir.clone();
+        }
+        let path = self
+            .bundle_path
+            .as_deref()
+            .unwrap_or_else(|| Path::new(&self.doc.source));
+        path.parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .map_or_else(
+                || std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+                Path::to_path_buf,
+            )
+    }
+
+    fn download_stem(&self) -> String {
+        self.bundle_path
+            .as_deref()
+            .unwrap_or_else(|| Path::new(&self.doc.source))
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("book")
+            .to_owned()
     }
 
     pub fn serve(mut self, addr: SocketAddr) -> Result<()> {
@@ -830,9 +937,49 @@ impl Editor {
         self.crops.retain(|(page, _, _), _| *page != index);
     }
 
-    fn save_now(&self) -> Response {
-        if self.project_path.is_none() {
-            return Response::text(400, "no project file");
+    fn save_now(&mut self, body: &[u8]) -> Response {
+        let bundle = match path_from_body(body, "bundle") {
+            Ok(path) => path,
+            Err(error) => return Response::text(400, error),
+        };
+        if let Some(bundle) = bundle {
+            let source = self.source_path();
+            if let Err(error) = self.write_bundle_to(&bundle) {
+                return Response::text(500, format!("saving the bundle: {error:#}"));
+            }
+            self.bundle_path = Some(bundle.clone());
+            if self.source_pdf.is_none() {
+                self.source_pdf = source;
+            }
+            return Response::json(json!({ "path": bundle.display().to_string() }));
+        }
+
+        if flag_from_body(body, "download") {
+            let (path, name) = match self.save_download() {
+                Ok(download) => download,
+                Err(error) => return Response::text(500, format!("saving the project: {error:#}")),
+            };
+            self.downloads.insert(
+                "project".to_owned(),
+                Download {
+                    path,
+                    mime: "application/zip",
+                    name: name.clone(),
+                },
+            );
+            return Response::json(json!({
+                "download": "/download/project",
+                "name": name,
+            }));
+        }
+
+        match path_from_body(body, "project") {
+            Ok(Some(path)) => self.project_path = Some(path),
+            Ok(None) => {}
+            Err(error) => return Response::text(400, error),
+        }
+        if self.project_path.is_none() && self.bundle_path.is_none() {
+            return Response::text(400, "choose a project path");
         }
         match self.save_project().and_then(|()| self.write_bundle()) {
             Ok(()) => {
@@ -848,14 +995,36 @@ impl Editor {
         }
     }
 
+    /// Builds the portable project the browser downloads: the bundle itself
+    /// when the session came from one, or a fresh bundle around the source PDF.
+    fn save_download(&self) -> Result<(PathBuf, String)> {
+        if let Some(bundle) = &self.bundle_path {
+            self.save_project()?;
+            self.write_bundle()?;
+            return Ok((bundle.clone(), file_name(bundle)));
+        }
+
+        let path = self
+            .download_dir()
+            .join(format!("{}.S2E", self.download_stem()));
+        self.write_bundle_to(&path)?;
+        let name = file_name(&path);
+        Ok((path, name))
+    }
+
     fn write_bundle(&self) -> Result<()> {
-        let Some(bundle) = &self.bundle_path else {
-            return Ok(());
-        };
-        let Some(source) = &self.source_pdf else {
-            bail!("the bundle has no source PDF");
-        };
-        let pdf = std::fs::read(source).with_context(|| format!("reading {}", source.display()))?;
+        match &self.bundle_path {
+            Some(bundle) => self.write_bundle_to(bundle),
+            None => Ok(()),
+        }
+    }
+
+    fn write_bundle_to(&self, bundle: &Path) -> Result<()> {
+        let source = self
+            .source_path()
+            .ok_or_else(|| anyhow::anyhow!("the session has no source PDF"))?;
+        let pdf =
+            std::fs::read(&source).with_context(|| format!("reading {}", source.display()))?;
         let project = Project {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
@@ -863,6 +1032,13 @@ impl Editor {
             ui: self.ui.clone(),
         };
         score2ebook_core::bundle::write_bundle(bundle, &pdf, &project)
+    }
+
+    fn source_path(&self) -> Option<PathBuf> {
+        self.source_pdf.clone().or_else(|| {
+            let path = Path::new(&self.doc.source);
+            path.is_file().then(|| path.to_path_buf())
+        })
     }
 
     fn save_preferences(&mut self) -> Response {
@@ -892,6 +1068,43 @@ impl Editor {
             ui: self.ui.clone(),
         }
         .save(path)
+    }
+}
+
+fn flag_from_body(body: &[u8], key: &str) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| value.get(key).and_then(serde_json::Value::as_bool))
+        .unwrap_or(false)
+}
+
+fn text_from_body(body: &[u8], key: &str) -> Option<String> {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("download")
+        .to_owned()
+}
+
+fn path_from_body(body: &[u8], key: &str) -> std::result::Result<Option<PathBuf>, String> {
+    if body.is_empty() {
+        return Ok(None);
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(body).map_err(|error| format!("invalid JSON: {error}"))?;
+    match value.get(key) {
+        Some(serde_json::Value::String(path)) if !path.is_empty() => Ok(Some(PathBuf::from(path))),
+        _ => Ok(None),
     }
 }
 

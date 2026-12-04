@@ -108,6 +108,10 @@ fn http_get(address: &str, path: &str) -> Vec<u8> {
     response[split + 4..].to_vec()
 }
 
+fn load_bundle(path: &std::path::Path) -> score2ebook_core::project::Project {
+    score2ebook_core::bundle::read_bundle(path).unwrap().1
+}
+
 fn write_pages_fixture_to_dir(count: usize) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let fixture = score2ebook_testkit::build_pages(count);
@@ -119,7 +123,7 @@ fn write_pages_fixture_to_dir(count: usize) -> (tempfile::TempDir, PathBuf) {
 #[test]
 fn pages_flag_limits_the_project_to_the_selected_pages() {
     let (dir, pdf) = write_pages_fixture_to_dir(5);
-    let project = dir.path().join("book.json");
+    let project = dir.path().join("book.S2E");
     let out = dir.path().join("book.epub");
 
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
@@ -137,7 +141,7 @@ fn pages_flag_limits_the_project_to_the_selected_pages() {
         .unwrap();
 
     assert!(status.success());
-    let loaded = score2ebook_core::project::Project::load(&project).unwrap();
+    let loaded = load_bundle(&project);
     let indices: Vec<u32> = loaded.doc.pages.iter().map(|page| page.index).collect();
     assert_eq!(indices, vec![1, 3, 4]);
 }
@@ -145,7 +149,7 @@ fn pages_flag_limits_the_project_to_the_selected_pages() {
 #[test]
 fn pages_is_ignored_and_reported_when_reusing_a_project() {
     let (dir, pdf) = write_pages_fixture_to_dir(5);
-    let project = dir.path().join("book.json");
+    let project = dir.path().join("book.S2E");
     let out = dir.path().join("book.epub");
 
     let first = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
@@ -180,7 +184,7 @@ fn pages_is_ignored_and_reported_when_reusing_a_project() {
     assert!(second.status.success());
     assert!(String::from_utf8_lossy(&second.stderr).contains("--pages"));
 
-    let loaded = score2ebook_core::project::Project::load(&project).unwrap();
+    let loaded = load_bundle(&project);
     let indices: Vec<u32> = loaded.doc.pages.iter().map(|page| page.index).collect();
     assert_eq!(indices, vec![0, 1]);
 }
@@ -188,7 +192,7 @@ fn pages_is_ignored_and_reported_when_reusing_a_project() {
 #[test]
 fn target_width_flag_changes_the_project_settings() {
     let (dir, pdf) = write_pages_fixture_to_dir(2);
-    let project = dir.path().join("book.json");
+    let project = dir.path().join("book.S2E");
     let out = dir.path().join("book.epub");
 
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
@@ -208,7 +212,7 @@ fn target_width_flag_changes_the_project_settings() {
         .unwrap();
     assert!(status.success());
 
-    let loaded = score2ebook_core::project::Project::load(&project).unwrap();
+    let loaded = load_bundle(&project);
     assert_eq!(loaded.settings.target_width_px, 800);
     assert_eq!(loaded.settings.screen_px_height, 1200);
 }
@@ -319,7 +323,7 @@ fn preview_serves_crops_at_the_output_width() {
 #[test]
 fn reuse_does_not_redetect_and_rebuilds_the_same_book() {
     let (dir, pdf) = write_pages_fixture_to_dir(5);
-    let project = dir.path().join("book.json");
+    let project = dir.path().join("book.S2E");
     let first = dir.path().join("first.epub");
 
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
@@ -353,14 +357,15 @@ fn reuse_does_not_redetect_and_rebuilds_the_same_book() {
         .unwrap();
     assert!(status.success());
 
-    let loaded = score2ebook_core::project::Project::load(&project).unwrap();
+    let loaded = load_bundle(&project);
     assert_eq!(loaded.doc.pages.len(), 2);
     assert_eq!(epub_entries(&first), epub_entries(&second));
 
     // A manual edit to the project is what the next reuse exports.
     let mut edited = loaded;
     edited.doc.meta.title = "Edited Title".to_owned();
-    edited.save(&project).unwrap();
+    score2ebook_core::bundle::write_bundle(&project, &std::fs::read(&pdf).unwrap(), &edited)
+        .unwrap();
 
     let third = dir.path().join("third.epub");
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
@@ -386,21 +391,14 @@ fn reuse_does_not_redetect_and_rebuilds_the_same_book() {
         String::from_utf8_lossy(&opf.1).contains("<dc:title>Edited Title</dc:title>"),
         "reuse ignored the edited project"
     );
-    assert_eq!(
-        score2ebook_core::project::Project::load(&project)
-            .unwrap()
-            .doc
-            .pages
-            .len(),
-        2
-    );
+    assert_eq!(load_bundle(&project).doc.pages.len(), 2);
 }
 
 #[test]
 fn convert_writes_a_cbz_and_a_project_file() {
     let (dir, pdf) = write_fixture_to_dir();
     let out = dir.path().join("book.cbz");
-    let project = dir.path().join("book.score2ebook.json");
+    let project = dir.path().join("book.S2E");
     let report = dir.path().join("report.json");
 
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
@@ -460,11 +458,8 @@ fn the_colour_mode_decides_the_png_type() {
 
 #[test]
 fn convert_accepts_a_bundle() {
-    use score2ebook_core::bundle::write_bundle;
-    use score2ebook_core::project::Project;
-
     let (dir, pdf) = write_fixture_to_dir();
-    let project_path = dir.path().join("book.json");
+    let bundle = dir.path().join("book.S2E");
     let base_out = dir.path().join("base.epub");
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
         .args([
@@ -473,15 +468,11 @@ fn convert_accepts_a_bundle() {
             "--out",
             base_out.to_str().unwrap(),
             "--project",
-            project_path.to_str().unwrap(),
+            bundle.to_str().unwrap(),
         ])
         .status()
         .unwrap();
     assert!(status.success());
-
-    let bundle = dir.path().join("book.S2E");
-    let project = Project::load(&project_path).unwrap();
-    write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();
 
     let out = dir.path().join("bundle.epub");
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
@@ -498,11 +489,21 @@ fn convert_accepts_a_bundle() {
 }
 
 #[test]
+fn edit_without_a_source_rejects_source_flags() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args(["edit", "--out", "book.epub"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("source"));
+}
+
+#[test]
 fn bundle_packs_the_project_and_the_pdf() {
     use score2ebook_core::bundle::read_bundle;
 
     let (dir, pdf) = write_fixture_to_dir();
-    let project_path = dir.path().join("book.json");
+    let source_bundle = dir.path().join("source.S2E");
     let base = dir.path().join("base.epub");
     assert!(std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
         .args([
@@ -511,11 +512,15 @@ fn bundle_packs_the_project_and_the_pdf() {
             "--out",
             base.to_str().unwrap(),
             "--project",
-            project_path.to_str().unwrap(),
+            source_bundle.to_str().unwrap(),
         ])
         .status()
         .unwrap()
         .success());
+
+    let project = read_bundle(&source_bundle).unwrap().1;
+    let project_path = dir.path().join("book.json");
+    project.save(&project_path).unwrap();
 
     let bundle = dir.path().join("book.S2E");
     let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
@@ -532,16 +537,13 @@ fn bundle_packs_the_project_and_the_pdf() {
         .unwrap();
     assert!(status.success());
 
-    let (pdf_bytes, project) = read_bundle(&bundle).unwrap();
+    let (pdf_bytes, packed) = read_bundle(&bundle).unwrap();
     assert_eq!(pdf_bytes, std::fs::read(&pdf).unwrap());
-    assert_eq!(
-        project,
-        score2ebook_core::project::Project::load(&project_path).unwrap()
-    );
+    assert_eq!(packed, project);
 }
 
 #[test]
-fn bundle_detects_when_not_reusing() {
+fn bundle_detects_without_a_project_file() {
     use score2ebook_core::bundle::read_bundle;
 
     let (dir, pdf) = write_fixture_to_dir();
@@ -558,7 +560,7 @@ fn bundle_detects_when_not_reusing() {
     assert!(status.success());
     let (_, project) = read_bundle(&bundle).unwrap();
     assert!(!project.doc.pages.is_empty());
-    assert!(pdf.with_extension("score2ebook.json").exists());
+    assert!(!pdf.with_extension("score2ebook.json").exists());
 }
 
 #[test]

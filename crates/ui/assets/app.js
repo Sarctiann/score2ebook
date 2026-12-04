@@ -1,3 +1,4 @@
+(function () {
 const state = {
   meta: null,
   page: null,
@@ -311,8 +312,13 @@ async function boot() {
   });
   if (state.meta.editor) {
     $("settings-path").textContent = state.meta.settings_path || "(unavailable)";
-    $("project-path").textContent = state.meta.project || "(none)";
-    $("output-path").textContent = state.meta.output;
+    $("project-path").textContent =
+      state.meta.project ||
+      state.meta.bundle ||
+      (hasTauri() ? "(chosen on the first save)" : "(downloaded on save)");
+    $("output-path").textContent =
+      state.meta.output ||
+      (hasTauri() ? "(chosen on the first export)" : "(downloaded on export)");
   }
   if (!state.meta.read_only) bindEditor();
 
@@ -791,7 +797,7 @@ async function saveUiSettings() {
 }
 
 function markDirty() {
-  if (!state.meta?.bundle) return;
+  if (!state.meta?.bundle && state.meta?.project) return;
   state.dirty = true;
   $("save-project").classList.add("dirty");
 }
@@ -1869,13 +1875,64 @@ async function redetect() {
   }
 }
 
+// Tauri already defines a global `isTauri`; a function with that name fails
+// to declare in the WKWebView and stops this whole script.
+function hasTauri() {
+  return Boolean(window.__TAURI__?.core?.invoke);
+}
+
+function s2eTauriInvoke() {
+  return window.__TAURI__?.core?.invoke || null;
+}
+
+function defaultOutputPath() {
+  const source = state.meta.source || "book.pdf";
+  return source.replace(/\.[^./\\]+$/, "") + ".epub";
+}
+
+function defaultBundlePath() {
+  const source = state.meta.bundle || state.meta.source || "book.pdf";
+  return source.replace(/\.[^./\\]+$/, "") + ".S2E";
+}
+
+async function chooseOutputPath() {
+  const invoke = s2eTauriInvoke();
+  if (!invoke) return null;
+  return invoke("pick_output", { default: defaultOutputPath() });
+}
+
 async function saveProject() {
   const busy = setBusyStatus("saving…");
   try {
-    const data = await api("POST", "/api/save", {});
+    if (!hasTauri()) {
+      const data = await api("POST", "/api/save", { download: true });
+      clearDirty();
+      clearBusyStatus(busy);
+      downloadFile(data.download);
+      setStatus(`downloaded ${data.name}`, "success");
+      return;
+    }
+
+    const pick = s2eTauriInvoke();
+    if (!pick) {
+      clearBusyStatus(busy);
+      setStatus("the native save dialog is unavailable", "error");
+      return;
+    }
+    const bundle = await pick("pick_bundle", {
+      default: defaultBundlePath(),
+    });
+    if (!bundle) {
+      clearBusyStatus(busy);
+      return;
+    }
+    const data = await api("POST", "/api/save", { bundle });
     clearDirty();
+    state.meta.bundle = data.path;
+    state.meta.project = data.path;
+    $("project-path").textContent = data.path;
     clearBusyStatus(busy);
-    setStatus(`project saved to ${data.path}`, "success");
+    setStatus(`bundle saved to ${data.path}`, "success");
   } catch (error) {
     clearBusyStatus(busy);
     setStatus(error.message, "error");
@@ -1885,7 +1942,31 @@ async function saveProject() {
 async function exportBook() {
   const busy = setBusyStatus("exporting…");
   try {
-    const data = await api("POST", "/api/export");
+    if (!hasTauri() && !state.meta.output) {
+      const data = await api("POST", "/api/export", {
+        download: true,
+        format: "epub",
+      });
+      clearDirty();
+      clearBusyStatus(busy);
+      downloadFile(data.download);
+      const pending =
+        data.unresolved > 0 ? ` · ${data.unresolved} pending review` : "";
+      setStatus(`downloaded ${data.name}${pending}`, "success");
+      return;
+    }
+
+    let output = state.meta.output;
+    if (!output) {
+      output = await chooseOutputPath();
+      if (!output) {
+        clearBusyStatus(busy);
+        return;
+      }
+    }
+    const data = await api("POST", "/api/export", output ? { output } : {});
+    state.meta.output = data.output;
+    $("output-path").textContent = data.output;
     clearDirty();
     const pending =
       data.unresolved > 0 ? ` · ${data.unresolved} pending review` : "";
@@ -1900,4 +1981,15 @@ async function exportBook() {
   }
 }
 
+function downloadFile(url) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 boot();
+
+})();

@@ -15,9 +15,112 @@ fn editor() -> (tempfile::TempDir, Editor) {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     );
     (dir, editor)
+}
+
+fn editor_without_paths() -> (tempfile::TempDir, Editor) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChords);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let mut doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    score2ebook_core::project::fill_metadata(&mut doc, &pdf_path);
+    let editor = Editor::new(pdf, doc, Default::default(), None, None);
+    (dir, editor)
+}
+
+#[test]
+fn meta_reports_missing_paths_and_the_source() {
+    let (_dir, mut editor) = editor_without_paths();
+    let value: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert!(value["project"].is_null());
+    assert!(value["output"].is_null());
+    assert!(value["source"].as_str().unwrap().ends_with("book.pdf"));
+}
+
+#[test]
+fn save_without_a_project_path_asks_for_one() {
+    let (dir, mut editor) = editor_without_paths();
+    assert_eq!(editor.respond("POST", "/api/save", &[]).status, 400);
+
+    let path = dir.path().join("chosen.json");
+    let body = serde_json::json!({ "project": path }).to_string();
+    let response = editor.respond("POST", "/api/save", body.as_bytes());
+    assert_eq!(response.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["path"], path.display().to_string());
+    assert!(path.exists());
+}
+
+#[test]
+fn saving_a_pdf_as_a_bundle_is_one_file() {
+    let (dir, mut editor) = editor_without_paths();
+    let bundle = dir.path().join("book.S2E");
+    let body = serde_json::json!({ "bundle": bundle }).to_string();
+    let response = editor.respond("POST", "/api/save", body.as_bytes());
+    assert_eq!(response.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["path"], bundle.display().to_string());
+
+    let (pdf, project) = score2ebook_core::bundle::read_bundle(&bundle).unwrap();
+    assert_eq!(&pdf[..2], b"%P");
+    assert_eq!(project.doc.pages.len(), 1);
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["bundle"], bundle.display().to_string());
+
+    let again = editor.respond("POST", "/api/save", &[]);
+    assert_eq!(again.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&again.body).unwrap();
+    assert_eq!(value["path"], bundle.display().to_string());
+}
+
+#[test]
+fn export_without_an_output_path_asks_for_one() {
+    let (dir, mut editor) = editor_without_paths();
+    assert_eq!(editor.respond("POST", "/api/export", &[]).status, 400);
+
+    let output = dir.path().join("chosen.epub");
+    let body = serde_json::json!({ "output": output }).to_string();
+    let response = editor.respond("POST", "/api/export", body.as_bytes());
+    assert_eq!(response.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["output"], output.display().to_string());
+    assert!(output.exists());
+}
+
+#[test]
+fn save_downloads_a_bundle_without_a_project_path() {
+    let (_dir, mut editor) = editor_without_paths();
+    let response = editor.respond("POST", "/api/save", br#"{"download":true}"#);
+    assert_eq!(response.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["download"], "/download/project");
+    assert!(value["name"].as_str().unwrap().ends_with(".S2E"));
+
+    let download = editor.respond("GET", "/download/project", &[]);
+    assert_eq!(download.status, 200);
+    assert_eq!(&download.body[..2], b"PK");
+    assert!(download.filename.as_deref().unwrap().ends_with(".S2E"));
+}
+
+#[test]
+fn export_downloads_the_book_without_an_output_path() {
+    let (_dir, mut editor) = editor_without_paths();
+    let response = editor.respond("POST", "/api/export", br#"{"download":true}"#);
+    assert_eq!(response.status, 200);
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["download"], "/download/output");
+    assert!(value["name"].as_str().unwrap().ends_with(".epub"));
+
+    let download = editor.respond("GET", "/download/output", &[]);
+    assert_eq!(download.status, 200);
+    assert_eq!(&download.body[..2], b"PK");
+    assert!(download.filename.as_deref().unwrap().ends_with(".epub"));
 }
 
 #[test]
@@ -97,7 +200,7 @@ fn export_follows_the_destination_extension() {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        out.clone(),
+        Some(out.clone()),
     );
 
     let response = editor.respond("POST", "/api/export", &[]);
@@ -140,7 +243,7 @@ fn a_figure_absorbs_text_and_releases_it_when_removed() {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     );
     let page: serde_json::Value =
         serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
@@ -202,7 +305,7 @@ fn released_text_returns_to_its_reading_position() {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     );
 
     let page_texts = |editor: &mut Editor| -> Vec<String> {
@@ -338,7 +441,7 @@ fn text_can_be_edited_from_the_editor() {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     );
 
     let page: serde_json::Value =
@@ -425,7 +528,7 @@ fn an_automatic_figure_can_be_deleted_and_restores_its_text() {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     );
 
     let page: serde_json::Value =
@@ -512,7 +615,7 @@ fn saving_a_bundle_writes_the_pdf_and_the_project() {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     )
     .with_bundle(bundle.clone(), pdf_path.clone());
 
@@ -524,6 +627,34 @@ fn saving_a_bundle_writes_the_pdf_and_the_project() {
     let (stored_pdf, project) = score2ebook_core::bundle::read_bundle(&bundle).unwrap();
     assert_eq!(stored_pdf, std::fs::read(&pdf_path).unwrap());
     assert_eq!(project.doc.pages.len(), 1);
+}
+
+#[test]
+fn saving_a_bundle_to_a_chosen_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChords);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let bundle = dir.path().join("book.S2E");
+    let mut editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        Some(dir.path().join("book.epub")),
+    )
+    .with_bundle(bundle, pdf_path);
+
+    let chosen = dir.path().join("chosen.S2E");
+    let body = serde_json::json!({ "bundle": chosen }).to_string();
+    let response = editor.respond("POST", "/api/save", body.as_bytes());
+    assert_eq!(response.status, 200);
+    let saved: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(saved["path"], chosen.display().to_string());
+    assert!(chosen.exists());
+    assert!(score2ebook_core::bundle::read_bundle(&chosen).is_ok());
 }
 
 fn photo_editor() -> (tempfile::TempDir, Editor) {
@@ -538,7 +669,7 @@ fn photo_editor() -> (tempfile::TempDir, Editor) {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     );
     (dir, editor)
 }
@@ -562,7 +693,7 @@ fn the_review_list_has_one_entry_per_page_with_all_its_findings() {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     );
 
     let review: serde_json::Value =
@@ -655,7 +786,7 @@ fn a_bundle_keeps_the_review_status_after_save() {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     )
     .with_bundle(bundle.clone(), pdf_path.clone());
 
@@ -686,7 +817,7 @@ fn flow_editor() -> (tempfile::TempDir, Editor) {
         doc,
         Default::default(),
         Some(dir.path().join("book.json")),
-        dir.path().join("book.epub"),
+        Some(dir.path().join("book.epub")),
     );
     (dir, editor)
 }

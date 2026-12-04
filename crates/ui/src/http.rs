@@ -8,6 +8,7 @@ use anyhow::Result;
 pub struct Response {
     pub status: u16,
     pub content_type: &'static str,
+    pub filename: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -16,6 +17,7 @@ impl Response {
         Self {
             status: 200,
             content_type,
+            filename: None,
             body,
         }
     }
@@ -24,12 +26,27 @@ impl Response {
         Self {
             status,
             content_type: "text/plain; charset=utf-8",
+            filename: None,
             body: body.into().into_bytes(),
         }
     }
 
     pub fn json(value: serde_json::Value) -> Self {
         Self::ok("application/json", value.to_string().into_bytes())
+    }
+
+    /// A file the browser saves instead of rendering.
+    pub fn attachment(
+        content_type: &'static str,
+        filename: impl Into<String>,
+        body: Vec<u8>,
+    ) -> Self {
+        Self {
+            status: 200,
+            content_type,
+            filename: Some(filename.into().replace('"', "_")),
+            body,
+        }
     }
 }
 
@@ -79,8 +96,13 @@ fn handle_connection(
     };
 
     let response = handler(&method, &path, &body);
+    let disposition = response
+        .filename
+        .as_ref()
+        .map(|filename| format!("Content-Disposition: attachment; filename=\"{filename}\"\r\n"))
+        .unwrap_or_default();
     let head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{disposition}Cache-Control: no-store\r\nConnection: close\r\n\r\n",
         response.status,
         reason(response.status),
         response.content_type,

@@ -47,40 +47,61 @@ fn suggestions_follow_the_source() {
     let pdf = copy_fixture(dir.path(), "BOOK.PDF");
     let s = Suggestions::for_source(&pdf).unwrap();
     assert_eq!(s.kind, SourceKind::Pdf);
-    assert_eq!(s.project, Some(pdf.with_extension("score2ebook.json")));
-    assert_eq!(s.output, pdf.with_extension("epub"));
     assert_eq!(s.pages, Some(1));
 
     let bundle = dir.path().join("book.s2e");
     write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &detected(&pdf)).unwrap();
     let s = Suggestions::for_source(&bundle).unwrap();
     assert_eq!(s.kind, SourceKind::Bundle);
-    assert_eq!(s.project, None);
     assert_eq!(s.pages, None);
-    assert_eq!(s.output, bundle.with_extension("epub"));
 }
 
 #[test]
-fn a_pdf_session_derives_the_project_next_to_the_source() {
+fn a_pdf_session_can_start_without_paths() {
     let dir = fixture_dir();
     let pdf = copy_fixture(dir.path(), "BOOK.PDF");
-    let output = dir.path().join("out.epub");
     let mut session = Session::open(SessionRequest {
-        source: pdf.clone(),
+        source: pdf,
         pages: None,
         project: None,
-        output: output.clone(),
+        output: None,
         overrides: Default::default(),
     })
     .unwrap();
     let meta = meta(&mut session);
-    assert_eq!(
-        meta["project"],
-        pdf.with_extension("score2ebook.json").display().to_string()
-    );
-    assert_eq!(meta["output"], output.display().to_string());
-    assert!(pdf.with_extension("score2ebook.json").exists());
+    assert!(meta["project"].is_null());
+    assert!(meta["output"].is_null());
     assert!(!meta["pages"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_session_without_paths_can_save_and_export_later() {
+    let dir = fixture_dir();
+    let pdf = copy_fixture(dir.path(), "book.pdf");
+    let mut session = Session::open(SessionRequest {
+        source: pdf,
+        pages: None,
+        project: None,
+        output: None,
+        overrides: Default::default(),
+    })
+    .unwrap();
+
+    let project = dir.path().join("book.score2ebook.json");
+    let body = serde_json::json!({ "project": project }).to_string();
+    let saved = session
+        .editor_mut()
+        .respond("POST", "/api/save", body.as_bytes());
+    assert_eq!(saved.status, 200);
+    assert!(project.exists());
+
+    let output = dir.path().join("book.epub");
+    let body = serde_json::json!({ "output": output }).to_string();
+    let exported = session
+        .editor_mut()
+        .respond("POST", "/api/export", body.as_bytes());
+    assert_eq!(exported.status, 200);
+    assert!(output.exists());
 }
 
 #[test]
@@ -91,7 +112,7 @@ fn a_page_selection_limits_detection() {
         source: pdf,
         pages: Some("1".to_owned()),
         project: None,
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .unwrap();
@@ -107,7 +128,7 @@ fn an_out_of_range_page_selection_is_rejected() {
         source: pdf,
         pages: Some("2".to_owned()),
         project: None,
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .err()
@@ -119,17 +140,40 @@ fn an_out_of_range_page_selection_is_rejected() {
 fn an_existing_project_wins_over_the_page_selection() {
     let dir = fixture_dir();
     let pdf = copy_pages(dir.path(), "book.pdf", 2);
-    let project_path = dir.path().join("saved.json");
-    detected(&pdf).save(&project_path).unwrap();
+    let project_path = dir.path().join("saved.S2E");
+    write_bundle(
+        &project_path,
+        &std::fs::read(&pdf).unwrap(),
+        &detected(&pdf),
+    )
+    .unwrap();
     let mut session = Session::open(SessionRequest {
         source: pdf,
         pages: Some("1".to_owned()),
         project: Some(project_path),
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .unwrap();
     assert_eq!(meta(&mut session)["pages"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_json_project_is_rejected() {
+    let dir = fixture_dir();
+    let pdf = copy_fixture(dir.path(), "book.pdf");
+    let project = dir.path().join("book.json");
+    detected(&pdf).save(&project).unwrap();
+    let err = Session::open(SessionRequest {
+        source: pdf,
+        pages: None,
+        project: Some(project),
+        output: None,
+        overrides: Default::default(),
+    })
+    .err()
+    .unwrap();
+    assert!(format!("{err:#}").contains(".S2E"));
 }
 
 #[test]
@@ -142,7 +186,7 @@ fn a_bundle_session_serves_and_rewrites_the_stored_project() {
         source: bundle.clone(),
         pages: None,
         project: None,
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .unwrap();
@@ -164,7 +208,7 @@ fn a_bundle_rejects_pages_and_project() {
         source: bundle.clone(),
         pages: Some("1".to_owned()),
         project: None,
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .err()
@@ -175,7 +219,7 @@ fn a_bundle_rejects_pages_and_project() {
         source: bundle,
         pages: None,
         project: Some(dir.path().join("x.json")),
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .err()
@@ -191,7 +235,7 @@ fn output_without_an_extension_becomes_epub() {
         source: pdf,
         pages: None,
         project: None,
-        output: dir.path().join("book"),
+        output: Some(dir.path().join("book")),
         overrides: Default::default(),
     })
     .unwrap();
@@ -209,7 +253,7 @@ fn an_unknown_output_extension_is_rejected() {
         source: pdf,
         pages: None,
         project: None,
-        output: dir.path().join("book.txt"),
+        output: Some(dir.path().join("book.txt")),
         overrides: Default::default(),
     })
     .err()
@@ -224,7 +268,7 @@ fn a_missing_source_and_an_unknown_extension_are_rejected() {
         source: dir.path().join("missing.pdf"),
         pages: None,
         project: None,
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .is_err());
@@ -232,7 +276,7 @@ fn a_missing_source_and_an_unknown_extension_are_rejected() {
         source: dir.path().join("book.txt"),
         pages: None,
         project: None,
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .is_err());
@@ -248,7 +292,7 @@ fn a_corrupt_project_is_rejected() {
         source: pdf,
         pages: None,
         project: Some(project),
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .is_err());
@@ -263,7 +307,7 @@ fn a_corrupt_bundle_is_rejected() {
         source: bundle,
         pages: None,
         project: None,
-        output: dir.path().join("out.epub"),
+        output: Some(dir.path().join("out.epub")),
         overrides: Default::default(),
     })
     .is_err());

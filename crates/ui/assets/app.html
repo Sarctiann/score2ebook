@@ -244,6 +244,26 @@
     </aside>
   </div>
   <div id="toasts"></div>
+  <script>
+    function showError(message) {
+      if (document.getElementById("boot-error")) return;
+      const box = document.createElement("pre");
+      box.id = "boot-error";
+      box.style.cssText =
+        "position:fixed;left:0;right:0;bottom:0;z-index:99999;margin:0;" +
+        "background:#a00000;color:#fff;padding:8px;white-space:pre-wrap;" +
+        "font:12px monospace";
+      box.textContent = `s2e failed: ${message}`;
+      document.documentElement.append(box);
+    }
+    window.addEventListener("error", (event) => {
+      if (event.message) showError(event.message);
+    });
+    window.addEventListener("unhandledrejection", (event) => {
+      const reason = event.reason;
+      showError(String(reason?.message || reason));
+    });
+  </script>
   <script src="/assets/app.js"></script>
 </body>
 </html>

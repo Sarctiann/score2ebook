@@ -1,91 +1,53 @@
-//! Start screen: file pickers, source suggestions and opening a session.
+//! Window launch, native path pickers for the editor and the direct session.
 
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
 use anyhow::{Context, Result};
-use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides, Suggestions};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
-
-#[derive(serde::Serialize)]
-pub struct StartState {
-    pub source: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-pub struct StartRequest {
-    pub source: String,
-    pub pages: Option<String>,
-    pub project: Option<String>,
-    pub output: String,
-}
-
-#[tauri::command]
-pub fn initial_state() -> StartState {
-    StartState {
-        source: std::env::args().nth(1),
-    }
-}
-
-#[tauri::command]
-pub fn describe_source(source: String) -> Result<Suggestions, String> {
-    Suggestions::for_source(Path::new(&source)).map_err(|error| format!("{error:#}"))
-}
+use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides};
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 
 #[tauri::command]
 pub fn pick_source() -> Option<String> {
-    rfd::FileDialog::new()
-        .add_filter("PDF or .S2E", &["pdf", "s2e", "PDF", "S2E"])
-        .pick_file()
+    with_start_dir(
+        rfd::FileDialog::new().add_filter("PDF or .S2E", &["pdf", "s2e", "PDF", "S2E"]),
+        documents_dir(),
+    )
+    .pick_file()
+    .map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+pub fn pick_bundle(default: Option<String>) -> Option<String> {
+    let dialog = with_start_dir(
+        dialog_at(
+            rfd::FileDialog::new().add_filter("Score2ebook bundle", &["s2e", "S2E"]),
+            default,
+        ),
+        projects_dir(),
+    );
+    dialog
+        .save_file()
+        .map(with_s2e_default)
         .map(|path| path.display().to_string())
 }
 
 #[tauri::command]
-pub fn pick_project(default: Option<String>) -> Option<String> {
-    let dialog = dialog_at(
-        rfd::FileDialog::new().add_filter("Project", &["json"]),
-        default,
-    );
-    dialog.save_file().map(|path| path.display().to_string())
-}
-
-#[tauri::command]
 pub fn pick_output(default: Option<String>) -> Option<String> {
-    let dialog = dialog_at(
-        rfd::FileDialog::new()
-            .add_filter("EPUB", &["epub"])
-            .add_filter("CBZ", &["cbz"]),
-        default,
+    let dialog = with_start_dir(
+        dialog_at(
+            rfd::FileDialog::new()
+                .add_filter("EPUB", &["epub"])
+                .add_filter("CBZ", &["cbz"]),
+            default,
+        ),
+        outputs_dir(),
     );
     dialog
         .save_file()
         .map(with_epub_default)
         .map(|path| path.display().to_string())
-}
-
-#[tauri::command]
-pub async fn open_session(app: AppHandle, request: StartRequest) -> Result<(), String> {
-    let request = SessionRequest {
-        source: PathBuf::from(request.source),
-        pages: request.pages,
-        project: request.project.map(PathBuf::from),
-        output: PathBuf::from(request.output),
-        overrides: SettingsOverrides::default(),
-    };
-    let receiver = spawn_session(request);
-    let received = tauri::async_runtime::spawn_blocking(move || receiver.recv())
-        .await
-        .map_err(|error| error.to_string())?;
-    let port = received
-        .map_err(|error| error.to_string())?
-        .map_err(|error| format!("{error:#}"))?;
-
-    editor_window(&app, port).map_err(|error| format!("{error:#}"))?;
-    if let Some(start) = app.get_webview_window("start") {
-        let _ = start.close();
-    }
-    Ok(())
 }
 
 pub fn spawn_session(request: SessionRequest) -> Receiver<Result<u16>> {
@@ -138,11 +100,13 @@ pub fn editor_window(app: &AppHandle, port: u16) -> Result<()> {
     Ok(())
 }
 
-pub fn start_window(app: &AppHandle) -> Result<()> {
-    let mut window = WebviewWindowBuilder::new(app, "start", WebviewUrl::App("index.html".into()))
+pub fn start_window(app: &AppHandle, port: u16) -> Result<()> {
+    let url: url::Url = format!("http://127.0.0.1:{port}/start?shell=tauri")
+        .parse()
+        .context("invalid start URL")?;
+    let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("s2eUI")
-        .inner_size(760.0, 560.0)
-        .center();
+        .inner_size(1400.0, 900.0);
     #[cfg(target_os = "macos")]
     {
         window = window
@@ -159,22 +123,46 @@ pub fn direct_request(source: PathBuf, output: PathBuf) -> SessionRequest {
         source,
         pages: None,
         project: None,
-        output: with_epub_default(output),
+        output: Some(with_epub_default(output)),
         overrides: SettingsOverrides::default(),
     }
 }
 
 fn dialog_at(mut dialog: rfd::FileDialog, default: Option<String>) -> rfd::FileDialog {
     if let Some(default) = default {
-        let path = PathBuf::from(default);
-        if let Some(parent) = path.parent() {
-            dialog = dialog.set_directory(parent);
-        }
-        if let Some(name) = path.file_name() {
+        if let Some(name) = PathBuf::from(default).file_name() {
             dialog = dialog.set_file_name(name.to_string_lossy());
         }
     }
     dialog
+}
+
+fn with_start_dir(dialog: rfd::FileDialog, dir: Option<PathBuf>) -> rfd::FileDialog {
+    match dir {
+        Some(dir) => {
+            let _ = std::fs::create_dir_all(&dir);
+            dialog.set_directory(dir)
+        }
+        None => dialog,
+    }
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+fn documents_dir() -> Option<PathBuf> {
+    home_dir().map(|home| home.join("Documents"))
+}
+
+fn projects_dir() -> Option<PathBuf> {
+    documents_dir().map(|documents| documents.join("s2eProjects"))
+}
+
+fn outputs_dir() -> Option<PathBuf> {
+    documents_dir().map(|documents| documents.join("s2eOutputs"))
 }
 
 fn with_epub_default(path: PathBuf) -> PathBuf {
@@ -182,5 +170,25 @@ fn with_epub_default(path: PathBuf) -> PathBuf {
         path
     } else {
         path.with_extension("epub")
+    }
+}
+
+fn with_s2e_default(path: PathBuf) -> PathBuf {
+    if path.extension().is_some() {
+        path
+    } else {
+        path.with_extension("S2E")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tauri::utils::url::UrlPattern;
+
+    #[test]
+    fn the_editor_url_matches_the_remote_capability() {
+        let pattern = "http://127.0.0.1:*".parse::<UrlPattern>().unwrap();
+        let url = "http://127.0.0.1:57509/edit?shell=tauri".parse().unwrap();
+        assert!(pattern.test(&url));
     }
 }

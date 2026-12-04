@@ -3,6 +3,7 @@
 pub mod display;
 pub mod editor;
 pub mod http;
+pub mod launcher;
 pub mod session;
 
 use std::collections::HashMap;

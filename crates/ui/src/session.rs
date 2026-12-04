@@ -57,40 +57,27 @@ pub struct SessionRequest {
     pub source: PathBuf,
     pub pages: Option<String>,
     pub project: Option<PathBuf>,
-    pub output: PathBuf,
+    pub output: Option<PathBuf>,
     pub overrides: SettingsOverrides,
 }
 
-/// The start-screen defaults for a source path.
+/// The start-screen description of a source path.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Suggestions {
     pub kind: SourceKind,
     pub pages: Option<u32>,
-    pub project: Option<PathBuf>,
-    pub project_exists: bool,
-    pub output: PathBuf,
 }
 
 impl Suggestions {
     pub fn for_source(source: &Path) -> Result<Self> {
         let kind = source_kind(source)?;
-        let output = source.with_extension("epub");
         match kind {
-            SourceKind::Bundle => Ok(Self {
-                kind,
-                pages: None,
-                project: None,
-                project_exists: false,
-                output,
-            }),
+            SourceKind::Bundle => Ok(Self { kind, pages: None }),
             SourceKind::Pdf => {
                 let pdf = PdfDoc::open(source)?;
                 Ok(Self {
                     kind,
                     pages: Some(pdf.page_count()? as u32),
-                    project: Some(source.with_extension("score2ebook.json")),
-                    project_exists: source.with_extension("score2ebook.json").exists(),
-                    output,
                 })
             }
         }
@@ -101,6 +88,8 @@ pub struct Session {
     editor: Editor,
     /// Keeps the extracted bundle alive for as long as the editor serves.
     _temp: Option<tempfile::TempDir>,
+    /// Browser downloads are built here, never next to the book.
+    _downloads: tempfile::TempDir,
 }
 
 impl Session {
@@ -125,6 +114,7 @@ impl Session {
                 .transpose()?,
         };
 
+        let downloads = tempfile::TempDir::new().context("creating a downloads directory")?;
         match kind {
             SourceKind::Pdf => open_pdf(
                 &source,
@@ -132,8 +122,9 @@ impl Session {
                 output,
                 selection,
                 &request.overrides,
+                downloads,
             ),
-            SourceKind::Bundle => open_bundle(&source, output, &request.overrides),
+            SourceKind::Bundle => open_bundle(&source, output, &request.overrides, downloads),
         }
     }
 
@@ -158,15 +149,33 @@ impl Session {
 fn open_pdf(
     source: &Path,
     project: Option<PathBuf>,
-    output: PathBuf,
+    output: Option<PathBuf>,
     selection: Option<PageSelection>,
     overrides: &SettingsOverrides,
+    downloads: tempfile::TempDir,
 ) -> Result<Session> {
-    let project_path = project.unwrap_or_else(|| source.with_extension("score2ebook.json"));
-    let reused = if project_path.exists() {
-        Some(Project::load(&project_path)?)
-    } else {
-        None
+    let bundle = match project {
+        Some(path) => {
+            if !path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("s2e"))
+            {
+                bail!("project files are .S2E bundles; use `s2e bundle` to migrate a JSON");
+            }
+            if !path.exists() {
+                bail!(
+                    "the project bundle does not exist: {}; create it with `s2e bundle` or Save in the editor",
+                    path.display()
+                );
+            }
+            Some(path)
+        }
+        None => None,
+    };
+    let reused = match &bundle {
+        Some(path) => Some(read_bundle(path)?.1),
+        None => None,
     };
     let mut settings = reused
         .as_ref()
@@ -182,24 +191,28 @@ fn open_pdf(
         ),
     };
     fill_metadata(&mut document, source);
-    Project {
-        version: PROJECT_VERSION,
-        doc: document.clone(),
-        settings: settings.clone(),
-        ui: ui.clone(),
-    }
-    .save(&project_path)?;
 
-    let editor = Editor::new(pdf, document, settings, Some(project_path), output)
+    let editor = Editor::new(pdf, document, settings, None, output)
         .with_selection(selection)
-        .with_ui(ui);
+        .with_ui(ui)
+        .with_download_dir(downloads.path().to_path_buf());
+    let editor = match bundle {
+        Some(path) => editor.with_bundle(path, source.to_path_buf()),
+        None => editor,
+    };
     Ok(Session {
         editor,
         _temp: None,
+        _downloads: downloads,
     })
 }
 
-fn open_bundle(source: &Path, output: PathBuf, overrides: &SettingsOverrides) -> Result<Session> {
+fn open_bundle(
+    source: &Path,
+    output: Option<PathBuf>,
+    overrides: &SettingsOverrides,
+    downloads: tempfile::TempDir,
+) -> Result<Session> {
     let (bytes, project) = read_bundle(source)?;
     let temp = tempfile::TempDir::new().context("creating the bundle working directory")?;
     let pdf_path = temp.path().join("source.pdf");
@@ -222,10 +235,12 @@ fn open_bundle(source: &Path, output: PathBuf, overrides: &SettingsOverrides) ->
     let pdf = PdfDoc::open(&pdf_path)?;
     let editor = Editor::new(pdf, document, settings, Some(project_path), output)
         .with_ui(ui)
+        .with_download_dir(downloads.path().to_path_buf())
         .with_bundle(source.to_path_buf(), pdf_path);
     Ok(Session {
         editor,
         _temp: Some(temp),
+        _downloads: downloads,
     })
 }
 
@@ -237,13 +252,16 @@ fn source_kind(path: &Path) -> Result<SourceKind> {
     }
 }
 
-fn normalize_output(path: PathBuf) -> Result<PathBuf> {
+fn normalize_output(path: Option<PathBuf>) -> Result<Option<PathBuf>> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
     match path.extension() {
-        None => Ok(path.with_extension("epub")),
+        None => Ok(Some(path.with_extension("epub"))),
         Some(extension)
             if extension.eq_ignore_ascii_case("epub") || extension.eq_ignore_ascii_case("cbz") =>
         {
-            Ok(path)
+            Ok(Some(path))
         }
         Some(extension) => bail!(
             "the output must be .epub or .cbz, not .{}",

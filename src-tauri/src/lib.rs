@@ -1,21 +1,18 @@
-//! Desktop shell: shows the start screen, or opens a session directly when the
-//! source and the output are given on the command line. The editor itself is
-//! the same server the CLI uses.
+//! Desktop shell: starts the shared editor server and points a Tauri window at
+//! it. The start screen and the editor are the same pages the CLI serves.
 
 mod start;
 
+use std::net::TcpListener;
 use std::path::PathBuf;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            start::initial_state,
-            start::describe_source,
-            start::pick_source,
-            start::pick_project,
+            start::pick_bundle,
             start::pick_output,
-            start::open_session,
+            start::pick_source,
         ])
         .setup(|app| {
             let mut arguments = std::env::args().skip(1);
@@ -39,7 +36,31 @@ pub fn run() {
                 }
             }
 
-            if let Err(error) = start::start_window(app.handle()) {
+            let listener = match TcpListener::bind(("127.0.0.1", 0)) {
+                Ok(listener) => listener,
+                Err(error) => {
+                    eprintln!("s2e: binding the start server: {error}");
+                    app.handle().exit(1);
+                    return Ok(());
+                }
+            };
+            let port = match listener.local_addr() {
+                Ok(addr) => addr.port(),
+                Err(error) => {
+                    eprintln!("s2e: reading the start port: {error}");
+                    app.handle().exit(1);
+                    return Ok(());
+                }
+            };
+            std::thread::spawn(move || {
+                if let Err(error) =
+                    score2ebook_ui::launcher::Launcher::new(true).serve_listener(listener)
+                {
+                    eprintln!("s2e: {error:#}");
+                }
+            });
+
+            if let Err(error) = start::start_window(app.handle(), port) {
                 eprintln!("s2e: {error:#}");
                 app.handle().exit(1);
             }

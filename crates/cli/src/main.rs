@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use score2ebook_core::bundle::write_bundle;
+use score2ebook_core::bundle::{read_bundle, write_bundle};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::write_epub;
 use score2ebook_core::model::ColorMode;
@@ -41,7 +41,7 @@ enum Command {
         /// Screen height that drives the system merge budget; defaults to 1872.
         #[arg(long)]
         screen_height: Option<u32>,
-        /// Save or reuse the JSON project; not used with a .S2E bundle.
+        /// Save or reuse the .S2E project; not used with a .S2E input.
         #[arg(long)]
         project: Option<PathBuf>,
         /// Reuse the decisions saved in --project instead of detecting again.
@@ -63,10 +63,10 @@ enum Command {
         pdf: PathBuf,
         #[arg(long)]
         out: PathBuf,
-        /// Project JSON to pack; defaults to the PDF's sidecar.
+        /// Existing JSON project to migrate into the bundle.
         #[arg(long)]
         project: Option<PathBuf>,
-        /// Reuse the JSON project instead of detecting again.
+        /// Accepted for compatibility; an existing --project is always reused.
         #[arg(long)]
         reuse: bool,
         /// Detect only these physical pages, e.g. 1-10 or 12,40,45-48.
@@ -81,12 +81,12 @@ enum Command {
         #[arg(long, value_enum)]
         color_mode: Option<ColorArg>,
     },
-    /// Open the local review editor for a PDF or a .S2E project bundle.
+    /// Open the review editor; without a source it serves the browser start screen.
     Edit {
         /// Source PDF, or a .S2E project bundle that already carries the decisions.
         #[arg(value_name = "INPUT")]
-        pdf: PathBuf,
-        /// Save or reuse the JSON project; not used with a .S2E bundle.
+        pdf: Option<PathBuf>,
+        /// Existing .S2E project to open; not used with a .S2E source.
         #[arg(long)]
         project: Option<PathBuf>,
         #[arg(long)]
@@ -269,6 +269,13 @@ fn convert(
     if is_bundle(&input_path) && project_path.is_some() {
         bail!("--project is not used with a .S2E bundle");
     }
+    if project_path.as_ref().is_some_and(|path| {
+        !path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("s2e"))
+    }) {
+        bail!("--project must be a .S2E bundle; use `s2e bundle` to migrate a JSON");
+    }
     let extracted = if is_bundle(&input_path) {
         Some(extract_bundle(&input_path)?)
     } else {
@@ -290,11 +297,12 @@ fn convert(
 
     let reused = match extracted {
         Some((_, _, project)) => Some(project),
-        None if reusing => Some(Project::load(
-            project_path.as_ref().expect("checked above"),
-        )?),
+        None if reusing => Some(read_bundle(project_path.as_ref().expect("checked above"))?.1),
         None => None,
     };
+    let ui = reused
+        .as_ref()
+        .map_or_else(Default::default, |project| project.ui.clone());
     let mut settings = reused
         .as_ref()
         .map_or_else(Settings::load_default, |project: &Project| {
@@ -346,13 +354,14 @@ fn convert(
     }
 
     if let Some(path) = project_path {
-        Project {
+        let project = Project {
             version: PROJECT_VERSION,
             doc: document.clone(),
             settings,
-            ui: Default::default(),
-        }
-        .save(&path)?;
+            ui,
+        };
+        let pdf = std::fs::read(&pdf_path)?;
+        write_bundle(&path, &pdf, &project)?;
     }
 
     if let Some(path) = report_path {
@@ -372,7 +381,7 @@ fn bundle(
     pdf_path: PathBuf,
     out: PathBuf,
     project_path: Option<PathBuf>,
-    reuse: bool,
+    _reuse: bool,
     pages: Option<String>,
     dpi: Option<f32>,
     target_width: Option<u32>,
@@ -389,17 +398,15 @@ fn bundle(
         bail!("--out must end in .s2e");
     }
 
-    let project_path = project_path.unwrap_or_else(|| pdf_path.with_extension("score2ebook.json"));
     let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
-    let reusing = reuse && project_path.exists();
+    let reusing = project_path.as_ref().is_some_and(|path| path.exists());
     if reusing && selection.is_some() {
-        eprintln!("note: --pages is ignored with --reuse");
+        eprintln!("note: --pages is ignored when --project exists");
     }
 
-    let reused = if reusing {
-        Some(Project::load(&project_path)?)
-    } else {
-        None
+    let reused = match &project_path {
+        Some(path) if path.exists() => Some(Project::load(path)?),
+        _ => None,
     };
     let mut settings = reused
         .as_ref()
@@ -433,14 +440,13 @@ fn bundle(
         settings,
         ui,
     };
-    project.save(&project_path)?;
     let bytes = std::fs::read(&pdf_path)?;
     write_bundle(&out, &bytes, &project)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn edit(
-    pdf_path: PathBuf,
+    pdf_path: Option<PathBuf>,
     project: Option<PathBuf>,
     out: Option<PathBuf>,
     pages: Option<String>,
@@ -450,7 +456,22 @@ fn edit(
     screen_height: Option<u32>,
     color_mode: Option<ColorArg>,
 ) -> Result<()> {
-    let output = out.unwrap_or_else(|| pdf_path.with_extension("epub"));
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Some(pdf_path) = pdf_path else {
+        if project.is_some()
+            || out.is_some()
+            || pages.is_some()
+            || dpi.is_some()
+            || target_width.is_some()
+            || screen_height.is_some()
+            || color_mode.is_some()
+        {
+            bail!("the source is required with --project, --out, --pages and render flags");
+        }
+        return score2ebook_ui::launcher::Launcher::new(false).serve(addr);
+    };
+
+    let output = Some(out.unwrap_or_else(|| pdf_path.with_extension("epub")));
     let request = SessionRequest {
         source: pdf_path,
         pages,
@@ -464,7 +485,6 @@ fn edit(
         },
     };
     let session = Session::open(request)?;
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     session.serve(addr)
 }
 
