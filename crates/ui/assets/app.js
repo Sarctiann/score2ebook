@@ -1137,6 +1137,8 @@ function renderText() {
     kind.append(dot, `${label} · #${region.id}`);
 
     row.append(kind);
+    row.addEventListener("mouseenter", () => setHoveredRegion(region.id, true));
+    row.addEventListener("mouseleave", () => setHoveredRegion(region.id, false));
     attachFlowHandle(row, kind);
     return row;
   };
@@ -1373,6 +1375,9 @@ async function saveFlow(refs) {
 function setHoveredRegion(id, on) {
   document
     .querySelectorAll(`.region[data-id="${id}"]`)
+    .forEach((element) => element.classList.toggle("highlight", on));
+  document
+    .querySelectorAll(`#text .region-row[data-flow-id="${id}"]`)
     .forEach((element) => element.classList.toggle("highlight", on));
   const doc = $("epub").contentDocument;
   doc?.querySelectorAll(`[data-region="${id}"]`).forEach((element) => {
