@@ -22,7 +22,6 @@
   --review-visited: #b26a00;
   --review-resolved: #2e7d32;
   --attention-border: #8a1c1c;
-  --attention-bg: #fbe3e3;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -47,7 +46,6 @@
   --review-visited: #ffb454;
   --review-resolved: #7bd88f;
   --attention-border: #ff8a7a;
-  --attention-bg: #3a1c1c;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -89,10 +87,6 @@ header > .group {
   border-radius: 8px; background: var(--bg);
 }
 #page-input { width: 74px; }
-#nav-group.attention {
-  border-color: var(--attention-border);
-  background: var(--attention-bg);
-}
 #font-family { max-width: 86px; }
 #font-size { width: 58px; }
 #save-project { position: relative; }

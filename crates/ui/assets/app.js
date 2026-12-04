@@ -442,7 +442,6 @@ async function loadReview() {
 function updateReviewUi() {
   renderReview();
   const pending = unresolvedReviews().length;
-  $("nav-group").classList.toggle("attention", editing() && pending > 0);
 
   const badge = $("review-badge");
   badge.hidden = !editing() || pending === 0;
