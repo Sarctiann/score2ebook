@@ -439,10 +439,15 @@ async function loadReview() {
 
 function updateReviewUi() {
   renderReview();
-  $("nav-group").classList.toggle(
-    "attention",
-    editing() && unresolvedReviews().length > 0
-  );
+  const pending = unresolvedReviews().length;
+  $("nav-group").classList.toggle("attention", editing() && pending > 0);
+
+  const badge = $("review-badge");
+  badge.hidden = !editing() || pending === 0;
+  $("review-badge-count").textContent = pending;
+  badge.title = `${pending} page${pending === 1 ? "" : "s"} pending review`;
+  badge.setAttribute("aria-label", badge.title);
+
   updateSplitAction();
 }
 

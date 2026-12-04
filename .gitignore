@@ -5,3 +5,4 @@ docs/superpowers/
 .superpowers/
 .DS_Store
 *.score2ebook.json
+.playwright-mcp/
