@@ -286,6 +286,11 @@ async function boot() {
   };
 
   $("sidebar-toggle").onclick = () => toggleSidebar();
+  $("review-badge").onclick = () => {
+    toggleSidebar(true);
+    writeInspectorOpen(true);
+    showTab("review");
+  };
   document.querySelectorAll(".tabs button[data-tab]").forEach((button) => {
     button.onclick = () => showTab(button.dataset.tab);
   });
@@ -446,7 +451,7 @@ function updateReviewUi() {
   const badge = $("review-badge");
   badge.hidden = !editing() || pending === 0;
   $("review-badge-count").textContent = pending;
-  badge.title = `${pending} page${pending === 1 ? "" : "s"} pending review`;
+  badge.title = `${pending} page${pending === 1 ? "" : "s"} pending review — open review`;
   badge.setAttribute("aria-label", badge.title);
 
   updateSplitAction();

@@ -118,7 +118,10 @@ input[type="number"]::-webkit-outer-spin-button {
   display: inline-flex; align-items: center; gap: 3px;
   color: var(--attention-border);
   font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  padding: 2px 5px; border: 0; border-radius: 4px;
+  background: transparent; cursor: pointer;
 }
+.review-badge:hover { background: var(--surface-alt); }
 .review-badge .icon { width: 14px; height: 14px; }
 #workspace { flex: 1; display: flex; min-height: 0; position: relative; }
 main {
