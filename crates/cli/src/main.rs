@@ -605,16 +605,12 @@ fn preview(
     preview.serve(addr)
 }
 
-/// Extracts a `.S2E` bundle into a per-process temp directory. The caller keeps
-/// the directory alive for as long as the PDF is open.
-fn extract_bundle(path: &Path) -> Result<(PathBuf, PathBuf, Project)> {
+/// Extracts a `.S2E` bundle into a temp directory. The caller keeps the
+/// `TempDir` alive for as long as the PDF is open, then it is removed.
+fn extract_bundle(path: &Path) -> Result<(tempfile::TempDir, PathBuf, Project)> {
     let (bytes, project) = score2ebook_core::bundle::read_bundle(path)?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let dir = std::env::temp_dir().join(format!("score2ebook-{}-{stamp}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
-    let pdf = dir.join("source.pdf");
+    let dir = tempfile::TempDir::new().context("creating the bundle temp directory")?;
+    let pdf = dir.path().join("source.pdf");
     std::fs::write(&pdf, bytes)?;
     Ok((dir, pdf, project))
 }
