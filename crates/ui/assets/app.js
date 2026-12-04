@@ -1282,25 +1282,33 @@ function startFlowRowDrag(event, row) {
   line.hidden = true;
   list.append(line);
 
-  let insertAt = remaining.length;
+  const originalInsert = unit[0];
+  let insertAt = null;
 
   const move = (moveEvent) => {
     ghost.style.left = `${moveEvent.clientX + 12}px`;
     ghost.style.top = `${moveEvent.clientY + 12}px`;
-    insertAt = remainingRows.length;
+    let next = remainingRows.length;
     for (let position = 0; position < remainingRows.length; position += 1) {
       const rect = remainingRows[position].row.getBoundingClientRect();
       if (moveEvent.clientY < rect.top + rect.height / 2) {
-        insertAt = position;
+        next = position;
         break;
       }
     }
-    line.hidden = false;
-    const anchor = remainingRows[insertAt]?.row;
-    if (anchor) {
-      anchor.parentNode.insertBefore(line, anchor);
-    } else {
-      list.append(line);
+    insertAt = next;
+
+    const atOrigin = insertAt === originalInsert;
+    ghost.classList.toggle("at-origin", atOrigin);
+    ghost.style.setProperty("--flow-color", color);
+    line.hidden = atOrigin;
+    if (!atOrigin) {
+      const anchor = remainingRows[insertAt]?.row;
+      if (anchor) {
+        anchor.parentNode.insertBefore(line, anchor);
+      } else {
+        list.append(line);
+      }
     }
   };
 
@@ -1315,6 +1323,10 @@ function startFlowRowDrag(event, row) {
   };
 
   const finish = async () => {
+    if (insertAt === null || insertAt === originalInsert) {
+      cleanup();
+      return;
+    }
     cleanup();
     const next = [...remaining];
     next.splice(insertAt, 0, ...unitRefs);
@@ -1393,6 +1405,7 @@ function wirePreview() {
     ".s2e-flow-dragging { opacity: .5; }" +
     ".s2e-flow-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: .9;" +
     " background: #ffffff; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }" +
+    ".s2e-flow-ghost.at-origin { outline: 2px solid var(--flow-color, #2b7cff); outline-offset: 2px; }" +
     ".s2e-flow-line { position: fixed; z-index: 9998; height: 3px; pointer-events: none; }";
   doc.head.append(style);
   doc.querySelectorAll("[data-block]").forEach((element) => {
@@ -1457,6 +1470,7 @@ function wirePreviewFlowDrag(doc) {
         const previous = items[position - 1];
         if (previous.classList.contains("caption")) moving.unshift(previous);
       }
+      const originalIndex = items.indexOf(moving[0]);
 
       const cleanup = () => {
         doc.removeEventListener("pointermove", move);
@@ -1519,7 +1533,7 @@ function wirePreviewFlowDrag(doc) {
         const candidates = previewFlowItems(doc).filter(
           (candidate) => !moving.includes(candidate)
         );
-        dropIndex = candidates.length;
+        dropIndex = null;
         let anchor = null;
         for (let index = 0; index < candidates.length; index += 1) {
           const rect = candidates[index].getBoundingClientRect();
@@ -1529,13 +1543,20 @@ function wirePreviewFlowDrag(doc) {
             break;
           }
         }
-        line.hidden = false;
-        const target = anchor ?? candidates[candidates.length - 1];
-        if (target) {
-          const rect = target.getBoundingClientRect();
-          line.style.left = `${rect.left}px`;
-          line.style.width = `${rect.width}px`;
-          line.style.top = `${anchor ? rect.top : rect.bottom}px`;
+        if (dropIndex === null) dropIndex = candidates.length;
+
+        const atOrigin = dropIndex === originalIndex;
+        ghost.classList.toggle("at-origin", atOrigin);
+        ghost.style.setProperty("--flow-color", previewFlowColor(element));
+        line.hidden = atOrigin;
+        if (!atOrigin) {
+          const target = anchor ?? candidates[candidates.length - 1];
+          if (target) {
+            const rect = target.getBoundingClientRect();
+            line.style.left = `${rect.left}px`;
+            line.style.width = `${rect.width}px`;
+            line.style.top = `${anchor ? rect.top : rect.bottom}px`;
+          }
         }
       };
 
@@ -1544,7 +1565,7 @@ function wirePreviewFlowDrag(doc) {
         doc.removeEventListener("pointerup", up);
         doc.removeEventListener("pointercancel", cancel);
         clearTimeout(timer);
-        if (!started || dropIndex === null) {
+        if (!started || dropIndex === null || dropIndex === originalIndex) {
           cleanup();
           return;
         }

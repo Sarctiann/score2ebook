@@ -278,7 +278,7 @@ body.read-only #overlay { pointer-events: none; }
 .tab { padding: 10px; overflow: auto; }
 #text .text-block { border-bottom: 1px solid var(--border-soft); padding: 4px 0; }
 #text .flow-row,
-#text .text-line-row { display: flex; align-items: flex-start; gap: 8px; }
+#text .text-line-row { display: flex; align-items: baseline; gap: 8px; }
 #text .flow-row .text-value,
 #text .text-line-row .text-value { flex: 1; min-width: 0; }
 #text .flow-row.stacked,
@@ -302,6 +302,9 @@ body.read-only #overlay { pointer-events: none; }
   background: var(--surface); border: 1px solid var(--border);
   border-radius: 6px; box-shadow: 0 6px 18px var(--shadow);
   padding: 6px 8px;
+}
+.flow-ghost.at-origin {
+  outline: 2px solid var(--flow-color, #2b7cff); outline-offset: 2px;
 }
 #text .kind { display: block; }
 #settings label {
