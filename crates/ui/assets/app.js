@@ -55,6 +55,26 @@ function setStatus(text, level = "info") {
   );
 }
 
+/// A toast that stays until the caller removes it, with a spinner.
+function setBusyStatus(text) {
+  const toast = document.createElement("div");
+  toast.className = "toast busy";
+  const spinner = document.createElement("span");
+  spinner.className = "spinner";
+  spinner.setAttribute("aria-hidden", "true");
+  const label = document.createElement("span");
+  label.textContent = text;
+  toast.append(spinner, label);
+  $("toasts").append(toast);
+  return toast;
+}
+
+function clearBusyStatus(toast) {
+  if (!toast) return;
+  toast.classList.add("hide");
+  setTimeout(() => toast.remove(), 300);
+}
+
 function readThemeChoice() {
   const match = document.cookie.match(/(?:^|; )s2e-theme=(auto|light|dark)/);
   return match ? match[1] : "auto";
@@ -1321,7 +1341,7 @@ async function redetect() {
     )
   )
     return;
-  setStatus("detecting…");
+  const busy = setBusyStatus("detecting…");
   try {
     state.meta = await api("POST", "/api/detect");
     markDirty();
@@ -1330,8 +1350,10 @@ async function redetect() {
     if (state.meta.pages.length) {
       await selectPage(state.meta.pages[0].page);
     }
+    clearBusyStatus(busy);
     setStatus("detected", "success");
   } catch (error) {
+    clearBusyStatus(busy);
     setStatus(error.message, "error");
   }
 }
