@@ -56,6 +56,7 @@ async function describe() {
   try {
     const suggestions = await invoke("describe_source", { source });
     lastSuggestions = suggestions;
+    if (suggestions.kind === "bundle") $("pages").value = "";
     $("kind").textContent =
       suggestions.kind === "bundle"
         ? "Bundle"
@@ -120,7 +121,7 @@ async function openEditor() {
     await invoke("open_session", {
       request: {
         source,
-        pages: value("pages") || null,
+        pages: $("pages").disabled ? null : value("pages") || null,
         project: value("project") || null,
         output,
       },
