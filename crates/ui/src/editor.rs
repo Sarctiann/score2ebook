@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::{escape, style_sheet, write_epub};
 use score2ebook_core::model::{
-    BlockKind, Document, Page as ModelPage, PageKind, Region, RegionKind, RegionSource,
+    BlockKind, Document, FlowRef, Page as ModelPage, PageKind, Region, RegionKind, RegionSource,
     ReviewStatus,
 };
 use score2ebook_core::pdf::PdfDoc;
@@ -151,6 +151,7 @@ impl Editor {
             ("PUT", PageRoute::Regions(index)) => self.set_regions(index, body),
             ("PUT", PageRoute::Text(index)) => self.set_text(index, body),
             ("PUT", PageRoute::Review(index)) => self.set_review(index, body),
+            ("PUT", PageRoute::Flow(index)) => self.set_flow(index, body),
             ("GET", PageRoute::Crop(index, id)) => self.crop(index, id),
             _ => Response::text(405, "method not allowed"),
         }
@@ -201,6 +202,20 @@ impl Editor {
             return Response::text(404, "page not loaded");
         };
 
+        let order: Vec<usize> = (0..page.text.len()).collect();
+        let flow: Vec<FlowRef> =
+            resolve_flow(&page.text, &page.regions, &order, page.flow.as_deref())
+                .into_iter()
+                .map(|item| match item {
+                    FlowItem::Text { block } => FlowRef::Text {
+                        block: page.text[block].id,
+                    },
+                    FlowItem::Figure { region } => FlowRef::Region {
+                        region: page.regions[region].id,
+                    },
+                })
+                .collect();
+
         Response::json(json!({
             "page": page.index,
             "size": page.size,
@@ -212,6 +227,7 @@ impl Editor {
             "absorbed": page.absorbed,
             "findings": page.findings,
             "review": page.review,
+            "flow": flow,
             "revision": self.revision(page.index),
         }))
     }
@@ -258,6 +274,49 @@ impl Editor {
         Response::json(review_entry(page))
     }
 
+    fn set_flow(&mut self, index: u32, body: &[u8]) -> Response {
+        let value: serde_json::Value = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => return Response::text(400, format!("invalid flow: {error}")),
+        };
+        let refs: Vec<FlowRef> = match serde_json::from_value(
+            value
+                .get("flow")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null),
+        ) {
+            Ok(refs) => refs,
+            Err(error) => return Response::text(400, format!("invalid flow: {error}")),
+        };
+
+        let Ok(page) = self.page_mut(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        let text_ids: HashSet<u32> = page.text.iter().map(|block| block.id).collect();
+        let region_ids: HashSet<u32> = page.regions.iter().map(|region| region.id).collect();
+        let mut seen = HashSet::new();
+        for reference in &refs {
+            let (known, key) = match reference {
+                FlowRef::Text { block } => (text_ids.contains(block), format!("text:{block}")),
+                FlowRef::Region { region } => {
+                    (region_ids.contains(region), format!("region:{region}"))
+                }
+            };
+            if !known {
+                return Response::text(400, format!("flow ref not found: {key}"));
+            }
+            if !seen.insert(key.clone()) {
+                return Response::text(400, format!("duplicate flow ref: {key}"));
+            }
+        }
+        page.flow = Some(refs);
+
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        self.page_json(index)
+    }
+
     fn page_preview(&self, index: u32) -> Response {
         let Ok(page) = self.page(index) else {
             return Response::text(404, "page not loaded");
@@ -272,6 +331,7 @@ impl Editor {
             match item {
                 FlowItem::Text { block: block_index } => {
                     let block = &page.text[block_index];
+                    let flow_id = block.id;
 
                     if block.kind == BlockKind::ListItem {
                         if !in_list {
@@ -279,7 +339,7 @@ impl Editor {
                             in_list = true;
                         }
                         body.push_str(&format!(
-                            "    <li data-block=\"{block_index}\">{}</li>\n",
+                            "    <li data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{}</li>\n",
                             escape(&block.text)
                         ));
                         continue;
@@ -294,32 +354,33 @@ impl Editor {
                     match block.kind {
                         BlockKind::Heading => {
                             body.push_str(&format!(
-                                "    <h2 data-block=\"{block_index}\">{text}</h2>\n"
+                                "    <h2 data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{text}</h2>\n"
                             ));
                         }
                         BlockKind::Subheading => {
                             body.push_str(&format!(
-                                "    <h3 data-block=\"{block_index}\">{text}</h3>\n"
+                                "    <h3 data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{text}</h3>\n"
                             ));
                         }
                         BlockKind::Caption => {
                             body.push_str(&format!(
-                                "    <p class=\"caption\" data-block=\"{block_index}\">{text}</p>\n"
+                                "    <p class=\"caption\" data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{text}</p>\n"
                             ));
                         }
                         BlockKind::Note => {
                             body.push_str(&format!(
-                                "    <aside class=\"note\" data-block=\"{block_index}\">{text}</aside>\n"
+                                "    <aside class=\"note\" data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{text}</aside>\n"
                             ));
                         }
                         BlockKind::Footnote => {
                             body.push_str(&format!(
-                                "    <p class=\"footnote\" data-block=\"{block_index}\">{text}</p>\n"
+                                "    <p class=\"footnote\" data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{text}</p>\n"
                             ));
                         }
                         BlockKind::RunningHeader => {}
-                        _ => body
-                            .push_str(&format!("    <p data-block=\"{block_index}\">{text}</p>\n")),
+                        _ => body.push_str(&format!(
+                            "    <p data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{text}</p>\n"
+                        )),
                     }
                 }
                 FlowItem::Figure { region } => {
@@ -439,6 +500,20 @@ impl Editor {
             page.text = kept;
             page.absorbed_blocks = dropped.len() as u32;
             page.absorbed = dropped;
+
+            if let Some(flow) = page.flow.take() {
+                let text_ids: HashSet<u32> = page.text.iter().map(|block| block.id).collect();
+                let region_ids: HashSet<u32> =
+                    page.regions.iter().map(|region| region.id).collect();
+                page.flow = Some(
+                    flow.into_iter()
+                        .filter(|item| match item {
+                            FlowRef::Text { block } => text_ids.contains(block),
+                            FlowRef::Region { region } => region_ids.contains(region),
+                        })
+                        .collect(),
+                );
+            }
 
             page.regions.clone()
         };
@@ -826,6 +901,7 @@ enum PageRoute {
     Regions(u32),
     Text(u32),
     Review(u32),
+    Flow(u32),
     Crop(u32, u32),
 }
 
@@ -840,6 +916,7 @@ impl PageRoute {
             Some("preview") => Some(Self::Preview(index)),
             Some("text") => Some(Self::Text(index)),
             Some("review") => Some(Self::Review(index)),
+            Some("flow") => Some(Self::Flow(index)),
             Some("regions") => match parts.next() {
                 None => Some(Self::Regions(index)),
                 Some(file) => {

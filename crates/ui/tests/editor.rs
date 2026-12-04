@@ -664,3 +664,149 @@ fn a_bundle_keeps_the_review_status_after_save() {
         score2ebook_core::model::ReviewStatus::Resolved
     );
 }
+
+fn flow_editor() -> (tempfile::TempDir, Editor) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithCaption);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        dir.path().join("book.epub"),
+    );
+    (dir, editor)
+}
+
+fn page_flow(editor: &mut Editor) -> Vec<(String, u32)> {
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    page["flow"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            let kind = item["kind"].as_str().unwrap().to_owned();
+            let id = item["block"].as_u64().or(item["region"].as_u64()).unwrap() as u32;
+            (kind, id)
+        })
+        .collect()
+}
+
+fn preview_refs(editor: &mut Editor) -> Vec<(String, u32)> {
+    let html = String::from_utf8_lossy(&editor.respond("GET", "/api/page/0/preview", &[]).body)
+        .to_string();
+    let mut refs = Vec::new();
+    let mut rest = html.as_str();
+    loop {
+        let text = rest.find("data-flow-block=\"");
+        let region = rest.find("data-region=\"");
+        let (kind, at, prefix) = match (text, region) {
+            (Some(t), Some(r)) if t < r => ("text", t, "data-flow-block=\""),
+            (Some(_), Some(r)) => ("region", r, "data-region=\""),
+            (Some(t), None) => ("text", t, "data-flow-block=\""),
+            (None, Some(r)) => ("region", r, "data-region=\""),
+            (None, None) => break,
+        };
+        let tail = &rest[at + prefix.len()..];
+        let id: u32 = tail.split('"').next().unwrap().parse().unwrap();
+        refs.push((kind.to_owned(), id));
+        rest = tail;
+    }
+    refs
+}
+
+fn flow_body(flow: &[(String, u32)]) -> Vec<u8> {
+    serde_json::json!({
+        "flow": flow
+            .iter()
+            .map(|(kind, id)| {
+                if kind == "text" {
+                    serde_json::json!({"kind": "text", "block": id})
+                } else {
+                    serde_json::json!({"kind": "region", "region": id})
+                }
+            })
+            .collect::<Vec<_>>()
+    })
+    .to_string()
+    .into_bytes()
+}
+
+#[test]
+fn the_page_json_exposes_the_resolved_flow() {
+    let (_dir, mut editor) = flow_editor();
+    assert!(!page_flow(&mut editor).is_empty());
+}
+
+#[test]
+fn a_flow_put_reorders_the_page_and_the_preview() {
+    let (_dir, mut editor) = flow_editor();
+    let mut flow = page_flow(&mut editor);
+    flow.reverse();
+    let response = editor.respond("PUT", "/api/page/0/flow", &flow_body(&flow));
+    assert_eq!(
+        response.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+    assert_eq!(page_flow(&mut editor), flow);
+    assert_eq!(preview_refs(&mut editor), flow);
+}
+
+#[test]
+fn a_flow_with_duplicate_or_unknown_refs_is_rejected() {
+    let (_dir, mut editor) = flow_editor();
+    let flow = page_flow(&mut editor);
+    let text_id = flow
+        .iter()
+        .find(|(kind, _)| kind == "text")
+        .map(|(_, id)| *id)
+        .unwrap();
+    let duplicate = serde_json::json!({
+        "flow": [
+            {"kind": "text", "block": text_id},
+            {"kind": "text", "block": text_id}
+        ]
+    });
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/flow", duplicate.to_string().as_bytes())
+            .status,
+        400
+    );
+    let unknown = br#"{"flow":[{"kind":"region","region":999}]}"#;
+    assert_eq!(
+        editor.respond("PUT", "/api/page/0/flow", unknown).status,
+        400
+    );
+}
+
+#[test]
+fn a_region_edit_after_a_drag_keeps_the_order() {
+    let (_dir, mut editor) = flow_editor();
+    let mut flow = page_flow(&mut editor);
+    flow.reverse();
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/flow", &flow_body(&flow))
+            .status,
+        200
+    );
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    let regions = page["regions"].to_string();
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/page/0/regions", regions.as_bytes())
+            .status,
+        200
+    );
+    assert_eq!(page_flow(&mut editor), flow);
+}
