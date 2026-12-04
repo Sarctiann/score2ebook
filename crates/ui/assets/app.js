@@ -282,6 +282,7 @@ async function boot() {
   window.onresize = () => {
     fitPage();
     applyViewport();
+    applyRowStacking();
   };
 
   $("sidebar-toggle").onclick = () => toggleSidebar();
@@ -1166,7 +1167,7 @@ function renderText() {
     heading("Not in flow", furniture.length);
     for (const block of furniture) {
       const row = document.createElement("div");
-      row.className = "text-block";
+      row.className = "text-block text-line-row";
       const kind = document.createElement("span");
       kind.className = "kind";
       kind.textContent = block.kind;
@@ -1183,7 +1184,7 @@ function renderText() {
     heading("Absorbed (inside the image)", absorbed.length);
     for (const block of absorbed) {
       const row = document.createElement("div");
-      row.className = "text-block";
+      row.className = "text-block text-line-row";
       const kind = document.createElement("span");
       kind.className = "kind";
       kind.textContent = block.kind;
@@ -1194,6 +1195,23 @@ function renderText() {
       box.append(row);
     }
   }
+
+  applyRowStacking();
+}
+
+function applyRowStacking() {
+  document
+    .querySelectorAll("#text .flow-row, #text .text-line-row")
+    .forEach((row) => {
+      const value = row.querySelector(".text-value");
+      if (!value) return;
+      row.classList.remove("stacked");
+      const style = getComputedStyle(value);
+      const lineHeight =
+        parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 13) * 1.4;
+      const height = value.getBoundingClientRect().height;
+      row.classList.toggle("stacked", height > lineHeight * 1.6);
+    });
 }
 
 function attachFlowHandle(row, handle) {

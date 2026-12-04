@@ -277,8 +277,13 @@ body.read-only #overlay { pointer-events: none; }
 .tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--border-soft); }
 .tab { padding: 10px; overflow: auto; }
 #text .text-block { border-bottom: 1px solid var(--border-soft); padding: 4px 0; }
-#text .flow-row { display: flex; align-items: flex-start; gap: 8px; }
-#text .flow-row .text-value { flex: 1; }
+#text .flow-row,
+#text .text-line-row { display: flex; align-items: flex-start; gap: 8px; }
+#text .flow-row .text-value,
+#text .text-line-row .text-value { flex: 1; min-width: 0; }
+#text .flow-row.stacked,
+#text .text-line-row.stacked { display: block; }
+#text .stacked .text-value { margin-top: 2px; }
 #text .flow-handle {
   flex: none; cursor: grab; user-select: none;
   -webkit-user-select: none;
