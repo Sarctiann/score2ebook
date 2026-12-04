@@ -61,44 +61,74 @@ pub fn parse_screen(query: &str) -> Option<Screen> {
 }
 
 /// Applies the matching rules in order. A step that narrows the candidates to
-/// exactly one display wins; an ambiguous set is never guessed.
+/// exactly one display wins; equal-size candidates are interchangeable. An
+/// ambiguous set of different sizes is never guessed.
 pub fn match_display(displays: &[Display], screen: Screen) -> Option<Display> {
-    let near = |a: f64, b: f64| (a - b).abs() <= 1.0;
-
-    let by_pixels: Vec<&Display> = displays
+    // Virtual displays (Sidecar, some projectors) report a zero size and cannot
+    // be drawn at real size.
+    let valid: Vec<Display> = displays
         .iter()
+        .copied()
+        .filter(|display| display.mm_w > 0.0 && display.mm_h > 0.0)
+        .collect();
+    if valid.is_empty() {
+        return None;
+    }
+
+    let near = |a: f64, b: f64| (a - b).abs() <= 1.0;
+    let same_size = |candidates: &[Display]| {
+        let first = candidates[0];
+        candidates.iter().all(|display| {
+            (display.mm_w - first.mm_w).abs() <= 0.5 && (display.mm_h - first.mm_h).abs() <= 0.5
+        })
+    };
+
+    let by_pixels: Vec<Display> = valid
+        .iter()
+        .copied()
         .filter(|display| {
             near(screen.width * screen.dpr, display.px_w as f64)
                 && near(screen.height * screen.dpr, display.px_h as f64)
         })
         .collect();
     if let [only] = by_pixels.as_slice() {
-        return Some(**only);
+        return Some(*only);
+    }
+    if !by_pixels.is_empty() && same_size(&by_pixels) {
+        return Some(by_pixels[0]);
     }
 
-    let by_points: Vec<&Display> = displays
+    let by_points: Vec<Display> = valid
         .iter()
+        .copied()
         .filter(|display| {
             near(screen.width, display.css_w as f64) && near(screen.height, display.css_h as f64)
         })
         .collect();
     if let [only] = by_points.as_slice() {
-        return Some(**only);
+        return Some(*only);
+    }
+    if !by_points.is_empty() && same_size(&by_points) {
+        return Some(by_points[0]);
     }
 
     let target = screen.width / screen.height;
-    let by_aspect: Vec<&Display> = displays
+    let by_aspect: Vec<Display> = valid
         .iter()
+        .copied()
         .filter(|display| {
             let candidate = display.css_w as f64 / display.css_h as f64;
             candidate > 0.0 && (target - candidate).abs() / candidate <= 0.005
         })
         .collect();
     if let [only] = by_aspect.as_slice() {
-        return Some(**only);
+        return Some(*only);
+    }
+    if !by_aspect.is_empty() && same_size(&by_aspect) {
+        return Some(by_aspect[0]);
     }
 
-    if let [only] = displays {
+    if let [only] = valid.as_slice() {
         return Some(*only);
     }
     None

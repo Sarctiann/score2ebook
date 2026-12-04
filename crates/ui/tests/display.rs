@@ -78,6 +78,39 @@ fn a_single_display_always_matches() {
 }
 
 #[test]
+fn a_display_without_a_physical_size_is_ignored() {
+    let virtual_display = Display {
+        mm_w: 0.0,
+        mm_h: 0.0,
+        px_w: 1352,
+        px_h: 878,
+        css_w: 1352,
+        css_h: 878,
+    };
+    let screen = Screen {
+        width: 1352.0,
+        height: 878.0,
+        dpr: 1.0,
+    };
+    assert_eq!(
+        match_display(&[virtual_display, EXTERNAL], screen),
+        Some(EXTERNAL)
+    );
+    assert_eq!(match_display(&[virtual_display], screen), None);
+}
+
+#[test]
+fn identical_displays_resolve_to_the_shared_size() {
+    let twin = EXTERNAL;
+    let screen = Screen {
+        width: 1920.0,
+        height: 1080.0,
+        dpr: 1.0,
+    };
+    assert_eq!(match_display(&[EXTERNAL, twin], screen), Some(EXTERNAL));
+}
+
+#[test]
 fn the_screen_query_needs_all_three_values() {
     assert_eq!(
         parse_screen("w=1352&h=878&dpr=2"),
