@@ -599,6 +599,7 @@ async function selectPage(index) {
     }
 
     const image = $("page-image");
+    layoutPdfColumn();
     image.src = `/pdf/${index}.png`;
     if (image.complete) {
       fitPage();
@@ -644,13 +645,51 @@ function renderPreview() {
   applyViewport();
 }
 
+// Mirrors the 14px padding on both sides of `.pane`.
+const PAGE_PADDING = 28;
+// The EPUB pane never shrinks below this slice of the window.
+const MIN_PREVIEW_WIDTH = 320;
+
+/// Gives the PDF pane the width its page needs at full height, so the page is
+/// never narrowed by the column; the EPUB pane keeps the rest.
+function layoutPdfColumn() {
+  const main = document.querySelector("main");
+  const pane = main && main.querySelector(".pane");
+  if (!main || !pane) return;
+
+  const image = $("page-image");
+  const size = state.page && state.page.size;
+  const ratio =
+    image.naturalWidth && image.naturalHeight
+      ? image.naturalWidth / image.naturalHeight
+      : size && size[1]
+        ? size[0] / size[1]
+        : null;
+  if (!ratio) return;
+
+  const available = Math.max(1, pane.clientHeight - PAGE_PADDING);
+  // Landscape pages and narrow windows stop growing here so the preview keeps
+  // a usable slice; the page is then width-limited, never cropped.
+  const max = Math.max(
+    PAGE_PADDING + 1,
+    main.clientWidth - Math.max(MIN_PREVIEW_WIDTH, main.clientWidth * 0.3)
+  );
+  const width = clamp(
+    Math.ceil(ratio * available) + PAGE_PADDING,
+    PAGE_PADDING + 1,
+    max
+  );
+  main.style.setProperty("--pdf-column", `${width}px`);
+}
+
 /// Fits the whole PDF page inside the left column, preserving its aspect.
 function fitPage() {
+  layoutPdfColumn();
   const image = $("page-image");
   if (!image.naturalWidth || !image.naturalHeight) return;
   const pane = image.closest(".pane");
-  const availableWidth = Math.max(1, pane.clientWidth - 28);
-  const availableHeight = Math.max(1, pane.clientHeight - 28);
+  const availableWidth = Math.max(1, pane.clientWidth - PAGE_PADDING);
+  const availableHeight = Math.max(1, pane.clientHeight - PAGE_PADDING);
   const scale = Math.min(
     availableWidth / image.naturalWidth,
     availableHeight / image.naturalHeight
@@ -658,6 +697,8 @@ function fitPage() {
   const wrap = $("page-wrap");
   wrap.style.width = `${Math.round(image.naturalWidth * scale)}px`;
   wrap.style.height = `${Math.round(image.naturalHeight * scale)}px`;
+  // The column resize shrank the EPUB pane: keep the preview fitted.
+  if (state.meta?.presets?.length) applyViewport();
 }
 
 function updateOrientationButton() {

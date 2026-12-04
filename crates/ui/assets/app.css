@@ -116,7 +116,8 @@ input {
 }
 #workspace { flex: 1; display: flex; min-height: 0; position: relative; }
 main {
-  flex: 1; display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 58%);
+  flex: 1; display: grid;
+  grid-template-columns: minmax(0, var(--pdf-column, 42%)) minmax(0, 1fr);
   min-height: 0; margin-left: 40px; position: relative;
 }
 .pane {
@@ -144,7 +145,7 @@ body.adding #page-image { cursor: crosshair; }
 }
 
 .split-action {
-  position: absolute; left: 42%; top: 50%; transform: translate(-50%, -50%);
+  position: absolute; left: var(--pdf-column, 42%); top: 50%; transform: translate(-50%, -50%);
   width: 34px; height: 34px; padding: 0; border-radius: 50%; z-index: 8;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--surface); border: 1px solid var(--border);
