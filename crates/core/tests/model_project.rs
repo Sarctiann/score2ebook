@@ -53,6 +53,7 @@ fn sample_document() -> Document {
             skew_deg: 0.0,
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
+            flow: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -306,4 +307,39 @@ fn old_projects_get_unique_block_ids_on_load() {
     let ids: Vec<u32> = project.doc.pages[0].text.iter().map(|b| b.id).collect();
     assert!(ids.iter().all(|id| *id > 0), "{ids:?}");
     assert_ne!(ids[0], ids[1]);
+}
+
+#[test]
+fn a_page_flow_round_trips_and_old_projects_default_to_none() {
+    let mut doc = sample_document();
+    doc.pages[0].flow = Some(vec![
+        FlowRef::Text { block: 1 },
+        FlowRef::Region { region: 2 },
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = project_path(dir.path());
+    Project {
+        version: PROJECT_VERSION,
+        doc,
+        settings: Default::default(),
+        ui: Default::default(),
+    }
+    .save(&path)
+    .unwrap();
+    let back = Project::load(&path).unwrap();
+    assert_eq!(back.doc.pages[0].flow.as_ref().unwrap().len(), 2);
+
+    let old = dir.path().join("old.json");
+    std::fs::write(
+        &old,
+        r#"{
+          "version": 1,
+          "doc": {"source": "", "meta": {"title": "T", "author": null}, "pages": [{
+            "index": 0, "size": [595.0, 842.0], "kind": "vector", "columns": [],
+            "text": [], "systems": [], "regions": [], "absorbed_blocks": 0
+          }]}
+        }"#,
+    )
+    .unwrap();
+    assert!(Project::load(&old).unwrap().doc.pages[0].flow.is_none());
 }

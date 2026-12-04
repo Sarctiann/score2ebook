@@ -77,6 +77,7 @@ fn repeated_headings_do_not_become_chapters() {
         skew_deg: 0.0,
         findings: Vec::new(),
         review: score2ebook_core::model::ReviewStatus::Pending,
+        flow: None,
     };
 
     let doc = Document {
@@ -149,6 +150,7 @@ fn build_epub_splits_at_marks_and_keeps_front_matter() {
         skew_deg: 0.0,
         findings: Vec::new(),
         review: score2ebook_core::model::ReviewStatus::Pending,
+        flow: None,
     };
 
     let doc = Document {
@@ -220,6 +222,7 @@ fn a_mark_on_page_zero_titles_the_first_chapter() {
             skew_deg: 0.0,
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
+            flow: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -271,6 +274,7 @@ fn running_headers_never_reach_the_epub() {
             skew_deg: 0.0,
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
+            flow: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,

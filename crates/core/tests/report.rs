@@ -45,6 +45,7 @@ fn document(text: Vec<TextBlock>, regions: Vec<Region>) -> Document {
             skew_deg: 0.0,
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
+            flow: None,
         }],
         chapters: Vec::<ChapterMark>::new(),
     }

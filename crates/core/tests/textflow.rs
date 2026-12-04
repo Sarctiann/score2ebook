@@ -3,13 +3,17 @@ mod common;
 use std::path::Path;
 
 use score2ebook_core::columns::detect_columns;
-use score2ebook_core::model::{BlockKind, Rect, Region, RegionKind, RegionSource, TextBlock};
+use score2ebook_core::model::{
+    BlockKind, FlowRef, Rect, Region, RegionKind, RegionSource, TextBlock,
+};
 use score2ebook_core::pdf::{PdfDoc, Word};
 use score2ebook_core::raster::page_raster;
 use score2ebook_core::regions::{attach_captions, build_regions};
 use score2ebook_core::staves::find_staves;
 use score2ebook_core::systems::group_systems;
-use score2ebook_core::textflow::{absorb, anchor_figures, build_blocks, order, FlowItem};
+use score2ebook_core::textflow::{
+    absorb, anchor_figures, build_blocks, order, resolve_flow, FlowItem,
+};
 
 struct Page {
     blocks: Vec<TextBlock>,
@@ -632,4 +636,65 @@ fn build_blocks_assigns_unique_positive_ids() {
     assert!(ids.iter().all(|id| *id > 0), "{ids:?}");
     let unique: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(unique.len(), ids.len(), "{ids:?}");
+}
+
+fn flow_block(id: u32, text: &str, y0: f32) -> TextBlock {
+    TextBlock {
+        id,
+        rect: Rect::new(40.0, y0, 200.0, y0 + 10.0),
+        text: text.to_owned(),
+        kind: BlockKind::Prose,
+    }
+}
+
+#[test]
+fn a_saved_flow_is_honored() {
+    let blocks = vec![
+        flow_block(1, "first", 100.0),
+        flow_block(2, "second", 120.0),
+    ];
+    let saved = vec![FlowRef::Text { block: 2 }, FlowRef::Text { block: 1 }];
+    let flow = resolve_flow(&blocks, &[], &[0, 1], Some(&saved));
+    assert_eq!(
+        flow,
+        vec![FlowItem::Text { block: 1 }, FlowItem::Text { block: 0 }]
+    );
+}
+
+#[test]
+fn a_missing_block_is_merged_at_its_derived_position() {
+    let blocks = vec![
+        flow_block(1, "a", 100.0),
+        flow_block(2, "b", 120.0),
+        flow_block(3, "c", 140.0),
+    ];
+    let saved = vec![FlowRef::Text { block: 3 }, FlowRef::Text { block: 1 }];
+    let flow = resolve_flow(&blocks, &[], &[0, 1, 2], Some(&saved));
+    assert_eq!(
+        flow,
+        vec![
+            FlowItem::Text { block: 2 },
+            FlowItem::Text { block: 0 },
+            FlowItem::Text { block: 1 },
+        ]
+    );
+}
+
+#[test]
+fn a_ref_to_a_deleted_region_is_skipped() {
+    let blocks = vec![flow_block(1, "a", 100.0)];
+    let saved = vec![FlowRef::Region { region: 99 }, FlowRef::Text { block: 1 }];
+    assert_eq!(
+        resolve_flow(&blocks, &[], &[0], Some(&saved)),
+        vec![FlowItem::Text { block: 0 }]
+    );
+}
+
+#[test]
+fn running_headers_are_not_content_flow() {
+    let mut header = flow_block(1, "T E O R I A", 20.0);
+    header.kind = BlockKind::RunningHeader;
+    let blocks = vec![header, flow_block(2, "body", 100.0)];
+    let flow = resolve_flow(&blocks, &[], &[0, 1], None);
+    assert_eq!(flow, vec![FlowItem::Text { block: 1 }]);
 }

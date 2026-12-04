@@ -201,7 +201,10 @@ pub fn attach_drop_cap(page: &mut Page, raster: &Raster) {
             continue;
         }
 
-        let first_y = inside.iter().map(|rect| rect.y0).fold(f32::INFINITY, f32::min);
+        let first_y = inside
+            .iter()
+            .map(|rect| rect.y0)
+            .fold(f32::INFINITY, f32::min);
         let glyph = components.iter().find(|component| {
             let rect = **component;
             rect.y0 <= first_y + h
@@ -293,7 +296,11 @@ pub fn attach_invariants(pages: &mut [Page]) {
             });
         }
 
-        if let Some(system) = page.systems.iter().find(|system| system.angle_deg.abs() > 1.0) {
+        if let Some(system) = page
+            .systems
+            .iter()
+            .find(|system| system.angle_deg.abs() > 1.0)
+        {
             page.findings.push(Finding {
                 kind: FindingKind::AngleSpread,
                 detail: format!("system angle {:.2}°", system.angle_deg),

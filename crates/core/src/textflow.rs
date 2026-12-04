@@ -1,7 +1,7 @@
 //! Text: blocks, reading order, absorption into score regions and figure
 //! anchoring.
 
-use crate::model::{BlockKind, Rect, Region, RegionKind, TextBlock};
+use crate::model::{BlockKind, FlowRef, Rect, Region, RegionKind, TextBlock};
 use crate::pdf::Word;
 
 /// Where a figure lands relative to the prose.
@@ -471,6 +471,71 @@ pub fn anchor_figures(blocks: &[TextBlock], order: &[usize], regions: &[Region])
                 region: region_index,
             },
         );
+    }
+
+    flow
+}
+
+/// Turn the saved page flow into the items the preview and the EPUB render.
+///
+/// `None` keeps the derived order. `Some` maps refs by id, drops duplicates and
+/// stale refs, and merges any item the saved list misses at its derived
+/// position, so edits never lose content. Running headers are furniture and
+/// never enter the content flow.
+pub fn resolve_flow(
+    blocks: &[TextBlock],
+    regions: &[Region],
+    order: &[usize],
+    saved: Option<&[FlowRef]>,
+) -> Vec<FlowItem> {
+    let derived: Vec<FlowItem> = anchor_figures(blocks, order, regions)
+        .into_iter()
+        .filter(|item| match item {
+            FlowItem::Text { block } => blocks[*block].kind != BlockKind::RunningHeader,
+            FlowItem::Figure { .. } => true,
+        })
+        .collect();
+
+    let Some(saved) = saved else {
+        return derived;
+    };
+
+    let mut flow: Vec<FlowItem> = Vec::new();
+    for reference in saved {
+        let item = match *reference {
+            FlowRef::Text { block } => blocks
+                .iter()
+                .position(|candidate| candidate.id == block)
+                .map(|index| FlowItem::Text { block: index }),
+            FlowRef::Region { region } => regions
+                .iter()
+                .position(|candidate| candidate.id == region)
+                .map(|index| FlowItem::Figure { region: index }),
+        };
+        if let Some(item) = item {
+            let running_header = matches!(item, FlowItem::Text { block } if blocks[block].kind == BlockKind::RunningHeader);
+            if !running_header && !flow.contains(&item) {
+                flow.push(item);
+            }
+        }
+    }
+
+    for (index, item) in derived.iter().enumerate() {
+        if flow.contains(item) {
+            continue;
+        }
+        let insert_at = derived[..index]
+            .iter()
+            .rev()
+            .find_map(|previous| flow.iter().position(|candidate| candidate == previous))
+            .map(|position| position + 1)
+            .or_else(|| {
+                derived[index + 1..]
+                    .iter()
+                    .find_map(|next| flow.iter().position(|candidate| candidate == next))
+            })
+            .unwrap_or(flow.len());
+        flow.insert(insert_at, *item);
     }
 
     flow

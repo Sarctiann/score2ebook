@@ -542,10 +542,12 @@ fn the_review_list_has_one_entry_per_page_with_all_its_findings() {
     std::fs::copy(fixture.path(), &pdf_path).unwrap();
     let pdf = PdfDoc::open(&pdf_path).unwrap();
     let mut doc = detect_pages(&pdf, &Options::default(), None).unwrap();
-    doc.pages[0].findings.push(score2ebook_core::model::Finding {
-        kind: score2ebook_core::model::FindingKind::ZeroRegions,
-        detail: "1 system but no regions".to_owned(),
-    });
+    doc.pages[0]
+        .findings
+        .push(score2ebook_core::model::Finding {
+            kind: score2ebook_core::model::FindingKind::ZeroRegions,
+            detail: "1 system but no regions".to_owned(),
+        });
     let mut editor = Editor::new(
         pdf,
         doc,

@@ -224,6 +224,7 @@ fn semantic_blocks_render_as_semantic_html() {
             skew_deg: 0.0,
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
+            flow: None,
         }],
         chapters: Vec::new(),
     };
@@ -240,4 +241,45 @@ fn semantic_blocks_render_as_semantic_html() {
         "{html}"
     );
     assert!(html.contains("<p class=\"footnote\">pie</p>"), "{html}");
+}
+
+#[test]
+fn the_epub_follows_the_page_flow() {
+    use score2ebook_core::model::{
+        BlockKind, Document, FlowRef, Meta, Page, PageKind, ReviewStatus,
+    };
+
+    let mut first = semantic_block(BlockKind::Prose, "first");
+    first.id = 1;
+    let mut second = semantic_block(BlockKind::Prose, "second");
+    second.id = 2;
+    let doc = Document {
+        source: "synthetic".to_owned(),
+        meta: Meta {
+            title: "t".to_owned(),
+            author: None,
+        },
+        pages: vec![Page {
+            index: 0,
+            size: (595.0, 842.0),
+            kind: PageKind::Vector,
+            columns: Vec::new(),
+            text: vec![first, second],
+            systems: Vec::new(),
+            regions: Vec::new(),
+            absorbed_blocks: 0,
+            absorbed: Vec::new(),
+            skew_deg: 0.0,
+            findings: Vec::new(),
+            review: ReviewStatus::Pending,
+            flow: Some(vec![FlowRef::Text { block: 2 }, FlowRef::Text { block: 1 }]),
+        }],
+        chapters: Vec::new(),
+    };
+
+    let book = score2ebook_core::pipeline::build_epub(&doc, &[]).unwrap();
+    let html = score2ebook_core::epub::chapter_xhtml(&book.chapters[0]);
+    let second_at = html.find("second").unwrap();
+    let first_at = html.find("first").unwrap();
+    assert!(second_at < first_at, "{html}");
 }

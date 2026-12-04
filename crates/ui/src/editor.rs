@@ -20,7 +20,7 @@ use score2ebook_core::project::{Project, Settings, UiSettings, PROJECT_VERSION};
 use score2ebook_core::render::Image;
 use score2ebook_core::scan;
 use score2ebook_core::selection::PageSelection;
-use score2ebook_core::textflow::{absorb, anchor_figures, order, FlowItem};
+use score2ebook_core::textflow::{absorb, order, resolve_flow, FlowItem};
 use serde_json::json;
 
 use crate::http::{self, Response};
@@ -264,10 +264,11 @@ impl Editor {
         };
         let revision = self.revision(index);
         let order: Vec<usize> = (0..page.text.len()).collect();
+        let flow = resolve_flow(&page.text, &page.regions, &order, page.flow.as_deref());
         let mut body = String::new();
         let mut in_list = false;
 
-        for item in anchor_figures(&page.text, &order, &page.regions) {
+        for item in flow {
             match item {
                 FlowItem::Text { block: block_index } => {
                     let block = &page.text[block_index];

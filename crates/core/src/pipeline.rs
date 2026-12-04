@@ -23,7 +23,7 @@ use crate::systems::{
     group_systems_with_gap, merge_across_gutter, merge_short_systems, GROUP_GAP_STAFF_HEIGHTS,
     SCAN_GROUP_GAP_STAFF_HEIGHTS,
 };
-use crate::textflow::{absorb, anchor_figures, build_blocks, order, FlowItem};
+use crate::textflow::{absorb, build_blocks, order, resolve_flow, FlowItem};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Options {
@@ -212,6 +212,7 @@ pub fn detect_pages(
             skew_deg,
             findings: Vec::new(),
             review: crate::model::ReviewStatus::Pending,
+            flow: None,
         };
 
         // A book's first page is its cover: one image, never cropped text.
@@ -440,7 +441,8 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
         }
 
         let order: Vec<usize> = (0..page.text.len()).collect();
-        for item in anchor_figures(&page.text, &order, &page.regions) {
+        let flow = resolve_flow(&page.text, &page.regions, &order, page.flow.as_deref());
+        for item in flow {
             match item {
                 FlowItem::Text { block } => {
                     let block = &page.text[block];

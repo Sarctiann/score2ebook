@@ -179,6 +179,14 @@ pub struct Finding {
     pub detail: String,
 }
 
+/// A reference to one item of a page's content flow.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FlowRef {
+    Text { block: u32 },
+    Region { region: u32 },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub index: u32,
@@ -202,6 +210,9 @@ pub struct Page {
     /// Where the user is in the review queue for this page.
     #[serde(default)]
     pub review: ReviewStatus,
+    /// Explicit page flow; `None` uses the derived order.
+    #[serde(default)]
+    pub flow: Option<Vec<FlowRef>>,
 }
 
 /// Where a chapter starts and what its nav entry says.

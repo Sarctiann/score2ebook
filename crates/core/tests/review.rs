@@ -1,6 +1,4 @@
-use score2ebook_core::model::{
-    FindingKind, Page, PageKind, Rect, ReviewStatus, Staff, System,
-};
+use score2ebook_core::model::{FindingKind, Page, PageKind, Rect, ReviewStatus, Staff, System};
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages, Options};
 use score2ebook_core::review::attach_invariants;
@@ -32,6 +30,7 @@ fn page(systems: Vec<System>, regions: Vec<score2ebook_core::model::Region>) -> 
         skew_deg: 0.0,
         findings: Vec::new(),
         review: ReviewStatus::Pending,
+        flow: None,
     }
 }
 
@@ -193,7 +192,10 @@ fn lowercase_page() -> Page {
 fn a_tall_glyph_left_of_a_lowercase_block_is_a_drop_cap_finding() {
     let mut p = lowercase_page();
     score2ebook_core::review::attach_drop_cap(&mut p, &raster_with_drop_cap(true));
-    assert!(p.findings.iter().any(|f| f.kind == FindingKind::MissingDropCap));
+    assert!(p
+        .findings
+        .iter()
+        .any(|f| f.kind == FindingKind::MissingDropCap));
 }
 
 #[test]

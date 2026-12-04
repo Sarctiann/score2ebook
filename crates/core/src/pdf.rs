@@ -11,9 +11,7 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use mupdf::pdf::{PdfDocument, PdfPage};
-use mupdf::{
-    ColorParams, Colorspace, Device, Image, Matrix, NativeDevice, TextExtractOptions,
-};
+use mupdf::{ColorParams, Colorspace, Device, Image, Matrix, NativeDevice, TextExtractOptions};
 
 use crate::model::Rect;
 

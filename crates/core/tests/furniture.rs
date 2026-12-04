@@ -15,6 +15,7 @@ fn page(index: u32, blocks: Vec<TextBlock>) -> Page {
         skew_deg: 0.0,
         findings: Vec::new(),
         review: score2ebook_core::model::ReviewStatus::Pending,
+        flow: None,
     }
 }
 
