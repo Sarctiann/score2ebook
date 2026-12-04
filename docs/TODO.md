@@ -7,16 +7,14 @@ where it is specified.
 
 ## Where to continue
 
-1. Work through the **Review** tab's findings on both target books: draw the
-   missing figures, fix the flagged text and mark each page resolved.
-2. Start screen and `.S2E` support in `s2eUI`, so the desktop app opens a
+1. Start screen and `.S2E` support in `s2eUI`, so the desktop app opens a
    bundle without the CLI.
-3. Crop geometry: fourteen pages still flag a crop that clips a text block, and
+2. Crop geometry: fourteen pages still flag a crop that clips a text block, and
    the margins are still ad-hoc. Parameterise them per book.
-4. Scanned quality: low-contrast systems and the OCR model choice.
-5. Finding kinds for the failures that are still invisible, plus the index and
+3. Scanned quality: low-contrast systems and the OCR model choice.
+4. Finding kinds for the failures that are still invisible, plus the index and
    chapter checks.
-6. Web deployment, region split/merge, side text and capture UX.
+5. Web deployment, region split/merge, side text and capture UX.
 
 ## Conversion performance
 
@@ -114,9 +112,12 @@ use it for the checks above instead of loading the EPUB on the device.
 
 ## App — left for later
 
-- [ ] Start screen for the editor: pick the source PDF or `.S2E` bundle, the
-      page range and the destination inside the app instead of relying on the
-      CLI's `--pages`, `--project` and `--out`.
+- [ ] Start screen for the editor: pick the source (PDF or `.S2E` bundle), the
+      page range, and the paths — source PDF, project JSON and output EPUB/CBZ —
+      inside the app instead of relying on the CLI's `--pages`, `--project` and
+      `--out`. Today `s2eUI` asks for the PDF and the output, and derives the
+      project path from the output (`<output>.score2ebook.json`); the project
+      path must be selectable, with defaults next to the source.
 - [ ] Region split/merge and manual system assignment in the editor.
 - [ ] Side text: move absorbed notation blocks back into the text flow and vice
       versa; edit chords, lyrics and instrument names.
