@@ -145,11 +145,21 @@ discards manual edits and review state with a warning.
 
 A project can also be one portable file: `book.S2E` is a ZIP with
 `manifest.json`, the source `source.pdf` and `project.json`, including the
-preview and UI choices. `s2e edit`, `s2e preview` and `s2e convert` accept it
-wherever they accept a PDF. Edits keep autosaving the extracted working copy;
-the disk button (with a dot when there are unsaved bundle changes) rewrites the
-ZIP, and Export writes it too. `s2eUI` still asks for a PDF; it does not open
-`.S2E` bundles yet.
+preview and UI choices. `s2e edit`, `s2e preview`, `s2e convert` and `s2eUI`
+accept it wherever they accept a PDF. Edits keep autosaving the extracted
+working copy; the disk button (with a dot when there are unsaved bundle changes)
+rewrites the ZIP, and Export writes it too.
+
+Pack an existing project without opening the editor:
+
+```bash
+s2e bundle book.pdf --project book.score2ebook.json --reuse --out book.S2E
+```
+
+Without `--reuse` the command detects the pages, writes the project JSON and
+then packs both; `--pages` limits the detected pages. `--project` defaults to
+the PDF's sidecar and `--out` must end in `.s2e`.
+
 The desktop version is `s2eUI`; see Distributables.
 
 ## Distributables
@@ -157,14 +167,19 @@ The desktop version is `s2eUI`; see Distributables.
 Two artifacts share the same engine:
 
 - **`s2e` (CLI).** `cargo build --release -p s2e` writes
-  `target/release/s2e`. `s2e --help` lists **convert**, **edit**, **gui** and
-  **preview**.
+  `target/release/s2e`. `s2e --help` lists **convert**, **edit**, **gui**,
+  **bundle** and **preview**.
 - **`s2eUI` (desktop app).** `bunx tauri build` writes `s2eUI.app` under the
   Cargo target's `release/bundle/macos/`. `s2e gui [pdf] [out]` launches it;
-  the launcher looks next to the CLI and in `/Applications`. With no paths the
-  app asks for the source PDF and the destination; the destination extension
-  chooses EPUB (`.epub`) or CBZ (`.cbz`). The project is written next to the
-  destination, and the app opens the same editor.
+  the launcher looks next to the CLI and in `/Applications`. With no paths it
+  shows the start screen: source PDF or `.S2E`, page range, project JSON and
+  output. The project and output default next to the source; the output's
+  extension chooses EPUB (`.epub`) or CBZ (`.cbz`). A bundle carries its own
+  project and pages, so those fields are disabled for it.
+- **Direct launch.** `s2eUI book.pdf book.epub` (or `s2e gui book.pdf
+  book.epub`) skips the start screen and opens the editor; `s2eUI book.S2E
+  book.epub` does the same for a bundle. With one path the start screen opens
+  prefilled.
 
 Both read and write the same project format, so a book converted with the CLI
 can be edited in `s2eUI` and vice versa. The first launch on a 500-page book
