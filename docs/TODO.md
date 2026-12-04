@@ -122,3 +122,5 @@ use it for the checks above instead of loading the EPUB on the device.
 - [ ] Side text: move absorbed notation blocks back into the text flow and vice
       versa; edit chords, lyrics and instrument names.
 - [ ] Capture/scanning UX (the way the user wants to tune it later).
+- [ ] Read the display's physical size on Windows (EDID) and X11 (`xrandr`).
+      Wayland and a remote web client keep the estimated size until then.

@@ -60,9 +60,12 @@ both.
 `s2e preview` serves a local, read-only page with the PDF page on the left and
 the EPUB content it produced on the right, scrolled to that page. Device
 buttons switch between 6", 7" and 10" viewports, portrait or landscape. The
-result opens fitted to the pane; the expand button switches to the device's
-real size (its diagonal, at CSS 96 dpi), and when that does not fit a badge
-reports the percentage instead of silently shrinking it.
+result opens fitted to the pane and the badge reports its share of the real size;
+the expand button switches to the device's real size, computed from the display's
+physical size read by the local server, and an oversized frame scrolls instead of
+shrinking. If the system cannot report the display, the badge says the size is
+estimated at 96 dpi. The preview re-measures when the window moves to another
+display or the zoom changes.
 
 ```bash
 cargo run --release -p s2e -- preview book.pdf --pages 100-125
