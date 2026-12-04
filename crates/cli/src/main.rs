@@ -3,6 +3,7 @@ use std::process::ExitCode;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
+use score2ebook_core::bundle::write_bundle;
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::write_epub;
 use score2ebook_core::model::{ColorMode, Document};
@@ -54,6 +55,30 @@ enum Command {
         color_mode: Option<ColorArg>,
         #[arg(long)]
         report: Option<PathBuf>,
+    },
+    /// Pack a PDF and its project into a .S2E bundle.
+    Bundle {
+        #[arg(value_name = "PDF")]
+        pdf: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        /// Project JSON to pack; defaults to the PDF's sidecar.
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Reuse the JSON project instead of detecting again.
+        #[arg(long)]
+        reuse: bool,
+        /// Detect only these physical pages, e.g. 1-10 or 12,40,45-48.
+        #[arg(long)]
+        pages: Option<String>,
+        #[arg(long)]
+        dpi: Option<f32>,
+        #[arg(long)]
+        target_width: Option<u32>,
+        #[arg(long)]
+        screen_height: Option<u32>,
+        #[arg(long, value_enum)]
+        color_mode: Option<ColorArg>,
     },
     /// Open the local review editor for a PDF or a .S2E project bundle.
     Edit {
@@ -168,6 +193,27 @@ fn run() -> Result<()> {
             pages,
             color_mode,
             report_path,
+        ),
+        Command::Bundle {
+            pdf,
+            out,
+            project,
+            reuse,
+            pages,
+            dpi,
+            target_width,
+            screen_height,
+            color_mode,
+        } => bundle(
+            pdf,
+            out,
+            project,
+            reuse,
+            pages,
+            dpi,
+            target_width,
+            screen_height,
+            color_mode,
         ),
         Command::Edit {
             pdf,
@@ -318,6 +364,77 @@ fn convert(
     }
 
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bundle(
+    pdf_path: PathBuf,
+    out: PathBuf,
+    project_path: Option<PathBuf>,
+    reuse: bool,
+    pages: Option<String>,
+    dpi: Option<f32>,
+    target_width: Option<u32>,
+    screen_height: Option<u32>,
+    color_mode: Option<ColorArg>,
+) -> Result<()> {
+    if is_bundle(&pdf_path) {
+        bail!("{} is already a .S2E bundle", pdf_path.display());
+    }
+    if !out
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("s2e"))
+    {
+        bail!("--out must end in .s2e");
+    }
+
+    let project_path = project_path.unwrap_or_else(|| pdf_path.with_extension("score2ebook.json"));
+    let selection = pages.as_deref().map(PageSelection::parse).transpose()?;
+    let reusing = reuse && project_path.exists();
+    if reusing && selection.is_some() {
+        eprintln!("note: --pages is ignored with --reuse");
+    }
+
+    let reused = if reusing {
+        Some(Project::load(&project_path)?)
+    } else {
+        None
+    };
+    let mut settings = reused
+        .as_ref()
+        .map_or_else(Settings::load_default, |project| project.settings.clone());
+    if let Some(value) = dpi {
+        settings.dpi = value;
+    }
+    if let Some(value) = target_width {
+        settings.target_width_px = value;
+    }
+    if let Some(value) = screen_height {
+        settings.screen_px_height = value;
+    }
+    if let Some(mode) = color_mode {
+        settings.color_mode = mode.into();
+    }
+
+    let pdf = PdfDoc::open(&pdf_path)?;
+    let (mut document, ui) = match reused {
+        Some(project) => (project.doc, project.ui),
+        None => (
+            detect_pages(&pdf, &settings.to_options(), selection.as_ref())?,
+            Default::default(),
+        ),
+    };
+    fill_metadata(&mut document, &pdf_path);
+
+    let project = Project {
+        version: PROJECT_VERSION,
+        doc: document,
+        settings,
+        ui,
+    };
+    project.save(&project_path)?;
+    let bytes = std::fs::read(&pdf_path)?;
+    write_bundle(&out, &bytes, &project)
 }
 
 #[allow(clippy::too_many_arguments)]

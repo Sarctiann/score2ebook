@@ -19,7 +19,7 @@ fn help_lists_every_operation() {
         .unwrap();
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
-    for operation in ["convert", "edit", "preview", "gui"] {
+    for operation in ["convert", "edit", "preview", "gui", "bundle"] {
         assert!(help.contains(operation), "missing {operation}:\n{help}");
     }
 }
@@ -495,6 +495,125 @@ fn convert_accepts_a_bundle() {
         .unwrap();
     assert!(status.success());
     assert!(out.metadata().unwrap().len() > 1000);
+}
+
+#[test]
+fn bundle_packs_the_project_and_the_pdf() {
+    use score2ebook_core::bundle::read_bundle;
+
+    let (dir, pdf) = write_fixture_to_dir();
+    let project_path = dir.path().join("book.json");
+    let base = dir.path().join("base.epub");
+    assert!(std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "convert",
+            pdf.to_str().unwrap(),
+            "--out",
+            base.to_str().unwrap(),
+            "--project",
+            project_path.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap()
+        .success());
+
+    let bundle = dir.path().join("book.S2E");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "bundle",
+            pdf.to_str().unwrap(),
+            "--project",
+            project_path.to_str().unwrap(),
+            "--reuse",
+            "--out",
+            bundle.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let (pdf_bytes, project) = read_bundle(&bundle).unwrap();
+    assert_eq!(pdf_bytes, std::fs::read(&pdf).unwrap());
+    assert_eq!(
+        project,
+        score2ebook_core::project::Project::load(&project_path).unwrap()
+    );
+}
+
+#[test]
+fn bundle_detects_when_not_reusing() {
+    use score2ebook_core::bundle::read_bundle;
+
+    let (dir, pdf) = write_fixture_to_dir();
+    let bundle = dir.path().join("book.S2E");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "bundle",
+            pdf.to_str().unwrap(),
+            "--out",
+            bundle.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let (_, project) = read_bundle(&bundle).unwrap();
+    assert!(!project.doc.pages.is_empty());
+    assert!(pdf.with_extension("score2ebook.json").exists());
+}
+
+#[test]
+fn bundle_rejects_a_non_s2e_output() {
+    let (dir, pdf) = write_fixture_to_dir();
+    let out = dir.path().join("book.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "bundle",
+            pdf.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains(".s2e"));
+}
+
+#[test]
+fn bundle_rejects_a_bundle_source() {
+    use score2ebook_core::bundle::write_bundle;
+    use score2ebook_core::model::{Document, Meta};
+    use score2ebook_core::project::{Project, PROJECT_VERSION};
+
+    let (dir, pdf) = write_fixture_to_dir();
+    let bundle = dir.path().join("book.S2E");
+    let project = Project {
+        version: PROJECT_VERSION,
+        doc: Document {
+            source: "book.pdf".to_owned(),
+            meta: Meta {
+                title: "Synthetic".to_owned(),
+                author: None,
+            },
+            pages: Vec::new(),
+            chapters: Vec::new(),
+        },
+        settings: Default::default(),
+        ui: Default::default(),
+    };
+    write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();
+
+    let out = dir.path().join("copy.S2E");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "bundle",
+            bundle.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("already"));
 }
 
 #[test]
