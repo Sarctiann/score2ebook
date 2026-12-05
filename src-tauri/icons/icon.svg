@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   width="1024"
+   height="1024"
+   viewBox="0 0 1024 1024"
+   version="1.1"
+   id="svg270"
+   sodipodi:docname="icon.svg"
+   inkscape:version="1.2.2 (b0a84865, 2022-12-01)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview272"
+     pagecolor="#505050"
+     bordercolor="#ffffff"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="1"
+     inkscape:deskcolor="#505050"
+     showgrid="false"
+     inkscape:zoom="0.2206256"
+     inkscape:cx="337.67614"
+     inkscape:cy="505.38106"
+     inkscape:window-width="1352"
+     inkscape:window-height="820"
+     inkscape:window-x="0"
+     inkscape:window-y="103"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="g268" />
+  <defs
+     id="defs248">
+    <linearGradient
+       id="cover"
+       x1="0"
+       y1="0"
+       x2="0"
+       y2="1">
+      <stop
+         offset="0"
+         stop-color="#2A547E"
+         id="stop233"
+         style="stop-color:#37699c;stop-opacity:1;" />
+      <stop
+         offset="0.40492958"
+         stop-color="#1B3A5B"
+         id="stop235" />
+      <stop
+         offset="1"
+         stop-color="#0F2439"
+         id="stop237"
+         style="stop-color:#0b1a28;stop-opacity:1;" />
+    </linearGradient>
+    <linearGradient
+       id="pages"
+       x1="0"
+       y1="0"
+       x2="1024"
+       y2="1024"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         offset="0"
+         stop-color="#F7E7C4"
+         id="stop240" />
+      <stop
+         offset="1"
+         stop-color="#DFC08C"
+         id="stop242" />
+    </linearGradient>
+    <clipPath
+       id="tile">
+      <rect
+         width="1024"
+         height="1024"
+         rx="230"
+         id="rect245" />
+    </clipPath>
+  </defs>
+  <g
+     clip-path="url(#tile)"
+     id="g268">
+    <rect
+       width="1024"
+       height="1024"
+       fill="url(#pages)"
+       id="rect250"
+       style="fill:url(#pages)" />
+    <g
+       fill="none"
+       stroke="#6e675b"
+       stroke-width="5"
+       opacity="0.42"
+       id="g-pages-lines">
+      <path
+         d="M 979 -40 V 749 A 230 230 0 0 1 749 979 H -40"
+         id="path14" />
+      <path
+         d="M 994 -40 V 764 A 230 230 0 0 1 764 994 H -40"
+         id="path16" />
+      <path
+         d="M 1009 -40 V 779 A 230 230 0 0 1 779 1009 H -40"
+         id="path18" />
+    </g>
+    <path
+       d="M 110 -60 H 794 A 170 170 0 0 1 964 110 V 759 A 230 230 0 0 1 734 964 H 110 A 170 170 0 0 1 -60 794 V 110 A 170 170 0 0 1 110 -60 Z"
+       fill="url(#cover)"
+       id="path252"
+       style="stroke:#003b57;stroke-opacity:1;stroke-width:9;stroke-dasharray:none" />
+    <rect
+       x="95.284531"
+       y="-60"
+       width="13.714227"
+       height="1023.8183"
+       fill="#0b1a29"
+       opacity="0.45"
+       id="rect254"
+       style="stroke-width:0.954854;fill:#942525;fill-opacity:1" />
+    <rect
+       x="109"
+       y="-60"
+       width="5"
+       height="1024.004"
+       fill="#f6e4bc"
+       opacity="0.1"
+       id="rect256"
+       style="stroke-width:0.964838" />
+    <g
+       id="g2843"
+       transform="translate(70.85759,15.179969)">
+      <text
+         x="353.59058"
+         y="590.16852"
+         font-family="Georgia"
+         font-weight="bold"
+         font-size="461.197px"
+         fill="#f6e4bc"
+         text-anchor="middle"
+         id="text258"
+         style="stroke-width:1.17651"
+         transform="scale(0.99598349,1.0040327)">e</text>
+      <g
+         fill="#f6e4bc"
+         stroke="#f6e4bc"
+         id="g266"
+         transform="rotate(-7.8959454,666.58108,222.16339)">
+        <rect
+           x="611.0224"
+           y="151.57906"
+           width="25.158026"
+           height="423.43378"
+           stroke="none"
+           id="rect260"
+           style="stroke-width:1.05242"
+           ry="15.284282"
+           transform="matrix(0.99395622,-0.10977716,0.03557279,0.99936709,0,0)"
+           rx="12.579009" />
+        <path
+           d="m 634.72215,87.064859 c 13.24967,19.595961 36.88409,39.697221 45.30049,45.822431 45.11095,32.83047 11.8742,72.8437 91.10178,106.88129 -105.92573,-15.57329 -31.43911,-65.66531 -134.54028,-91.82361 0,0 -6.054,-56.024414 -1.86199,-60.880111 z"
+           stroke="none"
+           id="path262"
+           sodipodi:nodetypes="csccc"
+           style="stroke-width:0.969464" />
+        <ellipse
+           cx="570.71826"
+           cy="605.10803"
+           rx="96.832291"
+           ry="70.94371"
+           transform="matrix(0.986389,-0.16442853,-0.01183418,0.99992997,0,0)"
+           stroke="none"
+           id="ellipse264"
+           style="stroke-width:0.870192" />
+      </g>
+    </g>
+  </g>
+</svg>

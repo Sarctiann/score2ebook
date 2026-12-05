@@ -1,58 +1,73 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>s2e</title>
-  <script>
-    (function () {
-      if (new URLSearchParams(location.search).get("shell") === "tauri") {
-        document.documentElement.dataset.shell = "tauri";
-      }
-    })();
-  </script>
-  <link rel="icon" type="image/png" href="/assets/favicon.png">
-  <link rel="stylesheet" href="/assets/start.css">
-</head>
-<body>
-  <div class="titlebar" data-tauri-drag-region></div>
-  <main>
-    <h1>s2e</h1>
-    <p class="intro">
-      Choose a PDF or a <code>.S2E</code> bundle. The project and the book are
-      downloaded or saved on the first save or export.
-    </p>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>s2e</title>
+    <script>
+      (function () {
+        if (new URLSearchParams(location.search).get("shell") === "tauri") {
+          document.documentElement.dataset.shell = "tauri";
+        }
+      })();
+    </script>
+    <link rel="icon" type="image/png" href="/assets/favicon.png" />
+    <link rel="stylesheet" href="/assets/start.css" />
+  </head>
+  <body>
+    <div class="titlebar" data-tauri-drag-region></div>
+    <main>
+      <h1>s2e</h1>
+      <p class="intro">
+        Choose a <code>.PDF</code> or a <code>.S2E</code> bundle.
+      </p>
 
-    <div class="field">
-      <label for="source">Document or project</label>
-      <div class="row" id="file-row">
-        <input id="source" type="file" accept=".pdf,.s2e,.S2E,application/pdf">
+      <div class="field">
+        <label for="source">Document or project</label>
+        <div class="row" id="file-row">
+          <input
+            id="source"
+            type="file"
+            accept=".pdf,.s2e,.S2E,application/pdf"
+          />
+        </div>
+        <div class="row" id="native-row" hidden>
+          <span id="source-path" class="path">No document selected</span>
+          <button id="browse-source" type="button">Browse…</button>
+        </div>
+        <p id="kind" class="note"></p>
       </div>
-      <div class="row" id="native-row" hidden>
-        <span id="source-path" class="path">No document selected</span>
-        <button id="browse-source" type="button">Browse…</button>
-      </div>
-      <p id="kind" class="note"></p>
-    </div>
 
-    <div class="field">
-      <span class="field-label">Pages</span>
-      <div class="row range">
-        <label class="inline" for="pages-from">From</label>
-        <input id="pages-from" type="number" min="1" inputmode="numeric"
-               placeholder="first">
-        <label class="inline" for="pages-to">To</label>
-        <input id="pages-to" type="number" min="1" inputmode="numeric"
-               placeholder="last">
+      <div class="field">
+        <span class="field-label">Pages</span>
+        <div class="row range">
+          <label class="inline" for="pages-from">From</label>
+          <input
+            id="pages-from"
+            type="number"
+            min="1"
+            inputmode="numeric"
+            placeholder="first"
+          />
+          <label class="inline" for="pages-to">To</label>
+          <input
+            id="pages-to"
+            type="number"
+            min="1"
+            inputmode="numeric"
+            placeholder="last"
+          />
+        </div>
+        <p id="pages-note" class="note">
+          Leave both empty for the whole document.
+        </p>
       </div>
-      <p id="pages-note" class="note">Leave both empty for the whole document.</p>
-    </div>
 
-    <div class="actions">
-      <button id="open" class="primary" type="button">Open editor</button>
-      <span id="status" role="status"></span>
-    </div>
-  </main>
-  <script src="/assets/start.js"></script>
-</body>
+      <div class="actions">
+        <button id="open" class="primary" type="button">Open editor</button>
+        <span id="status" role="status"></span>
+      </div>
+    </main>
+    <script src="/assets/start.js"></script>
+  </body>
 </html>
