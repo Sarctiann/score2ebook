@@ -5,19 +5,15 @@ every item in a section is complete, delete the section. Specifications belong
 in `docs/superpowers/specs/`; this file only says what is still missing and
 where it is specified.
 
-## Known defects / polish
-
-- [ ] App: read the display's physical size on Windows (EDID) so the previews
-      show their real size there too; Linux reads `xrandr` and macOS
-      CoreGraphics already. Wayland and a remote web client keep the 96 dpi
-      estimate until they can be read.
-
 ## Manual acceptance
 
 - [ ] Read three chapters on the Bigme and spot-check the crops per chapter
       (narrow staves are included now; confirm the extra crops are music and
       not table rows). `s2e preview --pages ...` shows the PDF page and its
       EPUB content side by side.
+- [ ] Validate the real-size previews on Windows (WMI) and Linux (`xrandr`)
+      hardware; macOS is already verified. Wayland and a remote web client
+      stay estimated.
 
 ## Deferred — Web deployment (Railway)
 

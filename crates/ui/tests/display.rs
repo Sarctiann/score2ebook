@@ -157,3 +157,30 @@ HDMI-1 connected 2560x1440+1920+0 (normal left inverted right x axis y axis) 597
         ]
     );
 }
+
+#[test]
+fn parses_the_windows_wmi_lines() {
+    let text = "34 19 1920 1080\n60 34 2560 1440\nmalformed\n";
+    let displays = score2ebook_ui::display::parse_windows_displays(text);
+    assert_eq!(
+        displays,
+        vec![
+            Display {
+                mm_w: 340.0,
+                mm_h: 190.0,
+                px_w: 1920,
+                px_h: 1080,
+                css_w: 1920,
+                css_h: 1080,
+            },
+            Display {
+                mm_w: 600.0,
+                mm_h: 340.0,
+                px_w: 2560,
+                px_h: 1440,
+                css_w: 2560,
+                css_h: 1440,
+            },
+        ]
+    );
+}

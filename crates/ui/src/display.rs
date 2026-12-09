@@ -224,6 +224,38 @@ pub fn parse_xrandr(text: &str) -> Vec<Display> {
     displays
 }
 
+/// Parses the lines the Windows query prints: panel size in centimetres and
+/// the current mode, space separated (`34 19 1920 1080`). Malformed lines are
+/// skipped.
+pub fn parse_windows_displays(text: &str) -> Vec<Display> {
+    let mut displays = Vec::new();
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() != 4 {
+            continue;
+        }
+        let (Ok(cm_w), Ok(cm_h), Ok(px_w), Ok(px_h)) = (
+            fields[0].parse::<f64>(),
+            fields[1].parse::<f64>(),
+            fields[2].parse::<u32>(),
+            fields[3].parse::<u32>(),
+        ) else {
+            continue;
+        };
+        displays.push(Display {
+            mm_w: cm_w * 10.0,
+            mm_h: cm_h * 10.0,
+            px_w,
+            px_h,
+            // Windows does not report the scale factor; pixel and aspect
+            // matching still identify the panel when the browser applies one.
+            css_w: px_w,
+            css_h: px_h,
+        });
+    }
+    displays
+}
+
 /// Active displays; empty where the platform cannot report them.
 #[cfg(target_os = "linux")]
 pub fn active() -> Vec<Display> {
@@ -239,7 +271,40 @@ pub fn active() -> Vec<Display> {
 }
 
 /// Active displays; empty where the platform cannot report them.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+pub fn active() -> Vec<Display> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    // WmiMonitorBasicDisplayParams is the EDID panel size, per active monitor.
+    // Win32_VideoController carries the current mode of the primary adapter;
+    // with several monitors the resolution is the primary's, an approximation.
+    const SCRIPT: &str = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$video = Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution -gt 0 } | Select-Object -First 1
+if ($video) {
+  Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBasicDisplayParams | ForEach-Object {
+    if ($_.MaxHorizontalImageSize -gt 0 -and $_.MaxVerticalImageSize -gt 0) {
+      "$($_.MaxHorizontalImageSize) $($_.MaxVerticalImageSize) $($video.CurrentHorizontalResolution) $($video.CurrentVerticalResolution)"
+    }
+  }
+}
+"#;
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output();
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    parse_windows_displays(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Active displays; empty where the platform cannot report them.
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub fn active() -> Vec<Display> {
     Vec::new()
 }
