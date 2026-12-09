@@ -32,6 +32,7 @@ jobs:
             artifact: s2e-windows-x86_64
     runs-on: ${{ matrix.os }}
     env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
