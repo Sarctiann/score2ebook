@@ -1101,9 +1101,14 @@ function buildRegion(region) {
 
   const rotate = document.createElement("span");
   rotate.className = "handle h-rotate";
-  rotate.title = "Press `SHIFT` to adjust every rect in the page";
+  const rotateHint = "Press `SHIFT` to adjust every rect in the page";
+  rotate.dataset.tooltip = rotateHint;
+  rotate.setAttribute("aria-label", rotateHint);
+  rotate.addEventListener("mouseenter", (event) => showTooltip(rotateHint, event));
+  rotate.addEventListener("mouseleave", hideTooltip);
   rotate.addEventListener("pointerdown", (event) => {
     event.stopPropagation();
+    hideTooltip();
     startRotate(event, region, element);
   });
   rotate.addEventListener("dblclick", (event) => {
@@ -1124,6 +1129,25 @@ function buildRegion(region) {
     element.append(grip);
   }
   return element;
+}
+
+let tooltipTimer = null;
+
+function showTooltip(text, event) {
+  clearTimeout(tooltipTimer);
+  tooltipTimer = setTimeout(() => {
+    const tip = $("tooltip");
+    tip.textContent = text;
+    tip.hidden = false;
+    tip.style.left = `${event.clientX + 14}px`;
+    tip.style.top = `${event.clientY + 12}px`;
+  }, 200);
+}
+
+function hideTooltip() {
+  clearTimeout(tooltipTimer);
+  const tip = $("tooltip");
+  if (tip) tip.hidden = true;
 }
 
 function automaticAngle(region) {
