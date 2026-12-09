@@ -5,13 +5,6 @@ every item in a section is complete, delete the section. Specifications belong
 in `docs/superpowers/specs/`; this file only says what is still missing and
 where it is specified.
 
-## Editor
-
-
-
-- [ ] A manual region drawn over an existing score region duplicates the crop
-      and can scramble the flow order; reject or merge overlapping regions.
-
 ## Manual acceptance
 
 - [ ] Read three chapters on the Bigme and spot-check the crops per chapter
@@ -21,11 +14,6 @@ where it is specified.
 - [ ] Validate the real-size previews on Windows (WMI) and Linux (`xrandr`)
       hardware; macOS is already verified. Wayland and a remote web client
       stay estimated.
-
-## Releases
-
-- [ ] The release workflow only produced the source archives. Fix it so a tag
-      attaches the `s2e` binaries and the app bundles, then verify the run.
 
 ## Deferred — Web deployment (Railway)
 
