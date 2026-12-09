@@ -1101,7 +1101,7 @@ function buildRegion(region) {
 
   const rotate = document.createElement("span");
   rotate.className = "handle h-rotate";
-  rotate.title = "Drag horizontally to rotate the crop; double-click to reset";
+  rotate.title = "Press `SHIFT` to adjust every rect in the page";
   rotate.addEventListener("pointerdown", (event) => {
     event.stopPropagation();
     startRotate(event, region, element);
@@ -1137,14 +1137,23 @@ function automaticAngle(region) {
 
 function startRotate(event, region, element) {
   event.preventDefault();
+  const every = event.shiftKey;
+  const targets = every ? state.page.regions.slice() : [region];
   const base = region.angle_deg ?? automaticAngle(region);
   const start = point(event);
   const bubble = document.createElement("span");
   bubble.className = "angle-bubble";
   element.append(bubble);
   const show = (angle) => {
-    element.style.transform = `rotate(${-angle}deg)`;
-    bubble.textContent = `${angle.toFixed(1)}°`;
+    for (const target of targets) {
+      target.angle_deg = angle;
+      const box =
+        target === region
+          ? element
+          : document.querySelector(`.region[data-id="${target.id}"]`);
+      if (box) box.style.transform = `rotate(${-angle}deg)`;
+    }
+    bubble.textContent = `${angle.toFixed(1)}°${every ? " · all" : ""}`;
   };
   show(base);
   const onMove = (moveEvent) => {
@@ -1155,8 +1164,7 @@ function startRotate(event, region, element) {
     let angle = base + delta;
     angle = ((angle + 540) % 360) - 180;
     angle = Math.max(-15, Math.min(15, angle));
-    region.angle_deg = Math.round(angle * 10) / 10;
-    show(region.angle_deg);
+    show(Math.round(angle * 10) / 10);
   };
   const onUp = async () => {
     window.removeEventListener("pointermove", onMove);
@@ -1164,7 +1172,12 @@ function startRotate(event, region, element) {
     bubble.remove();
     await saveRegions();
     if (typeof region.angle_deg === "number") {
-      setStatus(`crop angle ${region.angle_deg.toFixed(1)}°`, "success");
+      setStatus(
+        every
+          ? `all crop angles set to ${region.angle_deg.toFixed(1)}°`
+          : `crop angle ${region.angle_deg.toFixed(1)}°`,
+        "success"
+      );
     } else {
       setStatus("crop angle reset", "success");
     }
