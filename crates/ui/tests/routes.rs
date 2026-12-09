@@ -99,3 +99,12 @@ fn a_preview_can_carry_the_project_ui_options() {
     assert_eq!(meta["ui"]["preset"], "7");
     assert_eq!(meta["ui"]["reading_theme"], "dark");
 }
+
+#[test]
+fn the_preview_meta_reports_the_build_version() {
+    let (_fixture, mut preview) = preview();
+    let meta: serde_json::Value =
+        serde_json::from_slice(&preview.respond("/api/meta").body).unwrap();
+    let version = meta["version"].as_str().expect("meta has a version");
+    assert!(version.starts_with('v'), "{version}");
+}

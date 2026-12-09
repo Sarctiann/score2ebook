@@ -5,6 +5,7 @@ pub mod editor;
 pub mod http;
 pub mod launcher;
 pub mod session;
+pub mod version;
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -130,6 +131,7 @@ pub fn meta_json_with_ui(doc: &Document, book: &EpubBook, ui: &UiSettings) -> se
         .collect();
 
     json!({
+        "version": env!("S2E_VERSION"),
         "pages": pages,
         "presets": presets_json(),
         "ui": ui,

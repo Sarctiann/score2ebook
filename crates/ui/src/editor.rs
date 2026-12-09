@@ -215,6 +215,7 @@ impl Editor {
             .count();
 
         json!({
+            "version": env!("S2E_VERSION"),
             "pages": pages,
             "unresolved": unresolved,
             "presets": presets_json(),

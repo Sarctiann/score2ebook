@@ -950,3 +950,12 @@ fn a_region_edit_after_a_drag_keeps_the_order() {
     );
     assert_eq!(page_flow(&mut editor), flow);
 }
+
+#[test]
+fn meta_reports_the_build_version() {
+    let (_dir, mut editor) = editor_without_paths();
+    let value: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    let version = value["version"].as_str().expect("meta has a version");
+    assert!(version.starts_with('v'), "{version}");
+}
