@@ -217,6 +217,131 @@ fn crop_target(rect: Rect, target_width_px: u32, native_dpi: f32) -> u32 {
         .round() as u32
 }
 
+/// Crops a region from a page rasterised once, sampling through a rotation
+/// about the region centre. Samples that fall outside the uncropped region are
+/// white, so a neighbour's ink cannot appear in the corners.
+pub fn crop_rotated_from_page(
+    page: &Gray8,
+    scale: f32,
+    rect: Rect,
+    angle_deg: f32,
+    target_width_px: u32,
+    native_dpi: f32,
+) -> Result<Gray8> {
+    let width = crop_target(rect, target_width_px, native_dpi);
+    let height = rotated_crop_height(rect, width);
+    let (sin, cos) = (-angle_deg).to_radians().sin_cos();
+    let (cx, cy) = rect.centre();
+    let mut data = vec![255u8; width as usize * height as usize];
+
+    for oy in 0..height {
+        for ox in 0..width {
+            let u = (ox as f32 + 0.5) / width as f32 * rect.width() - rect.width() / 2.0;
+            let v = (oy as f32 + 0.5) / height as f32 * rect.height() - rect.height() / 2.0;
+            let x = cx + u * cos - v * sin;
+            let y = cy + u * sin + v * cos;
+            if x < rect.x0 || x >= rect.x1 || y < rect.y0 || y >= rect.y1 {
+                continue;
+            }
+            if let Some(value) = sample_gray(page, x * scale - 0.5, y * scale - 0.5) {
+                data[(oy * width + ox) as usize] = value;
+            }
+        }
+    }
+
+    Ok(Gray8 {
+        width,
+        height,
+        data,
+    })
+}
+
+/// Colour twin of `crop_rotated_from_page`.
+pub fn crop_rotated_from_page_color(
+    page: &Rgb8,
+    scale: f32,
+    rect: Rect,
+    angle_deg: f32,
+    target_width_px: u32,
+    native_dpi: f32,
+) -> Result<Rgb8> {
+    let width = crop_target(rect, target_width_px, native_dpi);
+    let height = rotated_crop_height(rect, width);
+    let (sin, cos) = (-angle_deg).to_radians().sin_cos();
+    let (cx, cy) = rect.centre();
+    let mut data = vec![255u8; width as usize * height as usize * 3];
+
+    for oy in 0..height {
+        for ox in 0..width {
+            let u = (ox as f32 + 0.5) / width as f32 * rect.width() - rect.width() / 2.0;
+            let v = (oy as f32 + 0.5) / height as f32 * rect.height() - rect.height() / 2.0;
+            let x = cx + u * cos - v * sin;
+            let y = cy + u * sin + v * cos;
+            if x < rect.x0 || x >= rect.x1 || y < rect.y0 || y >= rect.y1 {
+                continue;
+            }
+            if let Some(rgb) = sample_rgb(page, x * scale - 0.5, y * scale - 0.5) {
+                let at = ((oy * width + ox) * 3) as usize;
+                data[at..at + 3].copy_from_slice(&rgb);
+            }
+        }
+    }
+
+    Ok(Rgb8 {
+        width,
+        height,
+        data,
+    })
+}
+
+fn rotated_crop_height(rect: Rect, width: u32) -> u32 {
+    ((rect.height() / rect.width().max(0.01)) * width as f32)
+        .round()
+        .max(1.0) as u32
+}
+
+fn sample_gray(page: &Gray8, x: f32, y: f32) -> Option<u8> {
+    if x < 0.0 || y < 0.0 || x > (page.width - 1) as f32 || y > (page.height - 1) as f32 {
+        return None;
+    }
+    let x0 = x.floor() as u32;
+    let y0 = y.floor() as u32;
+    let x1 = (x0 + 1).min(page.width - 1);
+    let y1 = (y0 + 1).min(page.height - 1);
+    let fx = x - x0 as f32;
+    let fy = y - y0 as f32;
+    let at = |x: u32, y: u32| page.data[(y * page.width + x) as usize] as f32;
+    let value = at(x0, y0) * (1.0 - fx) * (1.0 - fy)
+        + at(x1, y0) * fx * (1.0 - fy)
+        + at(x0, y1) * (1.0 - fx) * fy
+        + at(x1, y1) * fx * fy;
+    Some(value.clamp(0.0, 255.0) as u8)
+}
+
+fn sample_rgb(page: &Rgb8, x: f32, y: f32) -> Option<[u8; 3]> {
+    if x < 0.0 || y < 0.0 || x > (page.width - 1) as f32 || y > (page.height - 1) as f32 {
+        return None;
+    }
+    let x0 = x.floor() as u32;
+    let y0 = y.floor() as u32;
+    let x1 = (x0 + 1).min(page.width - 1);
+    let y1 = (y0 + 1).min(page.height - 1);
+    let fx = x - x0 as f32;
+    let fy = y - y0 as f32;
+    let at = |x: u32, y: u32| {
+        let index = ((y * page.width + x) * 3) as usize;
+        [page.data[index], page.data[index + 1], page.data[index + 2]]
+    };
+    let mix = |channel: usize| {
+        let value = at(x0, y0)[channel] as f32 * (1.0 - fx) * (1.0 - fy)
+            + at(x1, y0)[channel] as f32 * fx * (1.0 - fy)
+            + at(x0, y1)[channel] as f32 * (1.0 - fx) * fy
+            + at(x1, y1)[channel] as f32 * fx * fy;
+        value.clamp(0.0, 255.0) as u8
+    };
+    Some([mix(0), mix(1), mix(2)])
+}
+
 pub fn encode_png(img: &Gray8) -> Result<Vec<u8>> {
     let buffer = GrayImage::from_raw(img.width, img.height, img.data.clone())
         .context("crop dimensions do not match its pixel data")?;

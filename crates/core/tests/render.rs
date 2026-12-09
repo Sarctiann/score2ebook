@@ -3,11 +3,11 @@ mod common;
 use std::path::Path;
 
 use score2ebook_core::columns::detect_columns;
-use score2ebook_core::model::Region;
-use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::model::{Rect, Region};
+use score2ebook_core::pdf::{Gray8, PdfDoc};
 use score2ebook_core::raster::page_raster;
 use score2ebook_core::regions::build_regions;
-use score2ebook_core::render::{crop_from_page, encode_png, render_region};
+use score2ebook_core::render::{crop_from_page, crop_rotated_from_page, encode_png, render_region};
 use score2ebook_core::staves::find_staves;
 use score2ebook_core::systems::group_systems;
 
@@ -148,4 +148,53 @@ fn png_colour_type_follows_the_image() {
     .encode_png()
     .unwrap();
     assert_eq!(rgb[25], 2, "RGB PNG colour type");
+}
+
+fn tilted_staff(degrees: f32) -> Gray8 {
+    let (width, height) = (400u32, 300u32);
+    let mut data = vec![255u8; (width * height) as usize];
+    for base in [60.0f32, 110.0, 160.0, 210.0, 260.0] {
+        for x in 0..width {
+            let y = base + x as f32 * degrees.to_radians().tan();
+            for dy in 0..2 {
+                let y = y.round() as i32 + dy;
+                if (0..height as i32).contains(&y) {
+                    data[(y as u32 * width + x) as usize] = 0;
+                }
+            }
+        }
+    }
+    Gray8 { width, height, data }
+}
+
+#[test]
+fn a_rotated_crop_levels_a_tilted_staff() {
+    let page = tilted_staff(2.0);
+    let rect = Rect::new(0.0, 40.0, 400.0, 290.0);
+    let crop = crop_rotated_from_page(&page, 1.0, rect, -2.0, 400, 72.0).unwrap();
+    // A tilted line spreads 400 px over ~14 rows; a level one fills a few rows.
+    let wide_rows = (0..crop.height)
+        .filter(|&y| {
+            let ink = (0..crop.width)
+                .filter(|&x| crop.data[(y * crop.width + x) as usize] < 128)
+                .count();
+            ink as u32 > crop.width * 3 / 4
+        })
+        .count();
+    assert!(wide_rows >= 3, "level staff rows: {wide_rows}");
+}
+
+#[test]
+fn rotation_does_not_pull_in_neighbours() {
+    let (width, height) = (400u32, 300u32);
+    let mut data = vec![255u8; (width * height) as usize];
+    for y in 0..30 {
+        for x in 0..width {
+            data[(y * width + x) as usize] = 0;
+        }
+    }
+    let page = Gray8 { width, height, data };
+    let rect = Rect::new(0.0, 40.0, 400.0, 290.0);
+    let crop = crop_rotated_from_page(&page, 1.0, rect, 8.0, 400, 72.0).unwrap();
+    assert_eq!(crop.data[0], 255, "a neighbour leaked into the corner");
 }
