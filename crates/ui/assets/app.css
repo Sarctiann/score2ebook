@@ -296,6 +296,7 @@ body.read-only #overlay { pointer-events: none; }
   color: var(--muted); cursor: default;
 }
 #credits:focus-visible { outline: 1px solid var(--accent); }
+#sidebar:not(.open) #credits { display: none; }
 #credits-tooltip {
   display: none; position: absolute; left: 10px; right: 10px; bottom: 100%;
   margin-bottom: 6px; padding: 10px; border-radius: 8px;

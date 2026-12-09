@@ -110,6 +110,13 @@ fn the_preview_meta_reports_the_build_version() {
 }
 
 #[test]
+fn the_footer_is_hidden_while_the_sidebar_is_collapsed() {
+    let (_fixture, mut preview) = preview();
+    let css = String::from_utf8_lossy(&preview.respond("/assets/app.css").body).into_owned();
+    assert!(css.contains("#sidebar:not(.open) #credits"), "collapsed rule");
+}
+
+#[test]
 fn the_shell_carries_the_credits_footer() {
     let (_fixture, mut preview) = preview();
     let shell = String::from_utf8_lossy(&preview.respond("/").body).into_owned();
