@@ -5,6 +5,11 @@ every item in a section is complete, delete the section. Specifications belong
 in `docs/superpowers/specs/`; this file only says what is still missing and
 where it is specified.
 
+## Editor
+
+- [ ] A manual region drawn over an existing score region duplicates the crop
+      and can scramble the flow order; reject or merge overlapping regions.
+
 ## Manual acceptance
 
 - [ ] Read three chapters on the Bigme and spot-check the crops per chapter
