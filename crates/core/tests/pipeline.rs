@@ -505,3 +505,20 @@ fn streaming_detection_calls_back_once_per_page_in_order() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn each_region_references_its_own_system() {
+    let f = common::build_fixture(common::FixtureKind::TwoStaves);
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let options = Options {
+        screen_px_height: 100,
+        ..Options::default()
+    };
+    let doc = detect_pages(&pdf, &options, None).unwrap();
+    let ids: Vec<u32> = doc.pages[0]
+        .regions
+        .iter()
+        .flat_map(|region| region.system_ids.clone())
+        .collect();
+    assert_eq!(ids, vec![0, 1], "{ids:?}");
+}

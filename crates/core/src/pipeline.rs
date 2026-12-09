@@ -235,7 +235,9 @@ pub fn detect_pages_streaming(
             let system_slice = std::slice::from_ref(system);
             for mut region in build_regions(system_slice, &raw_blocks, column, &raster) {
                 region.id = regions.len() as u32 + 1;
-                region.system_ids = vec![region.system_ids.first().copied().unwrap_or(0)];
+                // `build_regions` sees a one-system slice, so its index is
+                // always 0; the page-level system index is this loop's.
+                region.system_ids = vec![index as u32];
                 region.rect = Rect::new(
                     region.rect.x0,
                     up_limit.map_or(region.rect.y0, |limit| region.rect.y0.max(limit)),

@@ -37,11 +37,14 @@ pub fn find_staves(raster: &Raster, column: Rect) -> Vec<Staff> {
 /// Same detector, but each row looks `band` rows down for ink. Scans need a
 /// band of 2: their lines wander by a pixel, and a single row breaks the run.
 pub fn find_staves_with_band(raster: &Raster, column: Rect, band: u32) -> Vec<Staff> {
-    // Scan lines break on faint segments and small folds; a lower run threshold
-    // lets five aligned rows group before the fragment pass sees them as a
-    // pickup. Vector lines are continuous, so they keep the stricter run.
+    // Scanned lines break on faint segments and small folds. Try the strict
+    // run first; when it finds nothing in the column, retry at the fragment
+    // fraction, where five aligned rows are still unmistakably a staff.
     let strict_run = if band > 1 { 0.30 } else { 0.50 };
     let mut staves = detect(raster, column, strict_run, 0.80, 0.0, band);
+    if staves.is_empty() && band > 1 {
+        staves = detect(raster, column, FRAGMENT_RUN, 0.80, 0.0, band);
+    }
 
     // Fragments (pickups) live in the same column as ordinary staves, so this
     // pass always runs; results already found by the strict pass are dropped,
@@ -218,12 +221,18 @@ fn line_rows(
     band: u32,
 ) -> Vec<LineRow> {
     let band = band.max(1);
+    // Scans leave one- or two-pixel holes where the line fades; join across
+    // them so a broken line still counts as one run.
+    let max_gap = if band > 1 { 2 } else { 0 };
     let mut rows = Vec::new();
     for y in y0..y1 {
         let mut best: (u32, u32) = (0, 0);
         let mut run_start: Option<u32> = None;
         for x in x0..x1 {
-            let ink = (0..band).any(|dy| y + dy < y1 && raster.is_ink(x, y + dy));
+            let ink = |dx: u32| {
+                x + dx < x1 && (0..band).any(|dy| y + dy < y1 && raster.is_ink(x + dx, y + dy))
+            };
+            let ink = ink(0) || (1..=max_gap).any(ink);
             if ink {
                 run_start.get_or_insert(x);
             } else if let Some(start) = run_start.take() {

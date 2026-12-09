@@ -152,3 +152,32 @@ fn reports_zero_angle_for_a_straight_staff() {
     let angle = staff_angle(&raster, &staves[0]);
     assert!(angle.abs() < 0.15, "angle: {angle}");
 }
+
+#[test]
+fn broken_scan_lines_still_group_into_a_staff() {
+    let (width, height) = (600u32, 200u32);
+    let mut data = vec![255u8; (width * height) as usize];
+    for line in 0..5 {
+        let y = 40 + line * 10;
+        for x in 0..width {
+            if (x % 100) >= 98 {
+                continue;
+            }
+            data[(y * width + x) as usize] = 0;
+        }
+    }
+    let raster = score2ebook_core::raster::Raster {
+        width,
+        height,
+        data,
+        dpi: 200.0,
+        scale: 200.0 / 72.0,
+        ink_threshold: score2ebook_core::raster::SCAN_INK_THRESHOLD,
+    };
+    let staves = score2ebook_core::staves::find_staves_with_band(
+        &raster,
+        score2ebook_core::model::Rect::new(0.0, 0.0, width as f32 / raster.scale, height as f32 / raster.scale),
+        2,
+    );
+    assert_eq!(staves.len(), 1, "{staves:?}");
+}
