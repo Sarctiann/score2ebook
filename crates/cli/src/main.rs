@@ -169,6 +169,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
+    score2ebook_core::ocr::configure_next_to_exe();
     match Cli::parse().command {
         Command::Convert {
             pdf,
