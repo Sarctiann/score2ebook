@@ -127,7 +127,8 @@ pub fn detect_pages(
                 raster.width as f32 / raster.scale,
                 raster.height as f32 / raster.scale,
             );
-            let words = ocr::words(&raster, "spa")?;
+            let mut words = ocr::words(&raster, "spa")?;
+            crate::review::repair_drop_cap_words(&mut words, &raster);
             (raster, words, size, 2, skew_deg)
         } else {
             let raster = page_raster(pdf, index, 200.0)?;

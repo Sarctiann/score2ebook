@@ -5,18 +5,8 @@ every item in a section is complete, delete the section. Specifications belong
 in `docs/superpowers/specs/`; this file only says what is still missing and
 where it is specified.
 
-## Release readiness
-
-- [ ] Confirm the release licence: the workspace and MuPDF are AGPL-3.0-only.
-      GitHub releases with source and binaries are compatible; port `pdf.rs` to
-      pdfium only if a non-AGPL build (for example an app store) is wanted.
-- [ ] Windows ARM64 is not released: there is no prebuilt Tesseract for that
-      target; only x86_64 Windows is published.
-
 ## Known defects / polish
 
-- [ ] Scanned book: a repaired drop cap can leave an extra OCR capital
-      (`Los Iacordes`, page 23); drop the stray cap in the repair.
 - [ ] Scanned book: confirm the 15 design pages chosen by the image fallback
       should be images rather than text.
 - [ ] Scanned book: the only crop under 800 px is 518 px (a two-note chord);
@@ -28,18 +18,10 @@ where it is specified.
 
 ## Manual acceptance
 
-- [ ] Eyeball a sample of crops per chapter: narrow staves are included now;
-      confirm the extra crops are music and not table rows.
-- [ ] Read three chapters on the Bigme and note failures.
-
-`s2e preview --pages ...` shows the PDF page and its EPUB content side by side;
-use it for the checks above instead of loading the EPUB on the device.
-
-## Performance
-
-- [ ] If conversions feel slow, render pages at the largest scale their crops
-      need instead of a flat 300 dpi. Keep PNG compression untouched: it is
-      cheap and an output invariant.
+- [ ] Read three chapters on the Bigme and spot-check the crops per chapter
+      (narrow staves are included now; confirm the extra crops are music and
+      not table rows). `s2e preview --pages ...` shows the PDF page and its
+      EPUB content side by side.
 
 ## Deferred — Web deployment (Railway)
 

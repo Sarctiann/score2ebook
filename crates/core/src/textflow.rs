@@ -668,7 +668,7 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
     }
 
     for cap in caps {
-        let mut best: Option<usize> = None;
+        let mut candidates = Vec::new();
         for (index, word) in kept.iter().enumerate() {
             let overlap = word.rect.y1.min(cap.rect.y1) - word.rect.y0.max(cap.rect.y0);
             // The cap's own line starts below its top; a heading may end just
@@ -677,19 +677,21 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
                 continue;
             }
             let lower = word.text.chars().next().is_some_and(|ch| ch.is_lowercase());
-            if !lower {
-                continue;
-            }
-            // The first line under the cap, left to right.
-            let earlier = best.is_none_or(|current| {
-                word.rect.y0 < kept[current].rect.y0
-                    || (word.rect.y0 == kept[current].rect.y0
-                        && word.rect.x0 < kept[current].rect.x0)
-            });
-            if earlier {
-                best = Some(index);
+            if lower {
+                candidates.push(index);
             }
         }
+        // The cap belongs to the leftmost word of its first line. Comparing tops
+        // picks a taller neighbour ("acordes" starts above "os" because of its
+        // ascenders), so keep the top band first, then take the leftmost.
+        let top = candidates
+            .iter()
+            .map(|&index| kept[index].rect.y0)
+            .fold(f32::INFINITY, f32::min);
+        let best = candidates
+            .into_iter()
+            .filter(|&index| kept[index].rect.y0 <= top + median)
+            .min_by(|&a, &b| kept[a].rect.x0.total_cmp(&kept[b].rect.x0));
         if let Some(index) = best {
             kept[index].text = format!("{}{}", cap.text, kept[index].text);
         }

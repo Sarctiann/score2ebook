@@ -326,6 +326,35 @@ fn a_drop_cap_does_not_make_the_body_a_title() {
     assert!(blocks.iter().any(|block| block.text.starts_with("Amusica")));
 }
 
+#[test]
+fn a_drop_cap_joins_the_first_word_of_its_line() {
+    // The real page: the cap is left of "os", but "acordes" starts a few points
+    // higher because it has ascenders. The cap belongs to the leftmost word.
+    let mut words = vec![
+        word("L", 70.0, 78.0, 70.4, 102.6),
+        word("os", 81.1, 90.7, 83.5, 88.8),
+        word("acordes", 94.1, 129.1, 81.1, 88.8),
+        word("básicos", 132.0, 160.0, 81.1, 88.8),
+        word("de", 163.0, 172.0, 81.1, 88.8),
+        word("la", 175.0, 182.0, 81.1, 88.8),
+        word("armonía", 185.0, 220.0, 81.1, 88.8),
+    ];
+    words.extend(line_of(
+        &["del", "jazz", "provienen", "de", "la", "escala"],
+        95.0,
+        7.7,
+    ));
+
+    let blocks = build_blocks(words, (595.0, 842.0));
+    assert!(
+        blocks
+            .iter()
+            .any(|block| block.text.starts_with("Los acordes básicos")),
+        "{:?}",
+        blocks.iter().map(|block| &block.text).collect::<Vec<_>>()
+    );
+}
+
 fn line_of(tokens: &[&str], y0: f32, height: f32) -> Vec<Word> {
     let mut words = Vec::new();
     let mut x = 40.0;

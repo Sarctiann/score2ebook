@@ -6,7 +6,7 @@
 
 use crate::model::{BlockKind, Finding, FindingKind, Page, PageKind, PageLayout, Rect, TextBlock};
 use crate::ocr;
-use crate::pdf::{DrawingGroup, ImageRect};
+use crate::pdf::{DrawingGroup, ImageRect, Word};
 use crate::raster::Raster;
 
 /// Thresholds for treating a PDF source as a possible figure.
@@ -170,6 +170,61 @@ fn score_overlap(rect: Rect, page: &Page) -> f32 {
 fn centre_inside(outer: Rect, inner: Rect) -> bool {
     let (cx, cy) = inner.centre();
     cx >= outer.x0 && cx <= outer.x1 && cy >= outer.y0 && cy <= outer.y1
+}
+
+/// Re-reads the standalone drop-cap letters from the page. The inline OCR of a
+/// decorated initial is unreliable (`L` comes back as `I`); the glyph on its own
+/// is what `single_character` reads well. Leaves the word alone when OCR returns
+/// nothing, so a page without a readable glyph keeps the inline text.
+pub fn repair_drop_cap_words(words: &mut [Word], raster: &Raster) {
+    let mut heights: Vec<f32> = words
+        .iter()
+        .filter(|word| word.text.chars().count() >= 2)
+        .map(|word| word.rect.height())
+        .collect();
+    if heights.is_empty() {
+        return;
+    }
+    heights.sort_by(f32::total_cmp);
+    let median = heights[heights.len() / 2];
+    if median <= 0.0 {
+        return;
+    }
+
+    let components = ink_components(raster);
+    for word in words {
+        let single = word.text.chars().count() == 1
+            && word
+                .text
+                .chars()
+                .next()
+                .is_some_and(|ch| ch.is_alphabetic());
+        if !single || word.rect.height() < median * 2.5 || word.rect.height() < 20.0 {
+            continue;
+        }
+        // Tesseract's word box can clip the foot of a decorated cap, which turns
+        // an `L` into an `I`. The ink component is the whole glyph.
+        let glyph = glyph_around(&components, word.rect).unwrap_or(word.rect);
+        if let Ok(Some(letter)) = ocr::single_character(raster, glyph.expand(1.0, 1.0)) {
+            word.text = letter.to_string();
+        }
+    }
+}
+
+fn glyph_around(components: &[Rect], word: Rect) -> Option<Rect> {
+    components
+        .iter()
+        .copied()
+        .max_by(|a, b| {
+            intersection_area(*a, word).total_cmp(&intersection_area(*b, word))
+        })
+        .filter(|component| intersection_area(*component, word) > 0.0)
+}
+
+fn intersection_area(a: Rect, b: Rect) -> f32 {
+    let width = (a.x1.min(b.x1) - a.x0.max(b.x0)).max(0.0);
+    let height = (a.y1.min(b.y1) - a.y0.max(b.y0)).max(0.0);
+    width * height
 }
 
 /// Recognises the drop caps that Tesseract skipped and puts the letter back in

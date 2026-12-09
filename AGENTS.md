@@ -51,8 +51,9 @@ plan first, then the code.
 - No network access at runtime.
 - Never copy text from the user's books into the repository or into tests.
   Fixtures are synthetic PDFs built by the test helper.
-- MuPDF is AGPL-3.0. Do not add it to anything meant for distribution; that
-  would require the pdfium backend.
+- MuPDF is AGPL-3.0 and the workspace is AGPL-3.0-only. Distribute source and
+  binaries together (GitHub Releases); never a non-AGPL or app-store build.
+  A non-AGPL build would require porting `pdf.rs` to pdfium.
 - Do not create git commits unless the user asks, except inside plan tasks
   where the step explicitly says to commit.
 
