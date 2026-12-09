@@ -466,7 +466,13 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
                 .and_then(|index| page.systems.get(*index as usize))
                 .map_or(0.0, |system| system.angle_deg)
         };
-        let skewed = angle.abs() > 0.1;
+        // Scans ignore a tenth of a degree; vector systems keep the old, finer
+        // threshold so their rendering does not change.
+        let skewed = if scanned {
+            angle.abs() > 0.1
+        } else {
+            angle.abs() > 0.01
+        };
 
         let image = match &pixels {
             Pixels::Gray(page_image) => Image::Gray(if scanned && skewed {
