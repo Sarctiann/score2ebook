@@ -476,3 +476,32 @@ fn a_locally_tilted_scanned_staff_is_leveled_in_the_crop() {
     });
     assert!(level, "no crop is level");
 }
+
+#[test]
+fn streaming_detection_calls_back_once_per_page_in_order() {
+    let f = common::build_pages(3);
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let mut seen = Vec::new();
+    let streamed = score2ebook_core::pipeline::detect_pages_streaming(
+        &pdf,
+        &Options::default(),
+        None,
+        &mut |page| seen.push(page.index),
+    )
+    .unwrap();
+    assert_eq!(seen, vec![0, 1, 2]);
+    let batch = detect_pages(&pdf, &Options::default(), None).unwrap();
+    assert_eq!(streamed.pages.len(), batch.pages.len());
+    assert_eq!(
+        streamed
+            .pages
+            .iter()
+            .map(|p| p.regions.len())
+            .collect::<Vec<_>>(),
+        batch
+            .pages
+            .iter()
+            .map(|p| p.regions.len())
+            .collect::<Vec<_>>()
+    );
+}

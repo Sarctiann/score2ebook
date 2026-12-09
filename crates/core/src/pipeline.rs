@@ -101,6 +101,17 @@ pub fn detect_pages(
     opts: &Options,
     selection: Option<&PageSelection>,
 ) -> Result<Document> {
+    detect_pages_streaming(pdf, opts, selection, &mut |_| {})
+}
+
+/// Same pipeline as `detect_pages`, but every page is handed to `on_page` as
+/// soon as its model is final for that page, before the cross-page passes.
+pub fn detect_pages_streaming(
+    pdf: &PdfDoc,
+    opts: &Options,
+    selection: Option<&PageSelection>,
+    on_page: &mut dyn FnMut(&ModelPage),
+) -> Result<Document> {
     if let Some(selection) = selection {
         selection.validate(pdf.page_count()? as u32)?;
     }
@@ -256,6 +267,7 @@ pub fn detect_pages(
         } else {
             0.0
         });
+        on_page(&page_model);
         pages.push(page_model);
     }
 
