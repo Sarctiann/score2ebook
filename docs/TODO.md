@@ -7,17 +7,11 @@ where it is specified.
 
 ## Release readiness
 
-- [ ] Bundle Tesseract and its Spanish traineddata with the CLI and `s2eUI` (or
-      document the install as a hard prerequisite) so a clean macOS, Windows or
-      Linux install can process scanned pages. OCR currently calls the system
-      `tesseract` binary.
 - [ ] Confirm the release licence: the workspace and MuPDF are AGPL-3.0-only.
       GitHub releases with source and binaries are compatible; port `pdf.rs` to
       pdfium only if a non-AGPL build (for example an app store) is wanted.
-- [ ] Add a GitHub Actions release workflow on tags: build `s2e` and `s2eUI`
-      for macOS (arm64 and x86_64), Windows and Linux, attach the CLI binaries
-      and app bundles, sign/notarise macOS with secrets, and smoke-test a clean
-      install.
+- [ ] Windows ARM64 is not released: there is no prebuilt Tesseract for that
+      target; only x86_64 Windows is published.
 
 ## Known defects / polish
 

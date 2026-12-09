@@ -245,7 +245,8 @@ local Tesseract.
 ## Limitations
 
 - OCR quality follows the scan: low-contrast pages and text inside halftone
-  boxes lose words. `tessdata_best` is a drop-in upgrade for `spa`.
+  boxes lose words. The bundled model is `tessdata_fast`; `tessdata_best` can
+  still be used from source as a small upgrade.
 - Very narrow systems on a 150 dpi scan stop short of the 1400 px target: the
   crop is capped at 2× its native width.
 - Some low-contrast systems are still missed; the staff detector is tuned to the
@@ -258,12 +259,11 @@ local Tesseract.
   takes a few minutes.
 - Bun and the Tauri prerequisites (Xcode command line tools on macOS) for the
   desktop app; run `bun install` once.
-- Tesseract with Spanish traineddata for scanned books:
-
-  ```bash
-  curl -L -o /opt/homebrew/share/tessdata/spa.traineddata \
-    https://github.com/tesseract-ocr/tessdata_fast/raw/main/spa.traineddata
-  ```
+- Scanned books need OCR. Released builds bundle Tesseract 5.5.3 and the
+  Spanish model, so nothing has to be installed. Running from source uses the
+  system `tesseract` if present, or `cargo run -p xtask -- fetch-ocr` with
+  `S2E_TESSERACT` and `S2E_TESSDATA` pointing at the downloaded copy; the app
+  finds a bundled copy automatically.
 
 ## Tests
 
