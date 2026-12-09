@@ -290,12 +290,20 @@ fn replace_json_value(text: &str, key: &str, version: &str) -> Option<String> {
     let mut replaced = false;
     let mut output = String::with_capacity(text.len());
     for line in text.lines() {
-        if !replaced && line.contains(&needle) {
-            if let Some(colon) = line.find(':') {
-                output.push_str(&line[..=colon]);
-                output.push_str(&format!(" \"{version}\"\n"));
-                replaced = true;
-                continue;
+        if !replaced {
+            if let Some(key_at) = line.find(&needle) {
+                let after_key = key_at + needle.len();
+                if let Some(colon) = line[after_key..].find(':') {
+                    let after_colon = after_key + colon + 1;
+                    if let Some(open) = line[after_colon..].find('"').map(|at| after_colon + at) {
+                        if let Some(close) = line[open + 1..].find('"').map(|at| open + 1 + at) {
+                            output.push_str(&line[..=open]);
+                            output.push_str(version);
+                            output.push_str(&line[close..]);
+                            replaced = true;
+                        }
+                    }
+                }
             }
         }
         output.push_str(line);
@@ -343,13 +351,19 @@ mod tests {
         .unwrap();
         std::fs::write(
             dir.path().join("src-tauri").join("tauri.conf.json"),
-            "{\n  \"version\": \"0.1.0\"\n}\n",
+            "{\n  \"version\": \"0.1.0\",\n  \"next\": true\n}\n",
         )
         .unwrap();
 
         sync_files(dir.path(), "2.3.4").unwrap();
         let versions = versions_in(dir.path()).unwrap();
         assert_eq!(versions, ("2.3.4".into(), "2.3.4".into(), "2.3.4".into()));
+        let json = std::fs::read_to_string(dir.path().join("src-tauri").join("tauri.conf.json"))
+            .unwrap();
+        assert!(
+            json.contains("\"version\": \"2.3.4\","),
+            "the comma must survive: {json}"
+        );
     }
 
     #[test]
