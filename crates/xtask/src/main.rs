@@ -1,5 +1,4 @@
-mod assets;
-mod fetch;
+use xtask::{assets, fetch};
 
 use std::io::Read;
 use std::path::PathBuf;
