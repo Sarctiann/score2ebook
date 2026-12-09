@@ -11,9 +11,12 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 #[tauri::command]
 pub fn pick_source() -> Option<String> {
     let state = score2ebook_core::recent::load();
+    let fallback = projects_dir()
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
     let picked = with_start_dir(
         rfd::FileDialog::new().add_filter("PDF or .S2E", &["pdf", "s2e", "PDF", "S2E"]),
-        state.dialog_dir(projects_dir()),
+        Some(state.dialog_dir(fallback)),
     )
     .pick_file();
     if let Some(path) = &picked {
