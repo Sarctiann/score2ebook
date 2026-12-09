@@ -46,6 +46,8 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: oven-sh/setup-bun@v2
+      - name: Install the app dependencies
+        run: bun install --frozen-lockfile
       - name: Install the Linux app dependencies
         if: runner.os == 'Linux'
         run: |
