@@ -10,7 +10,6 @@
 - `docs/superpowers/specs/2026-12-01-score2ebook-design.md` — the design.
 - `docs/superpowers/plans/2026-12-01-score2ebook-phase1.md` — Phase 1 (done;
   kept for its decisions and its "Spec divergences" section).
-- `docs/TODO.md` — what is still pending.
 
 Execute the plan task by task. If a task's assumption turns out wrong, fix the
 plan first, then the code.
@@ -34,12 +33,10 @@ plan first, then the code.
 
 ## Documentation
 
-- `docs/TODO.md` is a **live backlog, not a history**. It lists only work that
-  is still pending: no dates, no "done" entries, no changelog. When every item
-  in a section is complete, delete the whole section.
+- There is no backlog file: work starts from the issues found in the app or the
+  book, and each fix is made directly.
 - Specifications belong in `docs/superpowers/specs/`. Anything describing how a
-  component behaves, its invariants or its interfaces goes there; the TODO keeps
-  at most a one-line pointer to it.
+  component behaves, its invariants or its interfaces goes there.
 - Plans belong in `docs/superpowers/plans/`.
 
 ## Engineering rules
