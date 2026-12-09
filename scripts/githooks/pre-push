@@ -1,0 +1,36 @@
+#!/bin/sh
+# Refuses a push to main unless the tip carries the release tag, and that tag
+# travels with the same push. Bypass: S2E_SKIP_VERSION=1 git push.
+
+input=$(cat)
+main_sha=$(printf '%s\n' "$input" | awk '$3 == "refs/heads/main" { print $2; exit }')
+[ -n "$main_sha" ] || exit 0
+
+if [ "${S2E_SKIP_VERSION:-}" = "1" ]; then
+    echo "pre-push: version check skipped (S2E_SKIP_VERSION=1)" >&2
+    exit 0
+fi
+
+version=$(git show "$main_sha:Cargo.toml" 2>/dev/null | awk '
+    /^\[workspace.package\]/ { found = 1; next }
+    found && /^version[[:space:]]*=/ {
+        gsub(/[" ]/, "", $3); print $3; exit
+    }')
+if [ -z "$version" ]; then
+    echo "pre-push: cannot read the workspace version" >&2
+    exit 1
+fi
+
+tag="v$version"
+if [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}" 2>/dev/null)" != "$main_sha" ]; then
+    echo "pre-push: main must be tagged $tag (run: cargo run -p xtask -- release patch)" >&2
+    echo "pre-push: or bypass with S2E_SKIP_VERSION=1 git push" >&2
+    exit 1
+fi
+
+if ! printf '%s\n' "$input" | awk -v t="refs/tags/$tag" '$3 == t { found = 1 } END { exit found ? 0 : 1 }'; then
+    echo "pre-push: tag $tag is not part of this push (use git push --follow-tags)" >&2
+    exit 1
+fi
+
+exit 0
