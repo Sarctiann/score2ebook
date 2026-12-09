@@ -305,7 +305,8 @@ fn a_full_page_figure_is_not_an_aspect_outlier() {
             system_ids: Vec::new(),
             caption: None,
             source: RegionSource::Auto,
-        }],
+                    angle_deg: None,
+}],
     );
     attach_invariants(std::slice::from_mut(&mut p));
     assert!(p.findings.is_empty(), "{:?}", p.findings);
@@ -324,7 +325,8 @@ fn a_narrow_single_staff_example_is_not_an_aspect_outlier() {
             system_ids: vec![0],
             caption: None,
             source: RegionSource::Auto,
-        }],
+                    angle_deg: None,
+}],
     );
     attach_invariants(std::slice::from_mut(&mut p));
     assert!(p.findings.is_empty(), "{:?}", p.findings);
@@ -343,7 +345,8 @@ fn a_chord_label_outside_every_region_is_a_finding() {
             system_ids: vec![0],
             caption: None,
             source: RegionSource::Auto,
-        }],
+                    angle_deg: None,
+}],
     );
     p.text = vec![TextBlock {
         id: 0,
@@ -371,7 +374,8 @@ fn a_separate_sentence_with_a_chord_is_not_a_notation_label() {
             system_ids: vec![0],
             caption: None,
             source: RegionSource::Auto,
-        }],
+                    angle_deg: None,
+}],
     );
     p.text = vec![TextBlock {
         id: 0,
@@ -439,7 +443,8 @@ fn page_layouts_are_image_text_and_mixed() {
             system_ids: Vec::new(),
             caption: None,
             source: RegionSource::Auto,
-        }],
+                    angle_deg: None,
+}],
     );
     assert_eq!(score2ebook_core::review::layout(&cover), PageLayout::Image);
 

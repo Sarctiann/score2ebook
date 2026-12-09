@@ -228,6 +228,12 @@ body.adding #page-image { cursor: crosshair; }
 .h-s  { left: calc(50% - 5px); bottom: -5px; cursor: ns-resize; }
 .h-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
 .h-w  { left: -5px; top: calc(50% - 5px); cursor: ew-resize; }
+.region .h-rotate {
+  position: absolute; left: calc(50% - 7px); top: -26px;
+  width: 14px; height: 14px; border-radius: 50%;
+  display: none; cursor: grab;
+}
+.region.selected .h-rotate { display: block; }
 
 .text {
   position: absolute; border: 1px dashed #2b7cff; background: rgba(43, 124, 255, .05);

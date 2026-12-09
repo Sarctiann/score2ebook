@@ -285,7 +285,8 @@ pub fn detect_pages_streaming(
                 system_ids: Vec::new(),
                 caption: None,
                 source: RegionSource::Auto,
-            };
+                            angle_deg: None,
+};
             let mut blocks = std::mem::take(&mut page_model.text);
             blocks.extend(std::mem::take(&mut page_model.absorbed));
             let (kept, dropped) = absorb(blocks, std::slice::from_ref(&cover));
@@ -389,7 +390,8 @@ fn image_fallbacks(pages: &mut [ModelPage], filled: &[f32], start: usize) {
             system_ids: Vec::new(),
             caption: None,
             source: RegionSource::Auto,
-        };
+                    angle_deg: None,
+};
         let mut blocks = std::mem::take(&mut page.text);
         blocks.extend(std::mem::take(&mut page.absorbed));
         let (kept, dropped) = absorb(blocks, std::slice::from_ref(&figure));
@@ -443,7 +445,21 @@ fn region_angle(page: &ModelPage, region: &Region, raster: &crate::raster::Raste
         }
     }
     if count > 0 {
-        sum / count as f32
+        let mean = sum / count as f32;
+        if mean.abs() >= 0.1 {
+            return mean;
+        }
+        // Broken scan lines make the per-staff fit bail out; the projection
+        // over the staff band still locks onto the five parallel lines.
+        for id in &region.system_ids {
+            if let Some(system) = page.systems.get(*id as usize) {
+                let angle = scan::frame_angle(raster, staff_bounds(system));
+                if angle.abs() >= 0.1 {
+                    return angle;
+                }
+            }
+        }
+        mean
     } else {
         scan::frame_angle(raster, region.rect)
     }
@@ -513,7 +529,7 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
     let mut crops = Vec::new();
 
     for (region_index, region) in page.regions.iter().enumerate() {
-        let angle = if scanned {
+        let automatic = if scanned {
             region_angles[region_index]
         } else {
             region
@@ -522,6 +538,8 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
                 .and_then(|index| page.systems.get(*index as usize))
                 .map_or(0.0, |system| system.angle_deg)
         };
+        // A manual angle always wins over the detected one.
+        let angle = region.angle_deg.unwrap_or(automatic);
         // Scans ignore a tenth of a degree; vector systems keep the old, finer
         // threshold so their rendering does not change.
         let skewed = if scanned {

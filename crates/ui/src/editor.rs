@@ -559,6 +559,14 @@ impl Editor {
                 }
             }
 
+            for region in &incoming {
+                if let Some(angle) = region.angle_deg {
+                    if !angle.is_finite() || angle.abs() > 15.0 {
+                        return Response::text(400, "the crop angle is out of range");
+                    }
+                }
+            }
+
             if let Err(error) = validate_regions(page, &incoming) {
                 return Response::text(400, error.to_string());
             }

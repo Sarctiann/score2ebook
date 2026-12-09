@@ -1096,6 +1096,20 @@ function buildRegion(region) {
     startDrag(event, region, "move", element, false);
   });
 
+  const rotate = document.createElement("span");
+  rotate.className = "handle h-rotate";
+  rotate.title = "Drag to rotate the crop; double-click to reset";
+  rotate.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    startRotate(event, region);
+  });
+  rotate.addEventListener("dblclick", (event) => {
+    event.stopPropagation();
+    region.angle_deg = null;
+    saveRegions();
+  });
+  element.append(rotate);
+
   for (const handle of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
     const grip = document.createElement("span");
     grip.className = `handle h-${handle}`;
@@ -1107,6 +1121,45 @@ function buildRegion(region) {
     element.append(grip);
   }
   return element;
+}
+
+function automaticAngle(region) {
+  const systems = (region.system_ids || [])
+    .map((id) => state.page.systems?.[id])
+    .filter(Boolean);
+  if (!systems.length) return 0;
+  const sum = systems.reduce((total, system) => total + (system.angle_deg || 0), 0);
+  return sum / systems.length;
+}
+
+function startRotate(event, region) {
+  event.preventDefault();
+  const [width, height] = state.page.size;
+  const centre = {
+    x: (region.rect.x0 + region.rect.x1) / 2,
+    y: (region.rect.y0 + region.rect.y1) / 2,
+  };
+  const base = region.angle_deg ?? automaticAngle(region);
+  const start = point(event);
+  const startAngle = Math.atan2(start.y - centre.y, start.x - centre.x);
+  const onMove = (moveEvent) => {
+    const current = point(moveEvent);
+    const delta =
+      ((Math.atan2(current.y - centre.y, current.x - centre.x) - startAngle) * 180) /
+      Math.PI;
+    let angle = base + delta;
+    angle = ((angle + 540) % 360) - 180;
+    angle = Math.max(-15, Math.min(15, angle));
+    region.angle_deg = Math.round(angle * 10) / 10;
+    setStatus(`crop angle ${region.angle_deg.toFixed(1)}°`, "info");
+  };
+  const onUp = async () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    await saveRegions();
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
 }
 
 function selectRegion(id) {

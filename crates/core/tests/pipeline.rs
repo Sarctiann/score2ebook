@@ -522,3 +522,23 @@ fn each_region_references_its_own_system() {
         .collect();
     assert_eq!(ids, vec![0, 1], "{ids:?}");
 }
+
+#[test]
+fn a_manual_angle_overrides_the_detected_one() {
+    let f = common::build_tilted_staff_scan_fixture(1.0);
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let mut doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let page = &mut doc.pages[0];
+    let region = page
+        .regions
+        .iter_mut()
+        .max_by(|a, b| a.rect.width().total_cmp(&b.rect.width()))
+        .unwrap();
+    region.angle_deg = Some(0.0);
+    let crops = render_page_crops(&pdf, page, &Options::default()).unwrap();
+    let level = crops.iter().any(|crop| match crop {
+        Image::Gray(gray) => wide_rows(gray) >= 3,
+        Image::Rgb(_) => false,
+    });
+    assert!(!level, "the manual angle must win over the automatic one");
+}

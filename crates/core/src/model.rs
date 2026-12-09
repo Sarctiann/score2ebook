@@ -152,6 +152,9 @@ pub struct Region {
     pub system_ids: Vec<u32>,
     pub caption: Option<String>,
     pub source: RegionSource,
+    /// Manual crop rotation in degrees; `None` keeps the automatic angle.
+    #[serde(default)]
+    pub angle_deg: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

@@ -22,6 +22,7 @@ fn region(rect: Rect) -> Region {
         system_ids: vec![0],
         caption: None,
         source: RegionSource::Auto,
+        angle_deg: None,
     }
 }
 

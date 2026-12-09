@@ -424,7 +424,8 @@ fn absorb_returns_the_blocks_that_left_the_text_flow() {
         system_ids: vec![],
         caption: None,
         source: RegionSource::Auto,
-    };
+            angle_deg: None,
+};
     let blocks = vec![
         TextBlock {
             id: 0,
@@ -599,7 +600,8 @@ fn a_figure_absorbs_every_block_it_touches() {
         system_ids: Vec::new(),
         caption: None,
         source: RegionSource::Auto,
-    };
+            angle_deg: None,
+};
 
     let (kept, dropped) = absorb(blocks, &[figure]);
     assert!(kept.is_empty(), "figure left text behind: {kept:?}");
@@ -621,7 +623,8 @@ fn a_score_region_keeps_its_caption_as_text() {
         system_ids: vec![0],
         caption: None,
         source: RegionSource::Auto,
-    };
+            angle_deg: None,
+};
 
     let (kept, dropped) = absorb(blocks, &[score]);
     assert_eq!(kept.len(), 1);

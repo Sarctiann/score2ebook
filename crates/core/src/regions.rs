@@ -123,7 +123,8 @@ pub fn build_regions(
             system_ids: vec![index as u32],
             caption: None,
             source: RegionSource::Auto,
-        });
+                    angle_deg: None,
+});
     }
 
     regions
