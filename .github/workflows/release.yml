@@ -67,10 +67,17 @@ jobs:
         run: cargo test --workspace
       - name: Build the CLI
         run: cargo build --release -p s2e --target ${{ matrix.target }}
-      - name: Build the app
+      - name: Use the macOS signing certificate
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          {
+            echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
+            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+          } >> "$GITHUB_ENV"
+      - name: Build the app
         run: >-
           bunx tauri build --config src-tauri/tauri.release.conf.json
           --bundles ${{ matrix.bundles }} --target ${{ matrix.target }}
