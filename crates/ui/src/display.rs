@@ -136,8 +136,7 @@ pub fn match_display(displays: &[Display], screen: Screen) -> Option<Display> {
 
 /// Active displays; empty where the platform cannot report them.
 #[cfg(target_os = "macos")]
-pub fn active() -> Vec<Display> {
-    use core_graphics::display::CGDisplay;
+pub fn active() -> Vec<Display> {    use core_graphics::display::CGDisplay;
 
     let Ok(ids) = CGDisplay::active_displays() else {
         return Vec::new();
@@ -159,8 +158,88 @@ pub fn active() -> Vec<Display> {
         .collect()
 }
 
+/// Parses `xrandr`'s connected outputs. Each line carries the mode and the
+/// panel size:
+///
+/// ```text
+/// eDP-1 connected 1920x1080+0+0 (normal …) 344mm x 194mm
+/// ```
+pub fn parse_xrandr(text: &str) -> Vec<Display> {
+    let mut displays = Vec::new();
+
+    for line in text.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if !tokens.contains(&"connected") {
+            continue;
+        }
+        let Some(mode) = tokens
+            .iter()
+            .find(|token| token.contains('x') && token.contains('+'))
+        else {
+            continue;
+        };
+        let Some((width, rest)) = mode.split_once('x') else {
+            continue;
+        };
+        let Ok(px_w) = width.parse::<u32>() else {
+            continue;
+        };
+        let Some((height, _)) = rest.split_once('+') else {
+            continue;
+        };
+        let Ok(px_h) = height.parse::<u32>() else {
+            continue;
+        };
+
+        let mut millimetres = None;
+        for window in tokens.windows(3) {
+            let (Some(width), "x", Some(height)) = (
+                window[0].strip_suffix("mm"),
+                window[1],
+                window[2].strip_suffix("mm"),
+            ) else {
+                continue;
+            };
+            if let (Ok(mm_w), Ok(mm_h)) = (width.parse::<f64>(), height.parse::<f64>()) {
+                millimetres = Some((mm_w, mm_h));
+                break;
+            }
+        }
+        let Some((mm_w, mm_h)) = millimetres else {
+            continue;
+        };
+
+        displays.push(Display {
+            mm_w,
+            mm_h,
+            px_w,
+            px_h,
+            // X11 does not expose the scale factor to us; pixel and aspect
+            // matching still identify the panel when the browser applies one.
+            css_w: px_w,
+            css_h: px_h,
+        });
+    }
+
+    displays
+}
+
 /// Active displays; empty where the platform cannot report them.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+pub fn active() -> Vec<Display> {
+    if std::env::var_os("DISPLAY").is_none() {
+        return Vec::new();
+    }
+    std::process::Command::new("xrandr")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| parse_xrandr(&String::from_utf8_lossy(&output.stdout)))
+        .unwrap_or_default()
+}
+
+/// Active displays; empty where the platform cannot report them.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn active() -> Vec<Display> {
     Vec::new()
 }

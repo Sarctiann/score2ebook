@@ -1,4 +1,4 @@
-use score2ebook_ui::display::{match_display, parse_screen, Display, Screen};
+use score2ebook_ui::display::{match_display, parse_screen, parse_xrandr, Display, Screen};
 
 const MACBOOK: Display = Display {
     mm_w: 301.0,
@@ -123,4 +123,37 @@ fn the_screen_query_needs_all_three_values() {
     assert_eq!(parse_screen("w=1352&h=878"), None);
     assert_eq!(parse_screen(""), None);
     assert_eq!(parse_screen("w=x&h=878&dpr=2"), None);
+}
+
+#[test]
+fn parses_the_connected_outputs_of_xrandr() {
+    let text = "Screen 0: minimum 8 x 8, current 4480 x 1440, maximum 32767 x 32767
+DP-1 disconnected primary (normal left inverted right x axis y axis)
+eDP-1 connected 1920x1080+0+0 (normal left inverted right x axis y axis) 344mm x 194mm
+   1920x1080     60.00*+
+HDMI-1 connected 2560x1440+1920+0 (normal left inverted right x axis y axis) 597mm x 336mm
+   2560x1440     59.95*+
+";
+    let displays = parse_xrandr(text);
+    assert_eq!(
+        displays,
+        vec![
+            Display {
+                mm_w: 344.0,
+                mm_h: 194.0,
+                px_w: 1920,
+                px_h: 1080,
+                css_w: 1920,
+                css_h: 1080,
+            },
+            Display {
+                mm_w: 597.0,
+                mm_h: 336.0,
+                px_w: 2560,
+                px_h: 1440,
+                css_w: 2560,
+                css_h: 1440,
+            },
+        ]
+    );
 }

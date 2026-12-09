@@ -7,14 +7,10 @@ where it is specified.
 
 ## Known defects / polish
 
-- [ ] Scanned book: confirm the 15 design pages chosen by the image fallback
-      should be images rather than text.
-- [ ] Scanned book: the only crop under 800 px is 518 px (a two-note chord);
-      confirm it is legible or raise its scale.
-- [ ] App: read the display's physical size on Windows (EDID) and X11
-      (`xrandr`) so the 6/7/10" previews show their real size there too; macOS
-      already reads it with CoreGraphics. Wayland and a remote web client keep
-      the 96 dpi estimate until they can be read.
+- [ ] App: read the display's physical size on Windows (EDID) so the previews
+      show their real size there too; Linux reads `xrandr` and macOS
+      CoreGraphics already. Wayland and a remote web client keep the 96 dpi
+      estimate until they can be read.
 
 ## Manual acceptance
 
