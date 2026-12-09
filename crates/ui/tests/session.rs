@@ -4,6 +4,7 @@ use score2ebook_core::bundle::write_bundle;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages, Options};
 use score2ebook_core::project::{Project, PROJECT_VERSION};
+use score2ebook_core::selection::PageSelection;
 use score2ebook_ui::session::{Session, SessionRequest, SourceKind, Suggestions};
 
 fn fixture_dir() -> tempfile::TempDir {
@@ -350,4 +351,35 @@ fn the_session_opens_with_a_progress_and_finishes_in_the_background() {
     assert_eq!(meta["progress"]["done"], 2);
     assert_eq!(session.editor_mut().respond("GET", "/api/page/0", &[]).status, 200);
     assert_eq!(session.editor_mut().respond("GET", "/api/page/1", &[]).status, 200);
+}
+
+#[test]
+fn re_detecting_a_bundle_keeps_its_page_range() {
+    let dir = fixture_dir();
+    let pdf = copy_pages(dir.path(), "book.pdf", 2);
+    let doc = PdfDoc::open(&pdf).unwrap();
+    let selection = PageSelection::parse("1").unwrap();
+    let document = detect_pages(&doc, &Options::default(), Some(&selection)).unwrap();
+    let project = Project {
+        version: PROJECT_VERSION,
+        doc: document,
+        settings: Default::default(),
+        ui: Default::default(),
+    };
+    let bundle = dir.path().join("book.s2e");
+    write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();
+
+    let mut session = Session::open(SessionRequest {
+        source: bundle,
+        pages: None,
+        project: None,
+        output: None,
+        overrides: Default::default(),
+    })
+    .unwrap();
+
+    let response = session.editor_mut().respond("POST", "/api/detect", &[]);
+    assert_eq!(response.status, 200);
+    let meta: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(meta["pages"].as_array().unwrap().len(), 1);
 }

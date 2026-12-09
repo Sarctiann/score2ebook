@@ -234,6 +234,9 @@ fn open_bundle(
     overrides.apply(&mut settings);
     let mut document = project.doc.clone();
     fill_metadata(&mut document, source);
+    let selection = PageSelection::from_indices(
+        &document.pages.iter().map(|page| page.index).collect::<Vec<_>>(),
+    );
     let ui = project.ui.clone();
     let project_path = temp.path().join("project.json");
     Project {
@@ -246,6 +249,7 @@ fn open_bundle(
 
     let pdf = PdfDoc::open(&pdf_path)?;
     let editor = Editor::new(pdf, document, settings, Some(project_path), output)
+        .with_selection(Some(selection))
         .with_ui(ui)
         .with_download_dir(downloads.path().to_path_buf())
         .with_bundle(source.to_path_buf(), pdf_path);

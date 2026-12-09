@@ -162,3 +162,14 @@ fn the_shell_carries_the_detection_progress() {
     assert!(js.contains("progress.state"));
     assert!(js.contains("detect-progress"));
 }
+
+#[test]
+fn the_shell_carries_a_confirm_dialog() {
+    let (_fixture, mut preview) = preview();
+    let shell = String::from_utf8_lossy(&preview.respond("/").body).into_owned();
+    assert!(shell.contains("id=\"confirm\""));
+    assert!(shell.contains("id=\"confirm-message\""));
+
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    assert!(js.contains("function appConfirm"));
+}

@@ -49,3 +49,16 @@ fn validation_rejects_pages_past_the_document() {
     assert!(PageSelection::parse("7-").unwrap().validate(6).is_err());
     assert!(PageSelection::parse("1-").unwrap().validate(6).is_ok());
 }
+
+#[test]
+fn a_selection_can_be_built_from_zero_based_indices() {
+    let selection = score2ebook_core::selection::PageSelection::from_indices(&[0, 1, 3, 7, 8, 9]);
+    assert!(selection.contains(0));
+    assert!(selection.contains(1));
+    assert!(selection.contains(3));
+    assert!(!selection.contains(2));
+    assert!(selection.contains(7));
+    assert!(selection.contains(9));
+    assert!(!selection.contains(10));
+    assert!(selection.contains(10) == false);
+}

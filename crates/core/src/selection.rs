@@ -48,6 +48,27 @@ impl PageSelection {
         Ok(Self { ranges })
     }
 
+    /// Builds a selection from zero-based page indices, merging consecutive
+    /// ones into ranges.
+    pub fn from_indices(indices: &[u32]) -> Self {
+        let mut pages: Vec<u32> = indices.iter().copied().collect();
+        pages.sort_unstable();
+        pages.dedup();
+        let mut ranges: Vec<(u32, u32)> = Vec::new();
+        for page in pages {
+            match ranges.last_mut() {
+                Some(last) if page == last.1 + 1 => last.1 = page,
+                _ => ranges.push((page, page)),
+            }
+        }
+        Self {
+            ranges: ranges
+                .into_iter()
+                .map(|(start, end)| (start + 1, end + 1))
+                .collect(),
+        }
+    }
+
     /// `index` is the zero-based `Page.index`.
     pub fn contains(&self, index: u32) -> bool {
         let page = index.saturating_add(1);

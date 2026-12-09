@@ -272,6 +272,15 @@
       </div>
     </aside>
   </div>
+  <div id="confirm" class="confirm-backdrop" hidden>
+    <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirm-message">
+      <p id="confirm-message"></p>
+      <div class="row">
+        <button id="confirm-cancel">Cancel</button>
+        <button id="confirm-ok" class="danger">Continue</button>
+      </div>
+    </div>
+  </div>
   <div id="toasts"></div>
   <script>
     function showError(message) {

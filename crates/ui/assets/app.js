@@ -1943,11 +1943,34 @@ async function saveSettings(persist = false) {
   }
 }
 
+function appConfirm(message) {
+  return new Promise((resolve) => {
+    const box = $("confirm");
+    $("confirm-message").textContent = message;
+    box.hidden = false;
+    $("confirm-cancel").focus();
+    const finish = (value) => {
+      box.hidden = true;
+      $("confirm-ok").onclick = null;
+      $("confirm-cancel").onclick = null;
+      window.removeEventListener("keydown", onKey);
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") finish(false);
+      if (event.key === "Enter") finish(true);
+    };
+    $("confirm-ok").onclick = () => finish(true);
+    $("confirm-cancel").onclick = () => finish(false);
+    window.addEventListener("keydown", onKey);
+  });
+}
+
 async function redetect() {
   if (
-    !confirm(
+    !(await appConfirm(
       "Re-detect with the current settings? Manual edits and review state will be lost."
-    )
+    ))
   )
     return;
   const busy = setBusyStatus("detecting…");
