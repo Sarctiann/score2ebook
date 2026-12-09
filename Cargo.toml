@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/cli", "crates/testkit", "crates/ui"]
+members = ["crates/core", "crates/cli", "crates/testkit", "crates/ui", "crates/xtask"]
 resolver = "2"
 
 [workspace.package]
