@@ -17,7 +17,7 @@ jobs:
             target: aarch64-apple-darwin
             bundles: app
             artifact: s2e-macos-arm64
-          - os: macos-13
+          - os: macos-14
             target: x86_64-apple-darwin
             bundles: app
             artifact: s2e-macos-x86_64
@@ -31,7 +31,12 @@ jobs:
             artifact: s2e-windows-x86_64
     runs-on: ${{ matrix.os }}
     env:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
