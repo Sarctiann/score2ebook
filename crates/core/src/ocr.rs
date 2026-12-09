@@ -1,7 +1,10 @@
 //! Tesseract OCR: the CLI speaks TSV, this module turns it into our words.
 
+use std::ffi::OsStr;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 
@@ -14,6 +17,111 @@ use crate::render::encode_png;
 const MIN_CONFIDENCE: f32 = 40.0;
 /// Boxes shorter than this (in pixels) are punctuation noise.
 const MIN_HEIGHT_PX: f32 = 8.0;
+
+/// The Tesseract binary and, when we ship it, its model directory.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OcrTool {
+    pub binary: PathBuf,
+    pub tessdata: Option<PathBuf>,
+}
+
+static CONFIGURED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Sets the sidecar directory once per process; later calls are ignored.
+pub fn configure(tool_dir: PathBuf) {
+    let _ = CONFIGURED.set(tool_dir);
+}
+
+/// CLI hook: tries `tesseract/` next to the executable, then the macOS
+/// `Contents/Resources/tesseract/` layout. Absence is fine: `resolve` falls
+/// back to `PATH`.
+pub fn configure_next_to_exe() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(dir) = exe.parent() else {
+        return;
+    };
+    if let Some(found) = next_to_exe_candidates(dir)
+        .into_iter()
+        .find(|candidate| candidate.join("bin").join(exe_name()).is_file())
+    {
+        configure(found);
+    }
+}
+
+pub fn next_to_exe_candidates(exe_dir: &Path) -> Vec<PathBuf> {
+    vec![
+        exe_dir.join("tesseract"),
+        exe_dir.join("..").join("Resources").join("tesseract"),
+    ]
+}
+
+fn exe_name() -> &'static str {
+    if cfg!(windows) {
+        "tesseract.exe"
+    } else {
+        "tesseract"
+    }
+}
+
+/// Resolves once, caching nothing: `tool()` recomputes from the current
+/// process state so tests and the app share one code path.
+pub fn tool() -> Result<OcrTool> {
+    resolve(
+        CONFIGURED.get().map(PathBuf::as_path),
+        std::env::var_os("S2E_TESSERACT")
+            .map(PathBuf::from)
+            .as_deref(),
+        std::env::var_os("S2E_TESSDATA")
+            .map(PathBuf::from)
+            .as_deref(),
+        std::env::var_os("PATH").as_deref(),
+    )
+}
+
+pub fn resolve(
+    configured: Option<&Path>,
+    env_binary: Option<&Path>,
+    env_tessdata: Option<&Path>,
+    path_var: Option<&OsStr>,
+) -> Result<OcrTool> {
+    if let Some(binary) = env_binary {
+        return Ok(OcrTool {
+            binary: binary.to_path_buf(),
+            tessdata: env_tessdata.map(Path::to_path_buf),
+        });
+    }
+
+    if let Some(dir) = configured {
+        let binary = dir.join("bin").join(exe_name());
+        if binary.is_file() {
+            return Ok(OcrTool {
+                binary,
+                tessdata: Some(dir.join("tessdata")),
+            });
+        }
+    }
+
+    if let Some(found) = path_var.and_then(find_on_path) {
+        return Ok(OcrTool {
+            binary: found,
+            tessdata: env_tessdata.map(Path::to_path_buf),
+        });
+    }
+
+    anyhow::bail!(
+        "tesseract was not found. Set S2E_TESSERACT to its path, run \
+         `cargo xtask fetch-ocr` for a bundled copy, or install tesseract \
+         with the Spanish traineddata (see README Prerequisites)"
+    )
+}
+
+fn find_on_path(path_var: &OsStr) -> Option<PathBuf> {
+    std::env::split_paths(path_var)
+        .map(|dir| dir.join(exe_name()))
+        .find(|candidate| candidate.is_file())
+}
 
 /// Parses Tesseract's TSV. `scale` is pixels per PDF point.
 pub fn parse_tsv(text: &str, scale: f32) -> Vec<Word> {
@@ -149,18 +257,19 @@ pub fn single_character(raster: &Raster, rect: Rect) -> Result<Option<char>> {
 }
 
 fn run_tesseract(png: &[u8], args: &[&str]) -> Result<String> {
-    let mut child = Command::new("tesseract")
-        .args(["stdin", "stdout"])
+    let tool = tool()?;
+    let mut command = Command::new(&tool.binary);
+    command.args(["stdin", "stdout"]);
+    if let Some(tessdata) = &tool.tessdata {
+        command.arg("--tessdata-dir").arg(tessdata);
+    }
+    let mut child = command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .with_context(|| {
-            "running tesseract; install it and the Spanish traineddata \
-             (see README Prerequisites)"
-                .to_owned()
-        })?;
+        .with_context(|| format!("running {}", tool.binary.display()))?;
 
     child
         .stdin
