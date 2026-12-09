@@ -124,3 +124,22 @@ fn the_shell_carries_the_credits_footer() {
     assert!(footer.contains("BSD-2-Clause"));
     assert!(footer.contains("THIRD-PARTY.md"));
 }
+
+#[test]
+fn the_third_party_file_lists_the_bundled_components() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../THIRD-PARTY.md");
+    let text = std::fs::read_to_string(path).expect("THIRD-PARTY.md exists");
+    for needle in [
+        "MuPDF",
+        "AGPL-3.0",
+        "Tesseract",
+        "Apache-2.0",
+        "tessdata",
+        "Leptonica",
+        "BSD-2-Clause",
+        "Tauri",
+    ] {
+        assert!(text.contains(needle), "missing {needle}");
+    }
+    assert!(text.contains("Cargo.lock"));
+}
