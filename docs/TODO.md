@@ -7,6 +7,9 @@ where it is specified.
 
 ## Editor
 
+- [ ] Re-detect runs synchronously; stream it with the same progress and
+      spinner as the first detection.
+
 - [ ] A manual region drawn over an existing score region duplicates the crop
       and can scramble the flow order; reject or merge overlapping regions.
 
