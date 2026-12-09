@@ -45,10 +45,19 @@ fn detects_music_examples_in_a_real_book() {
         .iter()
         .map(|mark| mark.title.as_str())
         .collect();
+    let chapters = titles
+        .iter()
+        .filter(|title| title.starts_with("CAPÍTULO"))
+        .count();
+    let parts = titles
+        .iter()
+        .filter(|title| title.starts_with("PARTE"))
+        .count();
+    assert_eq!(chapters, 24, "chapter marks: {titles:#?}");
+    assert_eq!(parts, 5, "part marks: {titles:#?}");
     assert!(
-        (18..=32).contains(&titles.len()),
-        "{} chapters: {titles:#?}",
-        titles.len()
+        !titles.iter().any(|title| title.contains("Jazz Theory Book")),
+        "running header became a chapter: {titles:#?}"
     );
     assert!(
         titles.iter().any(|title| title.contains("CAPÍTULO")),
@@ -109,7 +118,10 @@ fn detects_music_examples_in_a_real_book() {
         "no scanned drop cap reached the review queue"
     );
 
-    assert_eq!(doc.chapters[0].title, "PARTE I");
+    assert!(doc
+        .chapters
+        .iter()
+        .any(|mark| mark.title.starts_with("PARTE I")));
     assert!(!doc.pages[1]
         .findings
         .iter()

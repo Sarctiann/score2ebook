@@ -280,6 +280,14 @@ pub fn detect_pages(
         outline
             .into_iter()
             .filter(|(page, _)| indices.contains(page))
+            .filter(|(page, title)| {
+                pages
+                    .iter()
+                    .find(|candidate| candidate.index == *page)
+                    .is_none_or(|candidate| {
+                        crate::chapters::outline_entry_matches(candidate, title)
+                    })
+            })
             .map(|(page, title)| crate::model::ChapterMark { page, title })
             .collect()
     };

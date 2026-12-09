@@ -231,3 +231,29 @@ fn normalise(text: &str) -> String {
         .join(" ")
         .to_lowercase()
 }
+
+/// An outline entry is trusted only when its target page carries the heading.
+/// Exported outlines often include page labels ("Jazz Theory Book - 11-2")
+/// that are not headings; using them would cut a chapter in half. A page with
+/// no text at all (a scan or a plate) keeps its entry.
+pub fn outline_entry_matches(page: &Page, title: &str) -> bool {
+    if page.text.is_empty() {
+        return true;
+    }
+    let key = outline_key(title);
+    if key.is_empty() {
+        return true;
+    }
+    page.text
+        .iter()
+        .any(|block| normalise(&block.text).contains(&key))
+}
+
+/// The heading part of an outline title: up to an em dash or a spaced dash,
+/// and at most three words, so a subtitle split across blocks still matches.
+fn outline_key(title: &str) -> String {
+    let head = title.split('—').next().unwrap_or(title);
+    let head = head.split(" - ").next().unwrap_or(head);
+    let words: Vec<&str> = head.split_whitespace().take(3).collect();
+    normalise(&words.join(" "))
+}

@@ -1,4 +1,4 @@
-use score2ebook_core::chapters::{legacy_marks, marks};
+use score2ebook_core::chapters::{legacy_marks, marks, outline_entry_matches};
 use score2ebook_core::model::{
     BlockKind, ChapterMark, Document, Meta, Page, PageKind, Rect, TextBlock,
 };
@@ -115,6 +115,27 @@ fn a_decorative_ampersand_does_not_enter_the_nav_title() {
         vec![block("& TERMINOLOGÍA, JERGA", BlockKind::Heading, 40.0)],
     )];
     assert_eq!(marks(&pages)[0].title, "TERMINOLOGÍA, JERGA");
+}
+
+#[test]
+fn an_outline_entry_without_a_matching_heading_is_dropped() {
+    let text_page = page(
+        253,
+        vec![block(
+            "CAPÍTULO ONCE — Cambios de “I’ve Got Rhythm”",
+            BlockKind::Heading,
+            40.0,
+        )],
+    );
+    assert!(outline_entry_matches(
+        &text_page,
+        "CAPÍTULO ONCE — Cambios de “I’ve Got Rhythm”"
+    ));
+    assert!(outline_entry_matches(&text_page, "CAPÍTULO ONCE"));
+    assert!(!outline_entry_matches(&text_page, "Jazz Theory Book - 11-2"));
+
+    let image_page = page(300, Vec::new());
+    assert!(outline_entry_matches(&image_page, "Jazz Theory Book - 11-2"));
 }
 
 #[test]
