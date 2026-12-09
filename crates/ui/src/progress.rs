@@ -5,6 +5,11 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use score2ebook_core::model::{Document, Page};
+use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::pipeline::{detect_pages_streaming, Options};
+use score2ebook_core::selection::PageSelection;
+
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -82,6 +87,30 @@ impl Detection {
 
     pub fn take_final(&self) -> Option<Document> {
         self.final_doc.lock().unwrap().take()
+    }
+
+    /// Starts the worker; it opens its own document because MuPDF state is not
+    /// shared across threads.
+    pub fn start(
+        path: PathBuf,
+        options: Options,
+        selection: Option<PageSelection>,
+        total: usize,
+    ) -> Arc<Self> {
+        let detection = Self::new(total);
+        let handle = detection.clone();
+        std::thread::spawn(move || {
+            let result = PdfDoc::open(&path).and_then(|pdf| {
+                detect_pages_streaming(&pdf, &options, selection.as_ref(), &mut |page| {
+                    handle.page(page.clone());
+                })
+            });
+            match result {
+                Ok(doc) => handle.finish(doc),
+                Err(error) => handle.fail(format!("{error:#}")),
+            }
+        });
+        detection
     }
 }
 

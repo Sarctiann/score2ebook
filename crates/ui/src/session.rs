@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 use score2ebook_core::bundle::read_bundle;
 use score2ebook_core::model::ColorMode;
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::detect_pages;
+use score2ebook_core::pipeline::skeleton_document;
 use score2ebook_core::project::{fill_metadata, Project, Settings, PROJECT_VERSION};
 use score2ebook_core::selection::PageSelection;
 use serde::Serialize;
@@ -183,19 +183,31 @@ fn open_pdf(
     overrides.apply(&mut settings);
 
     let pdf = PdfDoc::open(source)?;
+    let detecting = reused.is_none();
     let (mut document, ui) = match reused {
         Some(project) => (project.doc, project.ui),
         None => (
-            detect_pages(&pdf, &settings.to_options(), selection.as_ref())?,
+            skeleton_document(&pdf, selection.as_ref())?,
             Default::default(),
         ),
     };
     fill_metadata(&mut document, source);
 
+    let detection = detecting.then(|| {
+        let total = document.pages.len();
+        crate::progress::Detection::start(
+            source.to_path_buf(),
+            settings.to_options(),
+            selection.clone(),
+            total,
+        )
+    });
+
     let editor = Editor::new(pdf, document, settings, None, output)
         .with_selection(selection)
         .with_ui(ui)
         .with_download_dir(downloads.path().to_path_buf());
+    let editor = editor.with_detection_opt(detection);
     let editor = match bundle {
         Some(path) => editor.with_bundle(path, source.to_path_buf()),
         None => editor,

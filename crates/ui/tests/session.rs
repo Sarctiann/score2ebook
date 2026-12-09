@@ -24,6 +24,18 @@ fn copy_pages(dir: &Path, name: &str, count: usize) -> PathBuf {
     path
 }
 
+fn wait_ready(session: &mut Session) -> serde_json::Value {
+    for _ in 0..500 {
+        let meta = meta(session);
+        match meta["progress"]["state"].as_str() {
+            Some("ready") => return meta,
+            Some("failed") => panic!("detection failed: {}", meta["progress"]["error"]),
+            _ => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+    panic!("detection did not finish");
+}
+
 fn meta(session: &mut Session) -> serde_json::Value {
     let response = session.editor_mut().respond("GET", "/api/meta", &[]);
     assert_eq!(response.status, 200);
@@ -86,6 +98,7 @@ fn a_session_without_paths_can_save_and_export_later() {
         overrides: Default::default(),
     })
     .unwrap();
+    wait_ready(&mut session);
 
     let project = dir.path().join("book.score2ebook.json");
     let body = serde_json::json!({ "project": project }).to_string();
@@ -311,4 +324,30 @@ fn a_corrupt_bundle_is_rejected() {
         overrides: Default::default(),
     })
     .is_err());
+}
+
+#[test]
+fn the_session_opens_with_a_progress_and_finishes_in_the_background() {
+    let dir = fixture_dir();
+    let pdf = copy_pages(dir.path(), "book.pdf", 2);
+    let mut session = Session::open(SessionRequest {
+        source: pdf,
+        pages: None,
+        project: None,
+        output: None,
+        overrides: Default::default(),
+    })
+    .unwrap();
+
+    let progress = meta(&mut session)["progress"].clone();
+    assert!(
+        progress["state"] == "detecting" || progress["state"] == "ready",
+        "{progress}"
+    );
+    assert_eq!(progress["total"], 2);
+
+    let meta = wait_ready(&mut session);
+    assert_eq!(meta["progress"]["done"], 2);
+    assert_eq!(session.editor_mut().respond("GET", "/api/page/0", &[]).status, 200);
+    assert_eq!(session.editor_mut().respond("GET", "/api/page/1", &[]).status, 200);
 }

@@ -104,6 +104,48 @@ pub fn detect_pages(
     detect_pages_streaming(pdf, opts, selection, &mut |_| {})
 }
 
+/// A document with every selected page in place but nothing detected yet.
+pub fn skeleton_document(
+    pdf: &PdfDoc,
+    selection: Option<&PageSelection>,
+) -> Result<Document> {
+    if let Some(selection) = selection {
+        selection.validate(pdf.page_count()? as u32)?;
+    }
+    let mut pages = Vec::new();
+    for index in 0..pdf.page_count()? {
+        if selection.is_some_and(|selection| !selection.contains(index as u32)) {
+            continue;
+        }
+        let page = pdf.page(index)?;
+        let (width, height) = page.size();
+        pages.push(ModelPage {
+            index: index as u32,
+            size: (width, height),
+            kind: PageKind::Vector,
+            columns: Vec::new(),
+            text: Vec::new(),
+            systems: Vec::new(),
+            regions: Vec::new(),
+            absorbed_blocks: 0,
+            absorbed: Vec::new(),
+            skew_deg: 0.0,
+            findings: Vec::new(),
+            review: crate::model::ReviewStatus::Pending,
+            flow: None,
+        });
+    }
+    Ok(Document {
+        source: String::new(),
+        meta: Meta {
+            title: String::new(),
+            author: None,
+        },
+        pages,
+        chapters: Vec::new(),
+    })
+}
+
 /// Same pipeline as `detect_pages`, but every page is handed to `on_page` as
 /// soon as its model is final for that page, before the cross-page passes.
 pub fn detect_pages_streaming(

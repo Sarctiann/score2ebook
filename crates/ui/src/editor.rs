@@ -124,9 +124,16 @@ impl Editor {
     }
 
     /// Follows a background detection: every current page starts pending.
-    pub fn with_detection(mut self, detection: Arc<Detection>) -> Self {
-        self.pending = self.doc.pages.iter().map(|page| page.index).collect();
-        self.detection = Some(detection);
+    pub fn with_detection(self, detection: Arc<Detection>) -> Self {
+        self.with_detection_opt(Some(detection))
+    }
+
+    /// Same as `with_detection`, for an optional worker.
+    pub fn with_detection_opt(mut self, detection: Option<Arc<Detection>>) -> Self {
+        if detection.is_some() {
+            self.pending = self.doc.pages.iter().map(|page| page.index).collect();
+        }
+        self.detection = detection;
         self
     }
 
