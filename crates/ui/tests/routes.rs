@@ -108,3 +108,19 @@ fn the_preview_meta_reports_the_build_version() {
     let version = meta["version"].as_str().expect("meta has a version");
     assert!(version.starts_with('v'), "{version}");
 }
+
+#[test]
+fn the_shell_carries_the_credits_footer() {
+    let (_fixture, mut preview) = preview();
+    let shell = String::from_utf8_lossy(&preview.respond("/").body).into_owned();
+    let start = shell.find("<footer id=\"credits\"").expect("footer");
+    let end = shell[start..].find("</footer>").expect("footer end");
+    let footer = &shell[start..start + end];
+    assert!(footer.contains("credits-version"));
+    assert!(footer.contains("https://github.com/Sarctiann"));
+    assert!(footer.contains("id=\"credits-tooltip\""));
+    assert!(footer.contains("AGPL-3.0"));
+    assert!(footer.contains("Apache-2.0"));
+    assert!(footer.contains("BSD-2-Clause"));
+    assert!(footer.contains("THIRD-PARTY.md"));
+}

@@ -225,6 +225,8 @@ async function boot() {
   });
 
   state.meta = await api("GET", "/api/meta");
+  const creditsVersion = $("credits-version");
+  if (creditsVersion) creditsVersion.textContent = state.meta.version || "v?";
   const ui = state.meta.ui || {};
   const previewAtRoot = location.pathname !== "/edit";
   if (state.meta.editor) {

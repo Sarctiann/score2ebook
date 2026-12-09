@@ -289,6 +289,25 @@ body.read-only #overlay { pointer-events: none; }
 }
 .tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--border-soft); }
 .tab { padding: 10px; overflow: auto; }
+.sidebar-inner .tab { flex: 1; min-height: 0; }
+#credits {
+  position: relative; flex: none; margin-top: auto; padding: 8px 10px;
+  border-top: 1px solid var(--border-soft); font-size: 12px;
+  color: var(--muted); cursor: default;
+}
+#credits:focus-visible { outline: 1px solid var(--accent); }
+#credits-tooltip {
+  display: none; position: absolute; left: 10px; right: 10px; bottom: 100%;
+  margin-bottom: 6px; padding: 10px; border-radius: 8px;
+  background: var(--surface-alt); border: 1px solid var(--border-soft);
+  box-shadow: 0 6px 20px var(--shadow); font-size: 12px; color: var(--text);
+}
+#credits:hover #credits-tooltip,
+#credits:focus-within #credits-tooltip { display: block; }
+#credits-tooltip ul { margin: 6px 0; padding: 0; list-style: none; }
+#credits-tooltip li { display: flex; gap: 6px; margin: 3px 0; }
+#credits-tooltip li span { color: var(--muted); }
+#credits-tooltip .credits-title { margin: 0; font-weight: 600; }
 #text .text-block { border-bottom: 1px solid var(--border-soft); padding: 4px 0; }
 #text .flow-row,
 #text .text-line-row { display: flex; align-items: baseline; gap: 8px; }
