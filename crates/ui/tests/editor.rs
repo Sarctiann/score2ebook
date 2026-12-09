@@ -959,3 +959,33 @@ fn meta_reports_the_build_version() {
     let version = value["version"].as_str().expect("meta has a version");
     assert!(version.starts_with('v'), "{version}");
 }
+
+#[test]
+fn pending_pages_and_writes_are_refused_while_detecting() {
+    use score2ebook_core::pdf::PdfDoc;
+    use score2ebook_core::pipeline::{detect_pages, Options};
+    use score2ebook_ui::progress::Detection;
+
+    let (dir, editor) = editor();
+    let detection = Detection::new(1);
+    let mut editor = editor.with_detection(detection.clone());
+
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["progress"]["state"], "detecting");
+    assert_eq!(meta["progress"]["done"], 0);
+    assert_eq!(editor.respond("GET", "/api/page/0", &[]).status, 409);
+    assert_eq!(
+        editor.respond("PUT", "/api/page/0/text", b"[]").status,
+        409
+    );
+
+    let pdf = PdfDoc::open(&dir.path().join("book.pdf")).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    detection.finish(doc);
+
+    let meta: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    assert_eq!(meta["progress"]["state"], "ready");
+    assert_eq!(editor.respond("GET", "/api/page/0", &[]).status, 200);
+}

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
@@ -25,6 +26,7 @@ use serde_json::json;
 
 use crate::http::{self, Response};
 use crate::presets_json;
+use crate::progress::{Detection, State};
 
 /// HTTP page image width quality; the browser scales it down.
 const PAGE_DPI: f32 = 120.0;
@@ -51,6 +53,10 @@ pub struct Editor {
     downloads: HashMap<String, Download>,
     /// Where browser downloads are built; a per-session temp directory when set.
     download_dir: Option<PathBuf>,
+    /// Background detection, when the book is still being processed.
+    detection: Option<Arc<Detection>>,
+    /// Pages not yet published by the worker.
+    pending: HashSet<u32>,
 }
 
 struct Download {
@@ -89,6 +95,8 @@ impl Editor {
             page_images: HashMap::new(),
             downloads: HashMap::new(),
             download_dir: None,
+            detection: None,
+            pending: HashSet::new(),
         }
     }
 
@@ -115,6 +123,46 @@ impl Editor {
         self
     }
 
+    /// Follows a background detection: every current page starts pending.
+    pub fn with_detection(mut self, detection: Arc<Detection>) -> Self {
+        self.pending = self.doc.pages.iter().map(|page| page.index).collect();
+        self.detection = Some(detection);
+        self
+    }
+
+    fn detecting(&self) -> bool {
+        self.detection
+            .as_ref()
+            .is_some_and(|detection| detection.state() == State::Detecting)
+    }
+
+    /// Moves pages published by the worker into the document, and the final
+    /// document once detection ends.
+    fn drain_detection(&mut self) {
+        let Some(detection) = self.detection.clone() else {
+            return;
+        };
+        for page in detection.take_pages() {
+            let index = page.index;
+            if let Some(slot) = self
+                .doc
+                .pages
+                .iter_mut()
+                .find(|candidate| candidate.index == index)
+            {
+                *slot = page;
+            } else {
+                self.doc.pages.push(page);
+                self.doc.pages.sort_by_key(|page| page.index);
+            }
+            self.pending.remove(&index);
+        }
+        if let Some(doc) = detection.take_final() {
+            self.doc = doc;
+            self.pending.clear();
+        }
+    }
+
     /// Overrides where "Save Settings" writes the preferences.
     pub fn with_settings_path(mut self, path: PathBuf) -> Self {
         self.saved = score2ebook_core::project::load_settings(&path);
@@ -123,6 +171,10 @@ impl Editor {
     }
 
     pub fn respond(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
+        self.drain_detection();
+        if method != "GET" && self.detecting() {
+            return Response::text(409, "detection is still running");
+        }
         if method == "GET" {
             if request_path == "/api/display" {
                 return Response::json(crate::display::list());
@@ -177,6 +229,9 @@ impl Editor {
         let Some(route) = PageRoute::parse(path) else {
             return Response::text(404, "not found");
         };
+        if self.pending.contains(&route.index()) {
+            return Response::text(409, "page not detected yet");
+        }
 
         match (method, route) {
             ("GET", PageRoute::Page(index)) => self.page_json(index),
@@ -214,8 +269,23 @@ impl Editor {
             .filter(|page| !page.findings.is_empty() && page.review != ReviewStatus::Resolved)
             .count();
 
+        let progress = self.detection.as_ref().map(|detection| {
+            json!({
+                "done": detection.done(),
+                "total": detection.total(),
+                "state": match detection.state() {
+                    State::Detecting => "detecting",
+                    State::Ready => "ready",
+                    State::Failed => "failed",
+                },
+                "error": detection.error(),
+            })
+        });
+
         json!({
             "version": env!("S2E_VERSION"),
+            "progress": progress,
+            "read_only": self.detecting(),
             "pages": pages,
             "unresolved": unresolved,
             "presets": presets_json(),
@@ -227,7 +297,6 @@ impl Editor {
             "project": self.project_path.as_ref().map(|path| path.display().to_string()),
             "output": self.out_path.as_ref().map(|path| path.display().to_string()),
             "settings_path": self.settings_path.as_ref().map(|path| path.display().to_string()),
-            "read_only": false,
             "editor": true,
         })
     }
@@ -1132,6 +1201,18 @@ enum PageRoute {
 }
 
 impl PageRoute {
+    fn index(&self) -> u32 {
+        match self {
+            Self::Page(index)
+            | Self::Preview(index)
+            | Self::Regions(index)
+            | Self::Text(index)
+            | Self::Review(index)
+            | Self::Flow(index)
+            | Self::Crop(index, _) => *index,
+        }
+    }
+
     fn parse(path: &str) -> Option<Self> {
         let rest = path.strip_prefix("/api/page/")?;
         let mut parts = rest.split('/');

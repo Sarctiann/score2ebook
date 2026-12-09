@@ -1,0 +1,144 @@
+//! Shared detection progress: pages published by the worker, the final
+//! document and the counters the editor reports.
+
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use score2ebook_core::model::{Document, Page};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Detecting,
+    Ready,
+    Failed,
+}
+
+pub struct Detection {
+    total: usize,
+    done: AtomicUsize,
+    state: AtomicU8,
+    pages: Mutex<Vec<Page>>,
+    final_doc: Mutex<Option<Document>>,
+    error: Mutex<Option<String>>,
+}
+
+impl Detection {
+    const DETECTING: u8 = 0;
+    const READY: u8 = 1;
+    const FAILED: u8 = 2;
+
+    pub fn new(total: usize) -> Arc<Self> {
+        Arc::new(Self {
+            total,
+            done: AtomicUsize::new(0),
+            state: AtomicU8::new(Self::DETECTING),
+            pages: Mutex::new(Vec::new()),
+            final_doc: Mutex::new(None),
+            error: Mutex::new(None),
+        })
+    }
+
+    pub fn page(&self, page: Page) {
+        if self.state() != State::Detecting {
+            return;
+        }
+        self.pages.lock().unwrap().push(page);
+        self.done.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn finish(&self, doc: Document) {
+        *self.final_doc.lock().unwrap() = Some(doc);
+        self.state.store(Self::READY, Ordering::SeqCst);
+    }
+
+    pub fn fail(&self, message: String) {
+        *self.error.lock().unwrap() = Some(message);
+        self.state.store(Self::FAILED, Ordering::SeqCst);
+    }
+
+    pub fn total(&self) -> usize {
+        self.total
+    }
+
+    pub fn done(&self) -> usize {
+        self.done.load(Ordering::SeqCst)
+    }
+
+    pub fn state(&self) -> State {
+        match self.state.load(Ordering::SeqCst) {
+            Self::READY => State::Ready,
+            Self::FAILED => State::Failed,
+            _ => State::Detecting,
+        }
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.error.lock().unwrap().clone()
+    }
+
+    pub fn take_pages(&self) -> Vec<Page> {
+        std::mem::take(&mut *self.pages.lock().unwrap())
+    }
+
+    pub fn take_final(&self) -> Option<Document> {
+        self.final_doc.lock().unwrap().take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use score2ebook_core::model::{Meta, PageKind};
+
+    fn page(index: u32) -> Page {
+        Page {
+            index,
+            size: (595.0, 842.0),
+            kind: PageKind::Vector,
+            columns: vec![],
+            text: vec![],
+            systems: vec![],
+            regions: vec![],
+            absorbed_blocks: 0,
+            absorbed: vec![],
+            skew_deg: 0.0,
+            findings: vec![],
+            review: score2ebook_core::model::ReviewStatus::Pending,
+            flow: None,
+        }
+    }
+
+    fn document() -> Document {
+        Document {
+            source: String::new(),
+            meta: Meta {
+                title: "T".to_owned(),
+                author: None,
+            },
+            pages: vec![page(0)],
+            chapters: vec![],
+        }
+    }
+
+    #[test]
+    fn counts_pages_until_the_final_document_arrives() {
+        let detection = Detection::new(2);
+        assert_eq!(detection.state(), State::Detecting);
+        detection.page(page(0));
+        assert_eq!(detection.done(), 1);
+        assert_eq!(detection.total(), 2);
+        assert_eq!(detection.take_pages().len(), 1);
+        assert!(detection.take_pages().is_empty());
+        detection.finish(document());
+        assert_eq!(detection.state(), State::Ready);
+        assert!(detection.take_final().is_some());
+    }
+
+    #[test]
+    fn a_failure_keeps_its_message() {
+        let detection = Detection::new(1);
+        detection.fail("boom".to_owned());
+        assert_eq!(detection.state(), State::Failed);
+        assert_eq!(detection.error().as_deref(), Some("boom"));
+    }
+}

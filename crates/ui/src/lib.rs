@@ -4,6 +4,7 @@ pub mod display;
 pub mod editor;
 pub mod http;
 pub mod launcher;
+pub mod progress;
 pub mod session;
 pub mod version;
 
