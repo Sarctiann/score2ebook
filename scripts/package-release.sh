@@ -21,7 +21,7 @@ cp -R dist/ocr "$stage/tesseract"
 cp README.md LICENSE "$stage/"
 
 if [[ "$target" == *windows* ]]; then
-  (cd dist/stage && zip -qr "../../release/$name.zip" "$name")
+  (cd dist/stage && zip -qr "$OLDPWD/$out/$name.zip" "$name")
 else
   tar -C dist/stage -czf "$out/$name.tar.gz" "$name"
 fi
