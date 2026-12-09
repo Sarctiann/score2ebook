@@ -33,8 +33,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
@@ -70,6 +68,9 @@ jobs:
       - name: Build the CLI
         run: cargo build --release -p s2e --target ${{ matrix.target }}
       - name: Build the app
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
         run: >-
           bunx tauri build --config src-tauri/tauri.release.conf.json
           --bundles ${{ matrix.bundles }} --target ${{ matrix.target }}
