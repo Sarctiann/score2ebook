@@ -151,6 +151,90 @@ fn invalid_regions_are_rejected() {
 }
 
 #[test]
+fn a_near_duplicate_region_is_rejected() {
+    let (_dir, mut editor) = editor();
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    let existing = page["regions"][0].clone();
+    let mut duplicate = existing.clone();
+    duplicate["id"] = serde_json::json!(0);
+    let body = serde_json::json!([existing, duplicate]).to_string();
+
+    let response = editor.respond("PUT", "/api/page/0/regions", body.as_bytes());
+    assert_eq!(response.status, 400);
+    assert!(
+        String::from_utf8_lossy(&response.body).contains("duplicates"),
+        "{}",
+        String::from_utf8_lossy(&response.body)
+    );
+}
+
+#[test]
+fn a_partial_overlap_is_allowed() {
+    let (_dir, mut editor) = editor();
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    let existing = page["regions"][0].clone();
+    let (x0, y0, x1, y1) = rect_parts(&existing);
+    let page_height = page["size"][1].as_f64().unwrap();
+    let w = x1 - x0;
+    let h = y1 - y0;
+    let (second_y0, second_y1) = if y1 + h * 0.4 <= page_height {
+        (y1 - h * 0.1, y1 + h * 0.4)
+    } else {
+        (y0 - h * 0.4, y0 + h * 0.1)
+    };
+    let mut second = existing.clone();
+    second["id"] = serde_json::json!(0);
+    second["rect"] = serde_json::json!({
+        "x0": x0,
+        "y0": second_y0,
+        "x1": x0 + w / 2.0,
+        "y1": second_y1,
+    });
+    let body = serde_json::json!([existing, second]).to_string();
+
+    let response = editor.respond("PUT", "/api/page/0/regions", body.as_bytes());
+    assert_eq!(response.status, 200);
+}
+
+#[test]
+fn regions_that_only_share_a_border_are_allowed() {
+    let (_dir, mut editor) = editor();
+    let page: serde_json::Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/page/0", &[]).body).unwrap();
+    let existing = page["regions"][0].clone();
+    let (x0, y0, x1, y1) = rect_parts(&existing);
+    let (second_y0, second_y1) = if y0 >= 4.0 {
+        (y0 - 4.0, y0)
+    } else {
+        (y1, y1 + 4.0)
+    };
+    let mut second = existing.clone();
+    second["id"] = serde_json::json!(0);
+    second["rect"] = serde_json::json!({
+        "x0": x0,
+        "y0": second_y0,
+        "x1": x1,
+        "y1": second_y1,
+    });
+    let body = serde_json::json!([existing, second]).to_string();
+
+    let response = editor.respond("PUT", "/api/page/0/regions", body.as_bytes());
+    assert_eq!(response.status, 200);
+}
+
+fn rect_parts(region: &serde_json::Value) -> (f64, f64, f64, f64) {
+    let rect = &region["rect"];
+    (
+        rect["x0"].as_f64().unwrap(),
+        rect["y0"].as_f64().unwrap(),
+        rect["x1"].as_f64().unwrap(),
+        rect["y1"].as_f64().unwrap(),
+    )
+}
+
+#[test]
 fn a_valid_region_replacement_is_saved() {
     let (dir, mut editor) = editor();
     let body = br#"[{"id":9,"rect":{"x0":40.0,"y0":40.0,"x1":300.0,"y1":100.0},"system_ids":[],"caption":null,"source":"manual"}]"#;

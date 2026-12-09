@@ -1228,6 +1228,25 @@ function point(event) {
   };
 }
 
+const DUPLICATE_COVERAGE = 0.8;
+
+function duplicateOf(rect, excludeId = null) {
+  const area = (r) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
+  for (const candidate of state.page.regions) {
+    if (candidate.id === excludeId) continue;
+    const width =
+      Math.min(rect.x1, candidate.rect.x1) - Math.max(rect.x0, candidate.rect.x0);
+    const height =
+      Math.min(rect.y1, candidate.rect.y1) - Math.max(rect.y0, candidate.rect.y0);
+    if (width <= 0 || height <= 0) continue;
+    const smaller = Math.min(area(rect), area(candidate.rect));
+    if (smaller > 0 && (width * height) / smaller >= DUPLICATE_COVERAGE) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 function startDrag(event, region, mode, element, isNew) {
   event.preventDefault();
   const start = point(event);
@@ -1266,6 +1285,13 @@ function startDrag(event, region, mode, element, isNew) {
       const rect = region.rect;
       if (rect.x1 - rect.x0 < 4 || rect.y1 - rect.y0 < 4) {
         element.remove();
+        return;
+      }
+      const duplicate = duplicateOf(rect);
+      if (duplicate) {
+        element.remove();
+        selectRegion(duplicate.id);
+        setStatus(`region #${duplicate.id} already covers that area`, "info");
         return;
       }
       state.page.regions.push(region);

@@ -12,8 +12,8 @@ use anyhow::{bail, Context, Result};
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::{escape, style_sheet, write_epub};
 use score2ebook_core::model::{
-    BlockKind, Document, FlowRef, Page as ModelPage, PageKind, Region, RegionKind, RegionSource,
-    ReviewStatus,
+    BlockKind, Document, FlowRef, Page as ModelPage, PageKind, Rect, Region, RegionKind,
+    RegionSource, ReviewStatus,
 };
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{build_epub, cbz_pages, render_all, render_page_crops};
@@ -32,6 +32,23 @@ use crate::progress::{Detection, State};
 const PAGE_DPI: f32 = 120.0;
 const MIN_REGION_PT: f32 = 4.0;
 const MAX_REGIONS: usize = 200;
+/// Intersection area over the smaller area at which two regions are the same
+/// crop. Partial overlaps below it are allowed on purpose: two crops may each
+/// keep a little of the other.
+const DUPLICATE_COVERAGE: f32 = 0.8;
+
+fn duplicate_coverage(a: Rect, b: Rect) -> f32 {
+    let width = a.x1.min(b.x1) - a.x0.max(b.x0);
+    let height = a.y1.min(b.y1) - a.y0.max(b.y0);
+    if width <= 0.0 || height <= 0.0 {
+        return 0.0;
+    }
+    let smaller = a.area().min(b.area());
+    if smaller <= 0.0 {
+        return 0.0;
+    }
+    (width * height) / smaller
+}
 
 pub struct Editor {
     pdf: PdfDoc,
@@ -1298,6 +1315,14 @@ fn validate_regions(page: &ModelPage, regions: &[Region]) -> Result<()> {
             || region.rect.y1 > page.size.1
         {
             bail!("region {} leaves the page", region.id);
+        }
+    }
+
+    for (index, region) in regions.iter().enumerate() {
+        for other in &regions[index + 1..] {
+            if duplicate_coverage(region.rect, other.rect) >= DUPLICATE_COVERAGE {
+                bail!("region {} duplicates region {}", other.id, region.id);
+            }
         }
     }
     Ok(())
