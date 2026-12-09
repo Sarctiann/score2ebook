@@ -7,9 +7,6 @@ where it is specified.
 
 ## Editor
 
-- [ ] Shaded-panel pages (the dedication, page iv) still go through OCR and
-      produce garbage; use the page image when a scan has a large filled panel
-      and the words are short and scattered, or when mean confidence is low.
 
 
 - [ ] A manual region drawn over an existing score region duplicates the crop
