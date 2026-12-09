@@ -6,6 +6,8 @@ mod start;
 use std::net::TcpListener;
 use std::path::PathBuf;
 
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -15,6 +17,12 @@ pub fn run() {
             start::pick_source,
         ])
         .setup(|app| {
+            if let Ok(resources) = app.path().resource_dir() {
+                let tool = resources.join("tesseract");
+                if tool.join("bin").exists() {
+                    score2ebook_core::ocr::configure(tool);
+                }
+            }
             let mut arguments = std::env::args().skip(1);
             let source = arguments.next().map(PathBuf::from);
             let output = arguments.next().map(PathBuf::from);
