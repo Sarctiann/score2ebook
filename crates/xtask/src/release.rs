@@ -73,6 +73,8 @@ pub fn sync_files(root: &Path, version: &str) -> Result<()> {    parse_version(v
     let tauri = fs::read_to_string(&tauri_path)?;
     let updated = replace_json_value(&tauri, "version", version)
         .context("no version in tauri.conf.json")?;
+    let _: serde_json::Value =
+        serde_json::from_str(&updated).context("syncing broke tauri.conf.json")?;
     fs::write(&tauri_path, updated)?;
 
     Ok(())
@@ -364,6 +366,7 @@ mod tests {
             json.contains("\"version\": \"2.3.4\","),
             "the comma must survive: {json}"
         );
+        serde_json::from_str::<serde_json::Value>(&json).expect("valid JSON");
     }
 
     #[test]
