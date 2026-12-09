@@ -6,6 +6,14 @@ use std::sync::Once;
 use score2ebook_ui::launcher::Launcher;
 
 /// Keeps the recent list away from the real user configuration.
+/// Tests that open paths write the shared recent file; run them one at a time.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap()
+}
+
 fn isolated_config() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
@@ -77,6 +85,7 @@ fn upload_starts_a_session_server() {
 
 #[test]
 fn a_native_path_starts_a_session_server() {
+    let _serial = serial();
     isolated_config();
     let dir = tempfile::tempdir().unwrap();
     let pdf = dir.path().join("book.pdf");
@@ -121,6 +130,7 @@ fn upload_rejects_an_empty_body() {
 
 #[test]
 fn opening_a_path_records_it_and_removes_it() {
+    let _serial = serial();
     isolated_config();
     let dir = tempfile::tempdir().unwrap();
     let pdf = dir.path().join("recent.pdf");
