@@ -33,10 +33,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +51,26 @@ jobs:
             librsvg2-dev patchelf
       - name: Fetch the OCR sidecar
         run: cargo run -p xtask -- fetch-ocr --target ${{ matrix.target }}
+      - name: Configure the macOS signing environment
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # An empty variable still makes tauri try to import or use it, so
+          # export nothing at all unless there is a signing identity.
+          [ -n "${APPLE_SIGNING_IDENTITY:-}" ] || exit 0
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD \
+            APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            value="${!name:-}"
+            if [ -n "$value" ]; then
+              echo "$name=$value" >> "$GITHUB_ENV"
+            fi
+          done
       - name: Sign the bundled OCR binary
         if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
         run: |
@@ -67,16 +83,6 @@ jobs:
         run: cargo test --workspace
       - name: Build the CLI
         run: cargo build --release -p s2e --target ${{ matrix.target }}
-      - name: Use the macOS signing certificate
-        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: |
-          {
-            echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
-            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
-          } >> "$GITHUB_ENV"
       - name: Build the app
         run: >-
           bunx tauri build --config src-tauri/tauri.release.conf.json
