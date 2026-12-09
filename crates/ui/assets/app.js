@@ -225,6 +225,7 @@ async function boot() {
   });
 
   state.meta = await api("GET", "/api/meta");
+  renderProgress(state.meta.progress);
   const creditsVersion = $("credits-version");
   if (creditsVersion) creditsVersion.textContent = state.meta.version || "v?";
   const ui = state.meta.ui || {};
@@ -331,6 +332,56 @@ async function boot() {
       state.meta.pages.find((page) => page.page === requested - 1)?.page ??
       state.meta.pages[0].page;
     await selectPage(wanted);
+  }
+}
+
+function renderProgress(progress) {
+  const strip = $("detect-progress");
+  const text = $("detect-progress-text");
+  if (!strip || !text) return;
+  strip.classList.remove("failed");
+  if (!progress || progress.state === "ready") {
+    strip.hidden = true;
+    return;
+  }
+  strip.hidden = false;
+  if (progress.state === "failed") {
+    text.textContent = `Detection failed: ${progress.error || "unknown error"}`;
+    strip.classList.add("failed");
+    return;
+  }
+  text.textContent = `Detecting ${progress.done} / ${progress.total}`;
+  if (!state.detectionPolling) {
+    state.detectionPolling = true;
+    setTimeout(pollDetection, 500);
+  }
+}
+
+async function pollDetection() {
+  try {
+    const meta = await api("GET", "/api/meta");
+    if (meta.progress?.state === "detecting") {
+      state.meta = meta;
+      renderProgress(meta.progress);
+      setTimeout(pollDetection, 500);
+      return;
+    }
+    state.detectionPolling = false;
+    state.meta = meta;
+    if (meta.progress?.state === "ready") {
+      document.body.classList.remove("read-only");
+      setSettingsDisabled(false);
+      if (meta.editor && !state.editorBound) {
+        bindEditor();
+        state.editorBound = true;
+      }
+      await loadReview();
+      await selectPage(state.current ?? 0);
+    }
+    renderProgress(meta.progress);
+  } catch (error) {
+    state.detectionPolling = false;
+    setStatus(error.message, "error");
   }
 }
 
@@ -668,7 +719,7 @@ async function selectPage(index) {
     $("page-count").textContent = `/ ${state.meta.pages.length}`;
     $("kind").textContent = entry.kind;
 
-    if (!state.meta.read_only || state.meta.editor) {
+    if (!state.meta.read_only) {
       state.page = await api("GET", `/api/page/${index}`);
       renderText();
     } else {

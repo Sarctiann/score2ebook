@@ -150,3 +150,15 @@ fn the_third_party_file_lists_the_bundled_components() {
     }
     assert!(text.contains("Cargo.lock"));
 }
+
+#[test]
+fn the_shell_carries_the_detection_progress() {
+    let (_fixture, mut preview) = preview();
+    let shell = String::from_utf8_lossy(&preview.respond("/").body).into_owned();
+    assert!(shell.contains("id=\"detect-progress\""));
+    assert!(shell.contains("id=\"detect-progress-text\""));
+
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    assert!(js.contains("progress.state"));
+    assert!(js.contains("detect-progress"));
+}

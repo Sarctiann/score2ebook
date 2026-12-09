@@ -253,6 +253,19 @@ body.read-only.inspect main { margin-left: 40px; }
 body.read-only #settings input,
 body.read-only #settings select { pointer-events: none; opacity: .75; }
 body.read-only #overlay { pointer-events: none; }
+#detect-progress {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft); font-size: 12px;
+  color: var(--muted); background: var(--surface-alt);
+}
+#detect-progress[hidden] { display: none; }
+#detect-progress.failed { color: var(--danger); }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%; flex: none;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 
 #sidebar {
   position: absolute; left: 0; top: 0; bottom: 0; width: 40px; z-index: 12;
