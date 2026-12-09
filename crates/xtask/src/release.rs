@@ -281,10 +281,8 @@ fn is_key_line(line: &str, key: &str) -> bool {
 }
 
 fn json_value(text: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{key}\"");
-    let line = text.lines().find(|line| line.contains(&needle))?;
-    let after = &line[line.find(&needle)? + needle.len()..];
-    quoted_value(after)
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    value.get(key)?.as_str().map(ToOwned::to_owned)
 }
 
 fn replace_json_value(text: &str, key: &str, version: &str) -> Option<String> {
@@ -302,7 +300,9 @@ fn replace_json_value(text: &str, key: &str, version: &str) -> Option<String> {
                             output.push_str(&line[..=open]);
                             output.push_str(version);
                             output.push_str(&line[close..]);
+                            output.push('\n');
                             replaced = true;
+                            continue;
                         }
                     }
                 }
@@ -362,6 +362,10 @@ mod tests {
         assert_eq!(versions, ("2.3.4".into(), "2.3.4".into(), "2.3.4".into()));
         let json = std::fs::read_to_string(dir.path().join("src-tauri").join("tauri.conf.json"))
             .unwrap();
+        assert_eq!(
+            json, "{\n  \"version\": \"2.3.4\",\n  \"next\": true\n}\n",
+            "the version line must be replaced, not duplicated"
+        );
         assert!(
             json.contains("\"version\": \"2.3.4\","),
             "the comma must survive: {json}"
