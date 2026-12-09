@@ -445,21 +445,10 @@ fn region_angle(page: &ModelPage, region: &Region, raster: &crate::raster::Raste
         }
     }
     if count > 0 {
-        let mean = sum / count as f32;
-        if mean.abs() >= 0.1 {
-            return mean;
-        }
-        // Broken scan lines make the per-staff fit bail out; the projection
-        // over the staff band still locks onto the five parallel lines.
-        for id in &region.system_ids {
-            if let Some(system) = page.systems.get(*id as usize) {
-                let angle = scan::frame_angle(raster, staff_bounds(system));
-                if angle.abs() >= 0.1 {
-                    return angle;
-                }
-            }
-        }
-        mean
+        // A system's own staff fit is the only trusted angle for scans; the
+        // projection over a band also locks onto labels and text, which would
+        // tilt straight systems. Figures below still use their frame.
+        sum / count as f32
     } else {
         scan::frame_angle(raster, region.rect)
     }

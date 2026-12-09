@@ -1086,6 +1086,9 @@ function buildRegion(region) {
     (region.id === state.selectedId ? " selected" : "");
   element.dataset.id = region.id;
   styleBox(element, region.rect);
+  if (typeof region.angle_deg === "number") {
+    element.style.transform = `rotate(${-region.angle_deg}deg)`;
+  }
   element.addEventListener("mouseenter", () => setHoveredRegion(region.id, true));
   element.addEventListener("mouseleave", () => setHoveredRegion(region.id, false));
 
@@ -1101,7 +1104,7 @@ function buildRegion(region) {
   rotate.title = "Drag to rotate the crop; double-click to reset";
   rotate.addEventListener("pointerdown", (event) => {
     event.stopPropagation();
-    startRotate(event, region);
+    startRotate(event, region, element);
   });
   rotate.addEventListener("dblclick", (event) => {
     event.stopPropagation();
@@ -1132,9 +1135,8 @@ function automaticAngle(region) {
   return sum / systems.length;
 }
 
-function startRotate(event, region) {
+function startRotate(event, region, element) {
   event.preventDefault();
-  const [width, height] = state.page.size;
   const centre = {
     x: (region.rect.x0 + region.rect.x1) / 2,
     y: (region.rect.y0 + region.rect.y1) / 2,
@@ -1142,6 +1144,14 @@ function startRotate(event, region) {
   const base = region.angle_deg ?? automaticAngle(region);
   const start = point(event);
   const startAngle = Math.atan2(start.y - centre.y, start.x - centre.x);
+  const bubble = document.createElement("span");
+  bubble.className = "angle-bubble";
+  element.append(bubble);
+  const show = (angle) => {
+    element.style.transform = `rotate(${-angle}deg)`;
+    bubble.textContent = `${angle.toFixed(1)}°`;
+  };
+  show(base);
   const onMove = (moveEvent) => {
     const current = point(moveEvent);
     const delta =
@@ -1151,12 +1161,18 @@ function startRotate(event, region) {
     angle = ((angle + 540) % 360) - 180;
     angle = Math.max(-15, Math.min(15, angle));
     region.angle_deg = Math.round(angle * 10) / 10;
-    setStatus(`crop angle ${region.angle_deg.toFixed(1)}°`, "info");
+    show(region.angle_deg);
   };
   const onUp = async () => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
+    bubble.remove();
     await saveRegions();
+    if (typeof region.angle_deg === "number") {
+      setStatus(`crop angle ${region.angle_deg.toFixed(1)}°`, "success");
+    } else {
+      setStatus("crop angle reset", "success");
+    }
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
