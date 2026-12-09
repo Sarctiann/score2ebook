@@ -55,8 +55,7 @@ pub fn versions_in(root: &Path) -> Result<(String, String, String)> {
     Ok((workspace, app, tauri))
 }
 
-pub fn sync_files(root: &Path, version: &str) -> Result<()> {
-    parse_version(version)?;
+pub fn sync_files(root: &Path, version: &str) -> Result<()> {    parse_version(version)?;
 
     let workspace_path = root.join("Cargo.toml");
     let workspace = fs::read_to_string(&workspace_path)?;
@@ -77,6 +76,167 @@ pub fn sync_files(root: &Path, version: &str) -> Result<()> {
     fs::write(&tauri_path, updated)?;
 
     Ok(())
+}
+
+/// The release planned for `root`; nothing is written until `run` is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub version: String,
+}
+
+pub fn plan_release(
+    root: &Path,
+    explicit: Option<&str>,
+    bump: Bump,
+    dry_run: bool,
+) -> Result<Plan> {
+    let status = git(root, &["status", "--porcelain"])?;
+    if !status.trim().is_empty() {
+        bail!("the working tree is dirty; commit or stash first");
+    }
+    let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if branch.trim() != "main" {
+        bail!("release from main, not {}", branch.trim());
+    }
+    let tag_on_head = git(root, &["tag", "--points-at", "HEAD"])?;
+    if !tag_on_head.trim().is_empty() {
+        bail!("HEAD is already tagged {}", tag_on_head.trim());
+    }
+    if git_ok(root, &["rev-parse", "--verify", "origin/main"]).is_some()
+        && git_ok(root, &["merge-base", "--is-ancestor", "origin/main", "HEAD"]).is_none()
+    {
+        bail!("origin/main has commits this branch does not; pull first");
+    }
+
+    let base = last_tag_version(root)?.unwrap_or(versions_in(root)?.0);
+    let version = match explicit {
+        Some(value) => {
+            parse_version(value)?;
+            value.to_owned()
+        }
+        None => next_version(&base, bump)?,
+    };
+    if git_ok(root, &["rev-parse", "--verify", &format!("refs/tags/v{version}")]).is_some() {
+        bail!("tag v{version} already exists");
+    }
+
+    if dry_run {
+        println!("would release v{version} (base {base})");
+        println!("  Cargo.toml, src-tauri/Cargo.toml, src-tauri/tauri.conf.json");
+        println!("  git commit -m \"chore(release): v{version}\"");
+        println!("  git tag -a v{version}");
+        println!("  git push --follow-tags origin main");
+    }
+
+    Ok(Plan { version })
+}
+
+pub fn run(
+    root: &Path,
+    explicit: Option<&str>,
+    bump: Bump,
+    dry_run: bool,
+    no_hook: bool,
+) -> Result<()> {
+    let plan = plan_release(root, explicit, bump, dry_run)?;
+    if dry_run {
+        return Ok(());
+    }
+    if !no_hook && !hooks_installed(root) {
+        bail!(
+            "the pre-push guard is not installed; run \
+             `git config core.hooksPath scripts/githooks` or pass --no-hook"
+        );
+    }
+
+    sync_files(root, &plan.version)?;
+
+    let check = std::process::Command::new("cargo")
+        .args(["check", "--quiet"])
+        .current_dir(root)
+        .status()
+        .context("running cargo check to refresh Cargo.lock")?;
+    if !check.success() {
+        bail!("cargo check failed after the bump");
+    }
+
+    for file in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "src-tauri/Cargo.toml",
+        "src-tauri/tauri.conf.json",
+    ] {
+        git(root, &["add", file])?;
+    }
+    let staged = git(root, &["diff", "--cached", "--name-only"])?;
+    if staged.trim().is_empty() {
+        println!("v{} was already on disk; tagging HEAD", plan.version);
+    } else {
+        git(
+            root,
+            &["commit", "-m", &format!("chore(release): v{}", plan.version)],
+        )?;
+    }
+
+    let tag = format!("v{}", plan.version);
+    git(
+        root,
+        &["tag", "-a", &tag, "-m", &format!("score2ebook {tag}")],
+    )?;
+    git(root, &["push", "--follow-tags", "origin", "main"])?;
+    println!("released {tag}");
+    Ok(())
+}
+
+fn hooks_installed(root: &Path) -> bool {
+    git_ok(root, &["config", "--get", "core.hooksPath"])
+        .is_some_and(|path| path.trim() == "scripts/githooks")
+}
+
+fn last_tag_version(root: &Path) -> Result<Option<String>> {
+    let Some(text) = git_ok(
+        root,
+        &[
+            "describe",
+            "--tags",
+            "--abbrev=0",
+            "--match",
+            "v[0-9]*",
+        ],
+    ) else {
+        return Ok(None);
+    };
+    let tag = text.trim();
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    parse_version(version)?;
+    Ok(Some(version.to_owned()))
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<String> {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .context("running git")?;
+    if !output.status.success() {
+        bail!(
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn git_ok(root: &Path, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .ok()?;
+    output.status.success().then(|| {
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    })
 }
 
 fn section_value(text: &str, header: &str, key: &str) -> Option<String> {
@@ -190,5 +350,46 @@ mod tests {
         sync_files(dir.path(), "2.3.4").unwrap();
         let versions = versions_in(dir.path()).unwrap();
         assert_eq!(versions, ("2.3.4".into(), "2.3.4".into(), "2.3.4".into()));
+    }
+
+    #[test]
+    fn a_dry_run_reports_the_next_version_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src-tauri")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace.package]\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src-tauri").join("Cargo.toml"),
+            "[package]\nname = \"s2e-app\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src-tauri").join("tauri.conf.json"),
+            "{\n  \"version\": \"0.1.0\"\n}\n",
+        )
+        .unwrap();
+
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .status()
+                .unwrap()
+                .success());
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "user.name", "T"]);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "init"]);
+
+        let before = versions_in(root).unwrap();
+        let plan = plan_release(root, Some("9.9.9"), Bump::Patch, true).unwrap();
+        assert_eq!(plan.version, "9.9.9");
+        assert_eq!(versions_in(root).unwrap(), before);
     }
 }
