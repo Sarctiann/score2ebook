@@ -219,9 +219,9 @@ pub fn deskewed_raster_color(pdf: &PdfDoc, page: usize, dpi: f32, skew_deg: f32)
 
 /// Paints the outer margins white: spiral holes and page numbers live there.
 pub fn mask_margins(raster: &mut Raster) {
-    // The target scans bind on the left; the right margin carries labels, not
-    // holes, so it gets a much smaller mask.
-    let mask_left = (raster.width as f32 * 0.05) as u32;
+    // The scans bind on the left. Keep the mask tight: at 5% it erased the
+    // system brace, which sits a few points inside the margin.
+    let mask_left = (raster.width as f32 * 0.02) as u32;
     let mask_right = (raster.width as f32 * 0.02) as u32;
     let mask_y = (raster.height as f32 * 0.03) as u32;
     let width = raster.width as usize;

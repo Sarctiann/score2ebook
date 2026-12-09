@@ -32,6 +32,9 @@ const SNAP_PASSES: usize = 8;
 /// Bound on how far a scanned crop may reach into the right margin for ink
 /// that has no OCR block: a chord label or fingering cut by the column clamp.
 const SCAN_RIGHT_INK_PT: f32 = 24.0;
+/// How far a scanned crop may reach into the left margin for ink with no OCR
+/// block: the system brace and clefs live there.
+const SCAN_LEFT_INK_PT: f32 = 24.0;
 
 pub fn build_regions(
     systems: &[System],
@@ -95,7 +98,8 @@ pub fn build_regions(
         let rect = grow_left_labels(rect, staffs, column.width(), system_height(system), text);
         let rect = grow_right_labels(rect, staffs, column.width(), system_height(system), text);
         let rect = if raster.ink_threshold >= SCAN_INK_THRESHOLD {
-            extend_to_right_ink(raster, rect, text, SCAN_RIGHT_INK_PT)
+            let rect = extend_to_right_ink(raster, rect, text, SCAN_RIGHT_INK_PT);
+            extend_to_left_ink(raster, rect, text, SCAN_LEFT_INK_PT)
         } else {
             rect
         };
@@ -489,6 +493,46 @@ fn extend_to_right_ink(raster: &Raster, rect: Rect, text: &[TextBlock], max_pt: 
     Rect::new(rect.x0, rect.y0, right, rect.y1)
 }
 
+/// The system brace and clefs sit immediately left of the staves with no OCR
+/// text. Grow the left edge over that ink, stopping before a text block.
+fn extend_to_left_ink(raster: &Raster, rect: Rect, text: &[TextBlock], max_pt: f32) -> Rect {
+    let limit = rect.x0 - max_pt;
+    let mut stop = limit;
+    for block in text {
+        let vertical = block.rect.y1 > rect.y0 && block.rect.y0 < rect.y1;
+        if vertical && block.rect.x1 <= rect.x0 && block.rect.x1 > stop {
+            stop = block.rect.x1;
+        }
+    }
+    if stop >= rect.x0 {
+        return rect;
+    }
+
+    let scale = raster.scale;
+    let (_, y0, _, y1) = raster.pixel_bounds(rect);
+    let x0 = (stop * scale).floor().max(0.0) as u32;
+    let x1 = (rect.x0 * scale).ceil().min(raster.width as f32) as u32;
+    if x1 <= x0 {
+        return rect;
+    }
+    let mut near = x1;
+    let mut any = false;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            if raster.is_ink(x, y) {
+                any = true;
+                near = near.min(x);
+            }
+        }
+    }
+
+    if !any {
+        return rect;
+    }
+    let left = (near as f32 / scale).max(stop).min(rect.x0);
+    Rect::new(left, rect.y0, rect.x1, rect.y1)
+}
+
 /// Analysis labels below the staff are notation too: extend the crop over the
 /// nearest narrow block, one at a time, until a wide block (prose) or the reach
 /// limit stops it. Only blocks below the current edge count: a caption above
@@ -756,6 +800,48 @@ mod tests {
         assert!(extended.x1 <= 305.0, "{extended:?}");
         assert!(extended.x1 >= 304.0, "{extended:?}");
     }
+    #[test]
+    fn left_margin_ink_is_included() {
+        let mut raster = Raster {
+            width: 400,
+            height: 300,
+            data: vec![255; 400 * 300],
+            dpi: 72.0,
+            scale: 1.0,
+            ink_threshold: SCAN_INK_THRESHOLD,
+        };
+        for y in 90..120 {
+            for x in 30..35 {
+                raster.data[(y * raster.width + x) as usize] = 0;
+            }
+        }
+        let rect = Rect::new(40.0, 90.0, 300.0, 120.0);
+        let extended = extend_to_left_ink(&raster, rect, &[], 24.0);
+        assert!(extended.x0 <= 30.0, "{extended:?}");
+    }
+
+    #[test]
+    fn a_text_block_stops_the_left_margin() {
+        let mut raster = Raster {
+            width: 400,
+            height: 300,
+            data: vec![255; 400 * 300],
+            dpi: 72.0,
+            scale: 1.0,
+            ink_threshold: SCAN_INK_THRESHOLD,
+        };
+        for y in 90..120 {
+            for x in 25..38 {
+                raster.data[(y * raster.width + x) as usize] = 0;
+            }
+        }
+        let rect = Rect::new(40.0, 90.0, 300.0, 120.0);
+        let prose = block(BlockKind::Prose, 15.0, 95.0, 30.0, 105.0);
+        let extended = extend_to_left_ink(&raster, rect, &[prose], 24.0);
+        assert!(extended.x0 >= 30.0, "{extended:?}");
+        assert!(extended.x0 <= 31.0, "{extended:?}");
+    }
+
     #[test]
     fn a_right_label_joins_the_crop() {
         let rect = Rect::new(60.0, 90.0, 320.0, 210.0);
