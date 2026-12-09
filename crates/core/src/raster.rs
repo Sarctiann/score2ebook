@@ -28,6 +28,27 @@ impl Raster {
         self.data[(y * self.width + x) as usize] < self.ink_threshold
     }
 
+    /// Fraction of the page covered by dark rows that are mostly dark. A
+    /// shaded panel fills most of a row; a staff line or text does not.
+    pub fn filled_fraction(&self) -> f32 {
+        let width = self.width.max(1) as u64;
+        let total = width * self.height.max(1) as u64;
+        let mut filled = 0u64;
+
+        for y in 0..self.height {
+            let start = (y * self.width) as usize;
+            let dark = self.data[start..start + self.width as usize]
+                .iter()
+                .filter(|&&value| value < self.ink_threshold)
+                .count() as u64;
+            if dark as f32 / width as f32 > 0.25 {
+                filled += dark;
+            }
+        }
+
+        filled as f32 / total.max(1) as f32
+    }
+
     /// Ink pixel count per raster row inside `region` (PDF points).
     pub fn ink_rows(&self, region: Rect) -> Vec<u32> {
         let (x0, y0, x1, y1) = self.pixel_bounds(region);

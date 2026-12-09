@@ -345,7 +345,7 @@ fn a_real_page_yields_one_clean_chapter_mark() {
     let f = common::build_fixture(common::FixtureKind::ChapterPage);
     let doc = detect(&PdfDoc::open(f.path()).unwrap(), &Options::default()).unwrap();
     assert_eq!(doc.chapters.len(), 1);
-    assert_eq!(doc.chapters[0].title, "CAPITULO UNO");
+    assert_eq!(doc.chapters[0].title, "CAPÍTULO UNO");
 }
 
 #[test]

@@ -210,6 +210,88 @@ fn no_glyph_or_an_uppercase_start_is_not_a_drop_cap() {
     assert!(upper.findings.is_empty(), "{:?}", upper.findings);
 }
 
+/// The drop cap on a scanned page can touch the first line or the page frame,
+/// so its ink component is not a compact glyph box. The detector must still
+/// see the tall ink to the left of the lowercase start.
+fn raster_with_merged_drop_cap() -> Raster {
+    let mut raster = Raster {
+        width: 400,
+        height: 200,
+        data: vec![255; 400 * 200],
+        dpi: 72.0,
+        scale: 1.0,
+        ink_threshold: 160,
+    };
+    let mut ink = |x0: u32, y0: u32, x1: u32, y1: u32| {
+        for y in y0..y1 {
+            for x in x0..x1 {
+                raster.data[(y * raster.width + x) as usize] = 0;
+            }
+        }
+    };
+    // A tall glyph that runs into the first letter of the line.
+    ink(20, 90, 115, 140);
+    for n in 0..8 {
+        ink(100 + n * 20, 100, 108 + n * 20, 110);
+    }
+    raster
+}
+
+#[test]
+fn a_drop_cap_merged_with_the_first_line_is_still_a_finding() {
+    let mut p = lowercase_page();
+    score2ebook_core::review::attach_drop_cap(&mut p, &raster_with_merged_drop_cap());
+    assert!(
+        p.findings
+            .iter()
+            .any(|f| f.kind == FindingKind::MissingDropCap),
+        "{:?}",
+        p.findings
+    );
+}
+
+#[test]
+fn one_drop_cap_finding_per_page() {
+    let mut p = lowercase_page();
+    let mut second = p.text[0].clone();
+    second.rect = Rect::new(100.0, 140.0, 300.0, 160.0);
+    p.text.push(second);
+    score2ebook_core::review::attach_drop_cap(&mut p, &raster_with_drop_cap(true));
+    let count = p
+        .findings
+        .iter()
+        .filter(|f| f.kind == FindingKind::MissingDropCap)
+        .count();
+    assert_eq!(count, 1, "{:?}", p.findings);
+}
+
+#[test]
+fn a_tiny_mark_is_not_a_drop_cap() {
+    let mut raster = Raster {
+        width: 400,
+        height: 200,
+        data: vec![255; 400 * 200],
+        dpi: 72.0,
+        scale: 1.0,
+        ink_threshold: 160,
+    };
+    for x in 20..85 {
+        for y in 100..103 {
+            raster.data[(y * raster.width + x) as usize] = 0;
+        }
+    }
+    for n in 0..8 {
+        for y in 100..110 {
+            for x in 100 + n * 20..108 + n * 20 {
+                raster.data[(y * raster.width + x) as usize] = 0;
+            }
+        }
+    }
+    let mut p = lowercase_page();
+    score2ebook_core::review::attach_drop_cap(&mut p, &raster);
+    assert!(p.findings.is_empty(), "{:?}", p.findings);
+}
+
 #[test]
 fn a_full_page_figure_is_not_an_aspect_outlier() {
     use score2ebook_core::model::{Region, RegionKind, RegionSource};
@@ -227,4 +309,150 @@ fn a_full_page_figure_is_not_an_aspect_outlier() {
     );
     attach_invariants(std::slice::from_mut(&mut p));
     assert!(p.findings.is_empty(), "{:?}", p.findings);
+}
+
+#[test]
+fn a_narrow_single_staff_example_is_not_an_aspect_outlier() {
+    use score2ebook_core::model::{Region, RegionKind, RegionSource};
+
+    let mut p = page(
+        Vec::new(),
+        vec![Region {
+            id: 1,
+            kind: RegionKind::Score,
+            rect: Rect::new(54.0, 383.0, 195.0, 513.0),
+            system_ids: vec![0],
+            caption: None,
+            source: RegionSource::Auto,
+        }],
+    );
+    attach_invariants(std::slice::from_mut(&mut p));
+    assert!(p.findings.is_empty(), "{:?}", p.findings);
+}
+
+#[test]
+fn a_chord_label_outside_every_region_is_a_finding() {
+    use score2ebook_core::model::{Region, RegionKind, RegionSource};
+
+    let mut p = page(
+        Vec::new(),
+        vec![Region {
+            id: 1,
+            kind: RegionKind::Score,
+            rect: Rect::new(40.0, 40.0, 300.0, 100.0),
+            system_ids: vec![0],
+            caption: None,
+            source: RegionSource::Auto,
+        }],
+    );
+    p.text = vec![TextBlock {
+        id: 0,
+        rect: Rect::new(320.0, 130.0, 380.0, 140.0),
+        text: "G7b9".to_owned(),
+        kind: BlockKind::Prose,
+    }];
+    attach_invariants(std::slice::from_mut(&mut p));
+    assert!(p
+        .findings
+        .iter()
+        .any(|finding| finding.kind == FindingKind::NotationOutsideRegion));
+}
+
+#[test]
+fn a_separate_sentence_with_a_chord_is_not_a_notation_label() {
+    use score2ebook_core::model::{Region, RegionKind, RegionSource};
+
+    let mut p = page(
+        Vec::new(),
+        vec![Region {
+            id: 1,
+            kind: RegionKind::Score,
+            rect: Rect::new(40.0, 40.0, 300.0, 100.0),
+            system_ids: vec![0],
+            caption: None,
+            source: RegionSource::Auto,
+        }],
+    );
+    p.text = vec![TextBlock {
+        id: 0,
+        rect: Rect::new(320.0, 130.0, 500.0, 140.0),
+        text: "El acorde de G7b9 suena así".to_owned(),
+        kind: BlockKind::Prose,
+    }];
+    attach_invariants(std::slice::from_mut(&mut p));
+    assert!(!p
+        .findings
+        .iter()
+        .any(|finding| finding.kind == FindingKind::NotationOutsideRegion));
+}
+
+#[test]
+fn a_dropped_scanned_image_is_a_finding() {
+    let mut p = page(Vec::new(), Vec::new());
+    p.index = 1;
+    p.kind = PageKind::Scanned;
+    attach_invariants(std::slice::from_mut(&mut p));
+    assert!(p
+        .findings
+        .iter()
+        .any(|finding| finding.kind == FindingKind::PageImageDropped));
+}
+
+#[test]
+fn a_reading_order_that_returns_to_an_earlier_column_is_a_finding() {
+    let mut p = page(Vec::new(), Vec::new());
+    p.columns = vec![
+        Rect::new(0.0, 0.0, 300.0, 842.0),
+        Rect::new(300.0, 0.0, 595.0, 842.0),
+    ];
+    p.text = vec![
+        TextBlock {
+            id: 0,
+            rect: Rect::new(350.0, 100.0, 450.0, 112.0),
+            text: "derecha".to_owned(),
+            kind: BlockKind::Prose,
+        },
+        TextBlock {
+            id: 1,
+            rect: Rect::new(50.0, 200.0, 150.0, 212.0),
+            text: "izquierda".to_owned(),
+            kind: BlockKind::Prose,
+        },
+    ];
+    attach_invariants(std::slice::from_mut(&mut p));
+    assert!(p
+        .findings
+        .iter()
+        .any(|finding| finding.kind == FindingKind::ScrambledReadingOrder));
+}
+
+#[test]
+fn page_layouts_are_image_text_and_mixed() {
+    use score2ebook_core::model::{PageLayout, Region, RegionKind, RegionSource};
+
+    let mut cover = page(
+        Vec::new(),
+        vec![Region {
+            id: 1,
+            kind: RegionKind::Figure,
+            rect: Rect::new(0.0, 0.0, 595.0, 842.0),
+            system_ids: Vec::new(),
+            caption: None,
+            source: RegionSource::Auto,
+        }],
+    );
+    assert_eq!(score2ebook_core::review::layout(&cover), PageLayout::Image);
+
+    let mut text = page(Vec::new(), Vec::new());
+    text.text = vec![TextBlock {
+        id: 0,
+        rect: Rect::new(40.0, 100.0, 300.0, 112.0),
+        text: "texto".to_owned(),
+        kind: BlockKind::Prose,
+    }];
+    assert_eq!(score2ebook_core::review::layout(&text), PageLayout::Text);
+
+    cover.regions[0].kind = RegionKind::Score;
+    cover.text = text.text.clone();
+    assert_eq!(score2ebook_core::review::layout(&cover), PageLayout::Mixed);
 }

@@ -34,13 +34,13 @@ fn crop_has_target_width_and_is_grayscale() {
 }
 
 #[test]
-fn crop_does_not_upscale_a_tiny_region_beyond_1_5x() {
+fn crop_does_not_upscale_a_tiny_region_beyond_2x() {
     let f = common::build_fixture(common::FixtureKind::Pickup);
     let (doc, region) = doc_and_region(f.path());
     let native = region.rect.width() * 300.0 / 72.0;
     let img = render_region(&doc, 0, region.rect, 0.0, 4000, 300.0).unwrap();
     assert!(
-        (img.width as f32) <= native * 1.5 + 2.0,
+        (img.width as f32) <= native * 2.0 + 2.0,
         "width {} vs native {native}",
         img.width
     );

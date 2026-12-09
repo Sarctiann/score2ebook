@@ -21,6 +21,11 @@ plan first, then the code.
   image: chord symbols, lyrics, dynamics, fingerings, rehearsal marks, note names.
 - Crops are per system, not per page and not per whole example block.
 - Detection is deterministic geometry. No ML models, no OCR in Phase 1.
+- Detection must generalise across books. Prefer structural, document-relative
+  signals (geometry, relative type sizes, reading order) over conventions of the
+  two target books (running headers, fixed page numbers, hardcoded titles). A
+  rule that only works because these books happen to do it is a tuning knob,
+  not detection.
 - The pipeline is page-classification driven: vector and scanned pages take
   different branches, decided per page.
 - Coordinates are PDF points, origin top-left, y growing downward.

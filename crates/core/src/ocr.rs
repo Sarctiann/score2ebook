@@ -101,32 +101,72 @@ pub fn words(raster: &Raster, lang: &str) -> Result<Vec<Word>> {
         data: raster.data.clone(),
     })?;
 
-    let mut child = Command::new("tesseract")
-        .args([
-            "stdin",
-            "stdout",
+    let dpi = format!("{:.0}", raster.dpi);
+    let text = run_tesseract(&png, &["-l", lang, "--dpi", &dpi, "tsv"])?;
+    Ok(parse_tsv(&text, raster.scale))
+}
+
+/// Recognises one drop-cap letter from its raster box. Empty output (a
+/// punctuation mark, a staff ornament) returns `None`.
+pub fn single_character(raster: &Raster, rect: Rect) -> Result<Option<char>> {
+    let (x0, y0, x1, y1) = raster.pixel_bounds(rect);
+    if x1 <= x0 || y1 <= y0 {
+        return Ok(None);
+    }
+
+    let width = x1 - x0;
+    let height = y1 - y0;
+    let mut data = Vec::with_capacity(width as usize * height as usize);
+    for row in 0..height {
+        let start = ((y0 + row) * raster.width + x0) as usize;
+        data.extend_from_slice(&raster.data[start..start + width as usize]);
+    }
+
+    let png = encode_png(&Gray8 {
+        width,
+        height,
+        data,
+    })?;
+    let dpi = format!("{:.0}", raster.dpi);
+    let text = run_tesseract(
+        &png,
+        &[
             "-l",
-            lang,
+            "spa",
             "--dpi",
-            &format!("{:.0}", raster.dpi),
-            "tsv",
-        ])
+            &dpi,
+            "--psm",
+            "10",
+            "-c",
+            "tessedit_char_whitelist=ABCDEFGHIJKLMNÑOPQRSTUVWXYZ",
+        ],
+    )?;
+
+    Ok(text
+        .chars()
+        .find(|ch| ch.is_alphabetic())
+        .map(|ch| ch.to_uppercase().next().unwrap_or(ch)))
+}
+
+fn run_tesseract(png: &[u8], args: &[&str]) -> Result<String> {
+    let mut child = Command::new("tesseract")
+        .args(["stdin", "stdout"])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .with_context(|| {
-            format!(
-                "running tesseract; install it and the {lang} traineddata \
-                 (see README Prerequisites)"
-            )
+            "running tesseract; install it and the Spanish traineddata \
+             (see README Prerequisites)"
+                .to_owned()
         })?;
 
     child
         .stdin
         .take()
         .context("tesseract stdin is unavailable")?
-        .write_all(&png)
+        .write_all(png)
         .context("writing the page to tesseract")?;
 
     let output = child.wait_with_output().context("waiting for tesseract")?;
@@ -135,6 +175,5 @@ pub fn words(raster: &Raster, lang: &str) -> Result<Vec<Word>> {
         anyhow::bail!("tesseract failed: {}", stderr.trim());
     }
 
-    let text = String::from_utf8_lossy(&output.stdout);
-    Ok(parse_tsv(&text, raster.scale))
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

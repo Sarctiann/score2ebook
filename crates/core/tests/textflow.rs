@@ -88,6 +88,22 @@ fn long_body(y0: f32) -> Vec<Word> {
     words
 }
 
+fn long_body_tall(y0: f32) -> Vec<Word> {
+    long_body_with_height(y0, 12.0)
+}
+
+fn long_body_with_height(y0: f32, height: f32) -> Vec<Word> {
+    let mut words = long_body(y0);
+    for word in &mut words {
+        word.rect.y1 = word.rect.y0 + height;
+    }
+    words
+}
+
+fn title_line(words: &[&str], y0: f32, height: f32) -> Vec<Word> {
+    line_of(words, y0, height)
+}
+
 fn spaced(text: &str, x: f32, y0: f32, height: f32) -> Vec<Word> {
     let mut words = Vec::new();
     let mut x = x;
@@ -114,7 +130,7 @@ fn a_large_letter_spaced_heading_is_one_heading_with_words() {
         .filter(|block| block.kind == BlockKind::Heading)
         .collect();
     assert_eq!(headings.len(), 1);
-    assert_eq!(headings[0].text, "CAPITULO UNO");
+    assert_eq!(headings[0].text, "CAPÍTULO UNO");
 }
 
 #[test]
@@ -140,7 +156,7 @@ fn a_two_letter_cluster_does_not_break_the_rebuild() {
         .iter()
         .find(|block| block.kind == BlockKind::Heading)
         .expect("a heading");
-    assert_eq!(heading.text, "CAPITULO CUATRO");
+    assert_eq!(heading.text, "CAPÍTULO CUATRO");
 }
 
 #[test]
@@ -159,6 +175,33 @@ fn a_small_page_top_caps_line_is_a_running_header() {
 }
 
 #[test]
+fn an_ocr_small_caps_chapter_label_is_a_heading() {
+    let mut words = line_of(&["CarítuLO", "DocE"], 40.0, 16.2);
+    words.extend(long_body_tall(100.0));
+    words.extend(long_body_tall(120.0));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    let heading = blocks
+        .iter()
+        .find(|block| block.kind == BlockKind::Heading)
+        .expect("the scanned chapter label is a heading");
+    assert_eq!(heading.text, "CAPÍTULO DOCE");
+}
+
+#[test]
+fn a_body_sized_top_line_with_a_chapter_label_stays_a_running_header() {
+    let mut words = spaced("CAPITULO", 40.0, 20.0, 9.0);
+    words.extend(long_body_tall(100.0));
+    words.extend(long_body_tall(120.0));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    assert!(blocks.iter().all(|block| block.kind != BlockKind::Heading));
+    assert!(blocks
+        .iter()
+        .any(|block| block.kind == BlockKind::RunningHeader));
+}
+
+#[test]
 fn a_title_wrapped_to_two_large_lines_is_still_a_heading() {
     let mut words = spaced("CAPITULO", 40.0, 40.0, 22.0);
     words.extend(spaced("UNO", 40.0, 66.0, 22.0));
@@ -170,13 +213,117 @@ fn a_title_wrapped_to_two_large_lines_is_still_a_heading() {
 }
 
 #[test]
-fn a_merged_paragraph_with_one_large_line_is_not_a_heading() {
+fn a_leading_e_artifact_becomes_el() {
+    let mut words = line_of(&["E!", "modo", "eólico"], 40.0, 12.0);
+    words.extend(long_body(70.0));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    assert!(
+        blocks
+            .iter()
+            .any(|block| block.text.starts_with("El modo eólico")),
+        "{blocks:?}"
+    );
+}
+
+#[test]
+fn a_trailing_ocr_separator_is_dropped_from_a_heading() {
+    let mut words = line_of(&["CAPÍTULO", "TRES", "="], 40.0, 22.0);
+    words.extend(body(100.0));
+    words.extend(body(120.0));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    let heading = blocks
+        .iter()
+        .find(|block| block.kind == BlockKind::Heading)
+        .expect("the chapter heading");
+    assert_eq!(heading.text, "CAPÍTULO TRES");
+}
+
+#[test]
+fn a_title_line_followed_by_body_is_a_heading() {
     let mut words = spaced("CAPITULO", 40.0, 40.0, 22.0);
     words.extend(body(66.0));
     words.extend(body(86.0));
 
     let blocks = build_blocks(words, (595.0, 842.0));
-    assert!(blocks.iter().all(|block| block.kind != BlockKind::Heading));
+    assert!(blocks.iter().any(|block| block.kind == BlockKind::Heading));
+    assert!(blocks.iter().any(|block| block.kind == BlockKind::Prose));
+}
+
+#[test]
+fn a_title_line_does_not_merge_with_the_body_below() {
+    let mut words = title_line(&["Cómo", "practicar", "las", "escalas"], 40.0, 27.5);
+    words.extend(long_body_tall(70.0));
+    words.extend(long_body_tall(86.0));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    let subtitle = blocks
+        .iter()
+        .find(|block| block.text == "Cómo practicar las escalas")
+        .expect("the subtitle kept its own block");
+    assert_eq!(subtitle.kind, BlockKind::Subheading);
+    assert!(blocks
+        .iter()
+        .any(|block| block.kind == BlockKind::Prose && block.text.starts_with("musica")));
+}
+
+#[test]
+fn a_title_that_starts_with_punctuation_is_a_subheading() {
+    let mut words = title_line(&["¡Practica!", "¡Practica!", "¡Practica!"], 40.0, 25.2);
+    words.extend(long_body_tall(120.0));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    let subtitle = blocks
+        .iter()
+        .find(|block| block.text.starts_with("¡Practica!"))
+        .expect("the subtitle");
+    assert_eq!(subtitle.kind, BlockKind::Subheading);
+}
+
+#[test]
+fn a_title_line_stays_apart_from_a_large_body() {
+    let mut words = title_line(&["Cómo", "practicar", "las", "escalas"], 40.0, 27.5);
+    words.extend(long_body_with_height(70.0, 17.5));
+    words.extend(long_body_with_height(88.0, 17.5));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    let subtitle = blocks
+        .iter()
+        .find(|block| block.text == "Cómo practicar las escalas")
+        .expect("the subtitle kept its own block");
+    assert_eq!(subtitle.kind, BlockKind::Subheading);
+}
+
+#[test]
+fn a_drop_cap_does_not_make_the_body_line_a_title() {
+    let mut words = title_line(&["Cómo", "practicar", "las", "escalas"], 40.0, 27.5);
+    words.extend(long_body(70.0));
+    words.push(word("A", 20.0, 38.0, 70.0, 138.0));
+    words.extend(long_body(84.0));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    let subtitle = blocks
+        .iter()
+        .find(|block| block.text == "Cómo practicar las escalas")
+        .expect("the subtitle kept its own block");
+    assert_eq!(subtitle.kind, BlockKind::Subheading);
+}
+
+#[test]
+fn a_drop_cap_does_not_make_the_body_a_title() {
+    let mut words = title_line(&["Cómo", "practicar", "las", "escalas"], 40.0, 27.5);
+    words.push(word("A", 20.0, 38.0, 70.0, 138.0));
+    words.extend(long_body_with_height(70.0, 12.0));
+    words.extend(long_body_with_height(86.0, 12.0));
+
+    let blocks = build_blocks(words, (612.0, 792.0));
+    let subtitle = blocks
+        .iter()
+        .find(|block| block.text == "Cómo practicar las escalas")
+        .expect("the subtitle kept its own block");
+    assert_eq!(subtitle.kind, BlockKind::Subheading);
+    assert!(blocks.iter().any(|block| block.text.starts_with("Amusica")));
 }
 
 fn line_of(tokens: &[&str], y0: f32, height: f32) -> Vec<Word> {

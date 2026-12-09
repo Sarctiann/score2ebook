@@ -11,7 +11,9 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use mupdf::pdf::{PdfDocument, PdfPage};
-use mupdf::{ColorParams, Colorspace, Device, Image, Matrix, NativeDevice, TextExtractOptions};
+use mupdf::{
+    ColorParams, Colorspace, Device, Image, Matrix, NativeDevice, Outline, TextExtractOptions,
+};
 
 use crate::model::Rect;
 
@@ -72,6 +74,38 @@ impl PdfDoc {
 
     pub fn page_count(&self) -> Result<usize> {
         Ok(self.doc.page_count()?.max(0) as usize)
+    }
+
+    /// Chapter marks from the PDF outline, flattened depth-first. Entries on
+    /// the same page join the way two headings on one page do.
+    pub fn outline_marks(&self) -> Result<Vec<(u32, String)>> {
+        fn walk(items: &[Outline], flat: &mut Vec<(u32, String)>) {
+            for item in items {
+                if let Some(dest) = &item.dest {
+                    let title = item.title.trim();
+                    if !title.is_empty() {
+                        flat.push((dest.loc.page_number, title.to_owned()));
+                    }
+                }
+                walk(&item.down, flat);
+            }
+        }
+
+        let mut flat = Vec::new();
+        walk(&self.doc.outlines()?, &mut flat);
+
+        let mut marks: Vec<(u32, String)> = Vec::new();
+        for (page, title) in flat {
+            if let Some(last) = marks.last_mut() {
+                if last.0 == page {
+                    last.1.push_str(" — ");
+                    last.1.push_str(&title);
+                    continue;
+                }
+            }
+            marks.push((page, title));
+        }
+        Ok(marks)
     }
 
     /// Native resolution of a page's largest image; `None` for vector pages.

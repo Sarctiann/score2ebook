@@ -61,6 +61,42 @@ fn masking_paints_the_outer_margins_white() {
 }
 
 #[test]
+fn a_filled_panel_covers_more_of_the_page_than_lines() {
+    let mut panel = Raster {
+        width: 100,
+        height: 100,
+        data: vec![255; 100 * 100],
+        dpi: 72.0,
+        scale: 1.0,
+        ink_threshold: SCAN_INK_THRESHOLD,
+    };
+    for y in 20..60 {
+        for x in 10..90 {
+            panel.data[(y * panel.width + x) as usize] = 0;
+        }
+    }
+    assert!(panel.filled_fraction() > 0.2, "{}", panel.filled_fraction());
+    assert!(slanted(0.0).filled_fraction() < 0.1);
+}
+
+#[test]
+fn the_right_mask_keeps_content_near_the_edge() {
+    let mut raster = Raster {
+        width: 100,
+        height: 100,
+        data: vec![255; 100 * 100],
+        dpi: 72.0,
+        scale: 1.0,
+        ink_threshold: 200,
+    };
+    raster.data[50 * raster.width as usize + 97] = 0;
+    raster.data[50 * raster.width as usize + 99] = 0;
+    mask_margins(&mut raster);
+    assert!(raster.is_ink(97, 50), "content 3% from the right was erased");
+    assert!(!raster.is_ink(99, 50), "the outer 2% stays masked");
+}
+
+#[test]
 fn a_zero_skew_render_matches_a_plain_page_raster() {
     let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::ChapterPage);
     let pdf = PdfDoc::open(fixture.path()).unwrap();

@@ -15,6 +15,12 @@ pub enum FlowItem {
 /// on this book's 792 pt pages, below the 22 pt titles and above the 9 pt
 /// running headers.
 const HEADING_MIN_FRACTION: f32 = 0.022;
+/// A chapter label may be only slightly taller than the body: OCR line boxes
+/// are tight, unlike vector boxes that include ascent and descent.
+const HEADING_BODY_RATIO: f32 = 1.25;
+/// A line this much shorter than a title that started the block is body text,
+/// even when the body itself is set large.
+const TITLE_SPLIT_RATIO: f32 = 0.85;
 /// Chapter and part titles live in the top 15% of the page.
 const HEADING_BAND: f32 = 0.15;
 /// Running headers sit tighter to the edge than any body text.
@@ -43,7 +49,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
 
     // Content-stream order is not reading order: words of one line may arrive
     // right-to-left, so sort them before joining.
-    let lines: Vec<TextBlock> = lines
+    let lines: Vec<(TextBlock, f32)> = lines
         .into_iter()
         .map(|(rect, mut collected)| {
             collected.sort_by(|a, b| {
@@ -52,51 +58,65 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                     .partial_cmp(&b.rect.x0)
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
-            let large = rect.height() >= min_heading_height;
+            let text_height = if is_letter_spaced(&collected) {
+                rect.height()
+            } else {
+                median_word_height(&collected)
+            };
+            let large = text_height >= min_heading_height;
             let text = line_text(&collected, large);
             let (text, kind) = match strip_list_marker(&text) {
                 Some(stripped) => (stripped, BlockKind::ListItem),
                 None => (text, BlockKind::Prose),
             };
-            TextBlock {
-                id: 0,
-                rect,
-                text,
-                kind,
-            }
+            (
+                TextBlock {
+                    id: 0,
+                    rect,
+                    text,
+                    kind,
+                },
+                text_height,
+            )
         })
         .collect();
 
     let mut blocks: Vec<TextBlock> = Vec::new();
     let mut min_heights: Vec<f32> = Vec::new();
     let mut line_counts: Vec<usize> = Vec::new();
+    let mut title_starts: Vec<bool> = Vec::new();
+    let mut title_heights: Vec<f32> = Vec::new();
 
-    for line in lines
+    for (line, line_height) in lines
         .into_iter()
-        .filter(|line| line.text.chars().any(|ch| ch.is_alphanumeric()))
+        .filter(|(line, _)| line.text.chars().any(|ch| ch.is_alphanumeric()))
     {
+        let tall = line_height >= min_heading_height;
+        let first_title_height = title_heights.last().copied().unwrap_or(0.0);
         let continues = line.kind != BlockKind::ListItem
+            && !(title_starts.last().copied().unwrap_or(false)
+                && line_height < first_title_height * TITLE_SPLIT_RATIO)
             && blocks.last().is_some_and(|block| {
                 let gap = line.rect.y0 - block.rect.y1;
                 // A negative gap means the next line sits *above* this block: never
                 // merge upwards.
-                let gap_ok = (0.0..=line.rect.height() * 0.75).contains(&gap);
+                let gap_ok = (0.0..=line_height * 0.75).contains(&gap);
                 // Centred headings indent their second line; allow a wider x
                 // shift when both lines are title-sized.
-                let tall = line.rect.height() >= min_heading_height
+                let tall = line_height >= min_heading_height
                     && min_heights
                         .last()
                         .is_some_and(|other| *other >= min_heading_height);
                 let tolerance = if tall {
-                    line.rect.height() * 3.0
+                    line_height * 3.0
                 } else {
-                    line.rect.height() * 1.5
+                    line_height * 1.5
                 };
                 let indent = (line.rect.x0 - block.rect.x0).abs() <= tolerance;
                 // A wrapped list item is indented past its bullet; a new
                 // paragraph starts on the same left edge.
                 let continuation = block.kind == BlockKind::ListItem
-                    && line.rect.x0 > block.rect.x0 + line.rect.height() * 0.5;
+                    && line.rect.x0 > block.rect.x0 + line_height * 0.5;
 
                 gap_ok
                     && if block.kind == BlockKind::ListItem {
@@ -112,15 +132,18 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
             block.text.push_str(&line.text);
 
             let min = min_heights.last_mut().expect("checked above");
-            *min = min.min(line.rect.height());
+            *min = min.min(line_height);
             *line_counts.last_mut().expect("checked above") += 1;
         } else {
-            min_heights.push(line.rect.height());
+            min_heights.push(line_height);
             line_counts.push(1);
+            title_starts.push(tall);
+            title_heights.push(if tall { line_height } else { 0.0 });
             blocks.push(line);
         }
     }
 
+    let body_height = median_prose_height(&blocks, &min_heights);
     for index in 0..blocks.len() {
         if blocks[index].kind == BlockKind::ListItem {
             continue;
@@ -130,21 +153,24 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
             page_size,
             line_counts[index],
             min_heights[index],
+            body_height,
         );
     }
 
-    let median = median_prose_height(&blocks, &min_heights);
-    if median > 0.0 {
+    if body_height > 0.0 {
         for index in 0..blocks.len() {
             if blocks[index].kind != BlockKind::Prose || line_counts[index] > 3 {
                 continue;
             }
-            if min_heights[index] < median * 1.15 {
+            if min_heights[index] < body_height * 1.15 {
                 continue;
             }
             let text = blocks[index].text.trim();
             let first_word = text.split_whitespace().next().unwrap_or("");
-            let starts_sentence = text.chars().next().is_some_and(|ch| ch.is_uppercase());
+            let starts_sentence = text
+                .chars()
+                .find(|ch| ch.is_alphanumeric())
+                .is_some_and(|ch| ch.is_uppercase());
             if text.chars().count() > 90
                 || text.ends_with(['.', ',', ';', ':'])
                 || !text.chars().any(|ch| ch.is_lowercase())
@@ -155,6 +181,15 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
             }
             blocks[index].kind = BlockKind::Subheading;
         }
+    }
+
+    for block in blocks.iter_mut() {
+        if block.kind == BlockKind::Heading {
+            if let Some(title) = canonical_heading(&block.text) {
+                block.text = title;
+            }
+        }
+        fix_leading_article(&mut block.text);
     }
 
     let mut blocks = dedupe(blocks);
@@ -208,6 +243,24 @@ fn median_prose_height(blocks: &[TextBlock], heights: &[f32]) -> f32 {
     }
     values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     values[values.len() / 2]
+}
+
+/// Height of the line's body glyphs. A drop cap is a one-letter word several
+/// lines tall; it must not make the whole line look like a title.
+fn median_word_height(words: &[Word]) -> f32 {
+    let mut heights: Vec<f32> = words
+        .iter()
+        .filter(|word| word.text.chars().count() >= 2)
+        .map(|word| word.rect.height())
+        .collect();
+    if heights.is_empty() {
+        heights = words.iter().map(|word| word.rect.height()).collect();
+    }
+    if heights.is_empty() {
+        return 0.0;
+    }
+    heights.sort_by(f32::total_cmp);
+    heights[heights.len() / 2]
 }
 
 /// A page-top title is typeset as spaced-out capitals: one word per character
@@ -581,16 +634,32 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
         }
 
         // A drop cap towers over the line it sits in; a lone letter of a title
-        // (the "y" of a heading) is the same size as its neighbours.
-        let neighbour = all
+        // (the "y" of a heading) is the same size as its neighbours. Compare
+        // against the words to the right on the same vertical band: a nearby
+        // page ornament can be taller without making the cap a title.
+        let mut neighbours: Vec<f32> = all
             .iter()
             .enumerate()
             .filter(|(other_index, _)| *other_index != index)
             .filter(|(_, other)| {
                 (other.rect.y1.min(word.rect.y1) - other.rect.y0.max(word.rect.y0)) > 0.0
             })
+            .filter(|(_, other)| other.rect.x0 >= word.rect.x1)
             .map(|(_, other)| other.rect.height())
-            .fold(0.0f32, f32::max);
+            .collect();
+        if neighbours.is_empty() {
+            neighbours = all
+                .iter()
+                .enumerate()
+                .filter(|(other_index, _)| *other_index != index)
+                .filter(|(_, other)| {
+                    (other.rect.y1.min(word.rect.y1) - other.rect.y0.max(word.rect.y0)) > 0.0
+                })
+                .map(|(_, other)| other.rect.height())
+                .collect();
+        }
+        neighbours.sort_by(f32::total_cmp);
+        let neighbour = neighbours.get(neighbours.len() / 2).copied().unwrap_or(0.0);
         if neighbour > 0.0 && word.rect.height() >= neighbour * 2.0 {
             caps.push(word);
         } else {
@@ -647,6 +716,7 @@ fn classify(
     page_size: (f32, f32),
     line_count: usize,
     min_line_height: f32,
+    body_height: f32,
 ) -> BlockKind {
     let text = block.text.trim();
     if is_caption(text) {
@@ -655,8 +725,10 @@ fn classify(
 
     let (page_width, page_height) = page_size;
     let has_letters = text.chars().any(|ch| ch.is_alphabetic());
-    let large = min_line_height >= page_height * HEADING_MIN_FRACTION;
-    let title = is_all_caps(text) || starts_chapter_label(text);
+    let label = starts_chapter_label(text);
+    let large = min_line_height >= page_height * HEADING_MIN_FRACTION
+        || (label && body_height > 0.0 && min_line_height >= body_height * HEADING_BODY_RATIO);
+    let title = is_all_caps(text) || label;
 
     if large && title && block.rect.y0 < page_height * HEADING_BAND {
         return BlockKind::Heading;
@@ -681,8 +753,117 @@ fn is_all_caps(text: &str) -> bool {
 /// Several chapters typeset the number and the title on one mixed-case line
 /// (`CAPÍTULO SIETE Las escalas bebop`). The label is what makes it a chapter.
 fn starts_chapter_label(text: &str) -> bool {
-    let lower = text.trim_start().to_lowercase();
-    lower.starts_with("capítulo") || lower.starts_with("capitulo") || lower.starts_with("parte")
+    text.split_whitespace().next().is_some_and(is_chapter_label)
+}
+
+/// `capítulo` and `parte`, tolerant of one OCR edit and of missing accents.
+fn is_chapter_label(word: &str) -> bool {
+    chapter_label(word).is_some()
+}
+
+fn chapter_label(word: &str) -> Option<&'static str> {
+    let folded = fold_accents(&word.to_lowercase());
+    if folded == "parte" {
+        Some("PARTE")
+    } else if one_edit_apart(&folded, "capitulo") {
+        Some("CAPÍTULO")
+    } else {
+        None
+    }
+}
+
+/// Rewrites a recognised chapter/part label and the small-caps OCR signature
+/// of its number: `CarítuLO DocE` becomes `CAPÍTULO DOCE`.
+fn canonical_heading(text: &str) -> Option<String> {
+    let mut words = text.split_whitespace();
+    let label = chapter_label(words.next()?)?;
+    let rest: Vec<&str> = words
+        .filter(|word| word.chars().any(|ch| ch.is_alphanumeric()))
+        .collect();
+
+    let mut out = String::from(label);
+    if rest.len() == 1 && has_mid_word_uppercase(rest[0]) {
+        out.push(' ');
+        out.push_str(&rest[0].to_uppercase());
+    } else if !rest.is_empty() {
+        out.push(' ');
+        out.push_str(&rest.join(" "));
+    }
+    Some(out)
+}
+
+/// Tesseract reads the `l` of a paragraph-initial `El` as `!` on some scans.
+fn fix_leading_article(text: &mut String) {
+    if let Some(rest) = text.strip_prefix("E!") {
+        if rest.chars().next().is_some_and(|ch| ch.is_whitespace()) {
+            *text = format!("El{rest}");
+        }
+    }
+}
+
+/// Small caps read by OCR leave an uppercase after a lowercase (`DocE`).
+fn has_mid_word_uppercase(word: &str) -> bool {
+    let mut seen_lower = false;
+    for ch in word.chars() {
+        if ch.is_lowercase() {
+            seen_lower = true;
+        } else if ch.is_uppercase() && seen_lower {
+            return true;
+        }
+    }
+    false
+}
+
+fn fold_accents(text: &str) -> String {
+    text.chars()
+        .map(|ch| match ch {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            other => other,
+        })
+        .collect()
+}
+
+/// True when `a` and `b` differ by at most one substitution, insertion or
+/// deletion.
+fn one_edit_apart(a: &str, b: &str) -> bool {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+
+    let (long, short) = if a.len() >= b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    let mut i = 0;
+    let mut j = 0;
+    let mut edits = 0;
+
+    while i < long.len() && j < short.len() {
+        if long[i] == short[j] {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        edits += 1;
+        if edits > 1 {
+            return false;
+        }
+        if long.len() == short.len() {
+            i += 1;
+            j += 1;
+        } else {
+            i += 1;
+        }
+    }
+
+    edits + (long.len() - i) <= 1
 }
 
 /// Parses `Ejemplo N-M` (any case, hyphen or en dash) anywhere in the text.

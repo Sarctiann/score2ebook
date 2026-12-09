@@ -4,8 +4,10 @@
 //! from deterministic geometry: A4 pages, a base-14 font and 1 pt rules.
 
 use anyhow::{Context, Result};
+use mupdf::document::Location;
+use mupdf::link::LinkDestination;
 use mupdf::pdf::{InsertFontOptions, InsertImageOptions, PageImageSource, PdfDocument};
-use mupdf::{Colorspace, Matrix, Pixmap, Size};
+use mupdf::{Colorspace, DestinationKind, Matrix, Outline, Pixmap, Size};
 use tempfile::NamedTempFile;
 
 const PAGE_HEIGHT: f32 = 842.0;
@@ -93,6 +95,11 @@ pub fn build_scanned_fixture() -> NamedTempFile {
 /// A scanned page with a red patch over the staff: a colour scan.
 pub fn build_colour_scan_fixture() -> NamedTempFile {
     build_colour_scan().expect("synthetic colour scan should build")
+}
+
+/// Three pages with a nested PDF outline.
+pub fn build_outline_fixture() -> NamedTempFile {
+    build_outline().expect("synthetic outline should build")
 }
 
 /// The same scanned page with a blank image: a cover or an empty leaf.
@@ -280,6 +287,51 @@ fn blank_pixmap(width: i32, height: i32) -> Result<Pixmap> {
     let mut pixmap = Pixmap::new_with_w_h(&Colorspace::device_gray(), width, height, false)?;
     pixmap.clear_with(255)?;
     Ok(pixmap)
+}
+
+fn build_outline() -> Result<NamedTempFile> {
+    let mut doc = PdfDocument::new();
+    for title in ["Part I", "Chapter One", "Chapter Two"] {
+        let mut page = doc.new_page(Size::A4)?;
+        let (font, _, _) = page.insert_font(&mut doc, &InsertFontOptions::new("helv"))?;
+        let mut content = String::new();
+        text(&mut content, &font, 40.0, 100.0, title);
+        page.insert_contents(&mut doc, content.as_bytes(), true)?;
+    }
+
+    let dest = |page: u32| LinkDestination {
+        loc: Location {
+            chapter: 0,
+            page_in_chapter: page,
+            page_number: page,
+        },
+        kind: DestinationKind::Fit,
+    };
+    let part = Outline {
+        title: "Part I".to_owned(),
+        uri: None,
+        dest: Some(dest(0)),
+        down: vec![
+            Outline {
+                title: "Chapter One".to_owned(),
+                uri: None,
+                dest: Some(dest(1)),
+                down: Vec::new(),
+            },
+            Outline {
+                title: "Chapter Two".to_owned(),
+                uri: None,
+                dest: Some(dest(2)),
+                down: Vec::new(),
+            },
+        ],
+    };
+    doc.set_outlines(&[part])?;
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    doc.save(path)?;
+    Ok(file)
 }
 
 fn build(kind: FixtureKind) -> Result<NamedTempFile> {

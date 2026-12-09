@@ -41,6 +41,36 @@ fn a_two_row_band_bridges_a_one_pixel_step() {
 }
 
 #[test]
+fn a_broken_scan_line_groups_with_the_scan_run_threshold() {
+    let (width, height) = (400u32, 300u32);
+    let mut data = vec![255u8; (width * height) as usize];
+    for line in 0..5 {
+        let base = 100 + line * 12;
+        let start = line * 8;
+        for x in start..start + 180 {
+            data[(base * width + x) as usize] = 0;
+        }
+    }
+    let raster = Raster {
+        width,
+        height,
+        data,
+        dpi: 200.0,
+        scale: 200.0 / 72.0,
+        ink_threshold: SCAN_INK_THRESHOLD,
+    };
+    let column = Rect::new(
+        0.0,
+        0.0,
+        width as f32 / raster.scale,
+        height as f32 / raster.scale,
+    );
+
+    assert!(find_staves(&raster, column).is_empty());
+    assert_eq!(find_staves_with_band(&raster, column, 2).len(), 1);
+}
+
+#[test]
 fn a_light_staff_line_needs_the_scan_threshold() {
     let (width, height) = (400u32, 300u32);
     let build = |threshold: u8| {

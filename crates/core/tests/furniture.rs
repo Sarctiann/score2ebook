@@ -68,7 +68,7 @@ fn a_unique_top_line_stays_prose() {
 }
 
 #[test]
-fn a_repeated_chapter_heading_is_not_demoted() {
+fn a_repeated_chapter_heading_keeps_only_the_first() {
     let mut pages = vec![
         page(
             0,
@@ -88,9 +88,34 @@ fn a_repeated_chapter_heading_is_not_demoted() {
     }
 
     drop_page_furniture(&mut pages);
-    assert!(pages
+    assert_eq!(pages[0].text[0].kind, BlockKind::Heading);
+    assert!(pages[1..]
         .iter()
-        .all(|page| page.text[0].kind == BlockKind::Heading));
+        .all(|page| page.text[0].kind == BlockKind::RunningHeader));
+}
+
+#[test]
+fn a_bare_chapter_label_after_the_title_is_a_running_header() {
+    let mut pages = vec![
+        page(
+            0,
+            vec![
+                block("CAPÍTULO NUEVE Teoría de las escalas", 30.0),
+                block("prose a", 100.0),
+            ],
+        ),
+        page(
+            1,
+            vec![block("CAPÍTULO NUEVE", 30.0), block("prose b", 100.0)],
+        ),
+    ];
+    for page in &mut pages {
+        page.text[0].kind = BlockKind::Heading;
+    }
+
+    drop_page_furniture(&mut pages);
+    assert_eq!(pages[0].text[0].kind, BlockKind::Heading);
+    assert_eq!(pages[1].text[0].kind, BlockKind::RunningHeader);
 }
 
 #[test]

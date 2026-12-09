@@ -5,7 +5,7 @@
 //! names are part of the picture, not text.
 
 use crate::model::{BlockKind, Rect, Region, RegionKind, RegionSource, System, TextBlock};
-use crate::raster::Raster;
+use crate::raster::{Raster, SCAN_INK_THRESHOLD};
 
 /// Extra vertical room on each side, in staff heights.
 const VERTICAL_CAP_STAFF_HEIGHTS: f32 = 1.5;
@@ -28,6 +28,10 @@ const NARROW_LABEL_FRACTION: f32 = 0.35;
 const MAX_LABEL_GROWTH_PT: f32 = 24.0;
 /// Bound on the snap passes, so a pathological page cannot loop.
 const SNAP_PASSES: usize = 8;
+
+/// Bound on how far a scanned crop may reach into the right margin for ink
+/// that has no OCR block: a chord label or fingering cut by the column clamp.
+const SCAN_RIGHT_INK_PT: f32 = 24.0;
 
 pub fn build_regions(
     systems: &[System],
@@ -89,6 +93,12 @@ pub fn build_regions(
             extend_over_annotations(rect, staffs, column.width(), system_height(system), text);
         let rect = snap_rect(rect, staffs, column.width(), text);
         let rect = grow_left_labels(rect, staffs, column.width(), system_height(system), text);
+        let rect = grow_right_labels(rect, staffs, column.width(), system_height(system), text);
+        let rect = if raster.ink_threshold >= SCAN_INK_THRESHOLD {
+            extend_to_right_ink(raster, rect, text, SCAN_RIGHT_INK_PT)
+        } else {
+            rect
+        };
 
         // Neighbouring systems split the gap between them: their crops must not
         // overlap, and a label just above the next staff belongs to it.
@@ -404,6 +414,80 @@ fn grow_left_labels(
     rect
 }
 
+/// The same rule on the right: a short analysis label that sits beside the
+/// staff belongs to the picture, not to the text flow.
+fn grow_right_labels(
+    mut rect: Rect,
+    staffs: Rect,
+    column_width: f32,
+    staff_height: f32,
+    blocks: &[TextBlock],
+) -> Rect {
+    let reach = staff_height * 1.5;
+    let max_width = column_width * 0.2;
+
+    for block in blocks {
+        if block.kind == BlockKind::Caption {
+            continue;
+        }
+        // Analysis labels carry a number (`3a mayor`); a stray prose word does
+        // not, and must stay in the text flow.
+        if !block.text.chars().any(|ch| ch.is_ascii_digit()) {
+            continue;
+        }
+        let overlap = block.rect.y1.min(staffs.y1) - block.rect.y0.max(staffs.y0);
+        if overlap < block.rect.height() * 0.5 {
+            continue;
+        }
+        if block.rect.width() > max_width {
+            continue;
+        }
+        let gap = block.rect.x0 - rect.x1;
+        if (-1.0..=reach).contains(&gap) {
+            rect.x1 = rect.x1.max(block.rect.x1 + 1.0);
+        }
+    }
+
+    rect
+}
+
+/// A scan can lose a label from the OCR but leave its ink just past the column
+/// clamp. Reach into that margin, but never past a surviving text block.
+fn extend_to_right_ink(raster: &Raster, rect: Rect, text: &[TextBlock], max_pt: f32) -> Rect {
+    let limit = rect.x1 + max_pt;
+    let mut stop = limit;
+    for block in text {
+        let vertical = block.rect.y1 > rect.y0 && block.rect.y0 < rect.y1;
+        if vertical && block.rect.x0 >= rect.x1 && block.rect.x0 < stop {
+            stop = block.rect.x0;
+        }
+    }
+    if stop <= rect.x1 {
+        return rect;
+    }
+
+    let scale = raster.scale;
+    let (_, y0, _, y1) = raster.pixel_bounds(rect);
+    let x0 = (rect.x1 * scale).ceil().min(raster.width as f32) as u32;
+    let x1 = (stop * scale).floor().min(raster.width as f32) as u32;
+    let mut far = x0;
+    let mut any = false;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            if raster.is_ink(x, y) {
+                any = true;
+                far = far.max(x + 1);
+            }
+        }
+    }
+
+    if !any {
+        return rect;
+    }
+    let right = (far as f32 / scale).min(stop).max(rect.x1);
+    Rect::new(rect.x0, rect.y0, right, rect.y1)
+}
+
 /// Analysis labels below the staff are notation too: extend the crop over the
 /// nearest narrow block, one at a time, until a wide block (prose) or the reach
 /// limit stops it. Only blocks below the current edge count: a caption above
@@ -628,6 +712,66 @@ mod tests {
 
         let grown = grow_left_labels(rect, SYSTEM, 500.0, 20.0, &[label]);
         assert!(grown.x0 <= 30.0, "{grown:?}");
+    }
+
+    #[test]
+    fn right_margin_ink_is_included() {
+        let mut raster = Raster {
+            width: 400,
+            height: 300,
+            data: vec![255; 400 * 300],
+            dpi: 72.0,
+            scale: 1.0,
+            ink_threshold: SCAN_INK_THRESHOLD,
+        };
+        for y in 100..110 {
+            for x in 310..315 {
+                raster.data[(y * raster.width + x) as usize] = 0;
+            }
+        }
+        let rect = Rect::new(40.0, 90.0, 300.0, 120.0);
+        let extended = extend_to_right_ink(&raster, rect, &[], 24.0);
+        assert!(extended.x1 >= 315.0, "{extended:?}");
+    }
+
+    #[test]
+    fn a_text_block_stops_the_right_margin() {
+        let mut raster = Raster {
+            width: 400,
+            height: 300,
+            data: vec![255; 400 * 300],
+            dpi: 72.0,
+            scale: 1.0,
+            ink_threshold: SCAN_INK_THRESHOLD,
+        };
+        for y in 100..110 {
+            for x in 302..315 {
+                raster.data[(y * raster.width + x) as usize] = 0;
+            }
+        }
+        let rect = Rect::new(40.0, 90.0, 300.0, 120.0);
+        let prose = block(BlockKind::Prose, 305.0, 100.0, 320.0, 110.0);
+        let extended = extend_to_right_ink(&raster, rect, &[prose], 24.0);
+        assert!(extended.x1 <= 305.0, "{extended:?}");
+        assert!(extended.x1 >= 304.0, "{extended:?}");
+    }
+    #[test]
+    fn a_right_label_joins_the_crop() {
+        let rect = Rect::new(60.0, 90.0, 320.0, 210.0);
+        let mut label = block(BlockKind::Prose, 319.0, 120.0, 360.0, 130.0);
+        label.text = "3a mayor".to_owned();
+
+        let grown = grow_right_labels(rect, SYSTEM, 500.0, 20.0, &[label]);
+        assert!(grown.x1 >= 360.0, "{grown:?}");
+    }
+
+    #[test]
+    fn wide_prose_on_the_right_stays_out() {
+        let rect = Rect::new(60.0, 90.0, 320.0, 210.0);
+        let prose = block(BlockKind::Prose, 318.0, 100.0, 500.0, 160.0);
+
+        let grown = grow_right_labels(rect, SYSTEM, 500.0, 20.0, &[prose]);
+        assert_eq!(grown, rect);
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //! the list into a review queue. Findings are page-level on purpose: the user
 //! decides in context what the figure or the missing text is.
 
-use crate::model::{BlockKind, Finding, FindingKind, Page, Rect};
+use crate::model::{BlockKind, Finding, FindingKind, Page, PageKind, PageLayout, Rect, TextBlock};
+use crate::ocr;
 use crate::pdf::{DrawingGroup, ImageRect};
 use crate::raster::Raster;
 
@@ -171,6 +172,104 @@ fn centre_inside(outer: Rect, inner: Rect) -> bool {
     cx >= outer.x0 && cx <= outer.x1 && cy >= outer.y0 && cy <= outer.y1
 }
 
+/// Recognises the drop caps that Tesseract skipped and puts the letter back in
+/// front of the paragraph. The cap is a separate large glyph, so it is cropped
+/// and read on its own.
+pub fn repair_drop_caps(blocks: &mut [TextBlock], raster: &Raster) {
+    let components = ink_components(raster);
+
+    for block in blocks {
+        if !starts_lowercase_prose(block) {
+            continue;
+        }
+
+        let inside: Vec<Rect> = components
+            .iter()
+            .filter(|component| centre_inside(block.rect, **component))
+            .copied()
+            .collect();
+        if inside.len() < 5 {
+            continue;
+        }
+
+        let mut heights: Vec<f32> = inside.iter().map(Rect::height).collect();
+        heights.sort_by(f32::total_cmp);
+        let h = heights[heights.len() / 2];
+        if h <= 0.0 {
+            continue;
+        }
+        let first_y = inside
+            .iter()
+            .map(|rect| rect.y0)
+            .fold(f32::INFINITY, f32::min);
+
+        let starts_punctuation = block
+            .text
+            .trim_start()
+            .chars()
+            .next()
+            .is_some_and(|ch| !ch.is_alphanumeric());
+        let glyph = if starts_punctuation {
+            drop_cap_glyph_at_start(&components, block, first_y, h)
+                .or_else(|| drop_cap_glyph(&components, block, first_y, h))
+        } else {
+            drop_cap_glyph(&components, block, first_y, h)
+        };
+        let Some(glyph) = glyph else {
+            continue;
+        };
+        // A glyph much taller than a real cap is a staff ornament or a photo
+        // edge; reading it would insert a random letter.
+        if glyph.height() > 60.0 {
+            continue;
+        }
+        if let Ok(Some(letter)) = ocr::single_character(raster, glyph.expand(1.0, 1.0)) {
+            let text = block
+                .text
+                .trim_start()
+                .trim_start_matches(|ch: char| !ch.is_alphanumeric());
+            block.text = format!("{letter}{text}");
+        }
+    }
+}
+
+fn drop_cap_glyph(
+    components: &[Rect],
+    block: &TextBlock,
+    first_y: f32,
+    h: f32,
+) -> Option<Rect> {
+    components.iter().copied().find(|component| {
+        component.height() >= 12.0
+            && component.y0 <= first_y + h
+            && component.y1 >= first_y + h
+            && component.x1 <= block.rect.x0 + 0.1 * h
+            && component.x1 >= block.rect.x0 - 3.0 * h
+            && component.width() <= 8.0 * h
+            && component.height() >= 3.0 * h
+    })
+}
+
+/// The OCR sometimes puts the cap itself at the block start as punctuation
+/// (`] os acordes`). The glyph is then inside the block's left edge, not left
+/// of it.
+fn drop_cap_glyph_at_start(
+    components: &[Rect],
+    block: &TextBlock,
+    first_y: f32,
+    h: f32,
+) -> Option<Rect> {
+    components.iter().copied().find(|component| {
+        component.height() >= 12.0
+            && component.y0 <= first_y + h
+            && component.y1 >= first_y + h
+            && component.x0 >= block.rect.x0 - 1.0
+            && component.x1 <= block.rect.x0 + 4.0 * h
+            && component.width() <= 8.0 * h
+            && component.height() >= 3.0 * h
+    })
+}
+
 /// Flag a prose block that starts lowercase while a taller glyph sits flush
 /// to its left: the drop cap that OCR skipped.
 pub fn attach_drop_cap(page: &mut Page, raster: &Raster) {
@@ -183,6 +282,14 @@ pub fn attach_drop_cap(page: &mut Page, raster: &Raster) {
     for block in &page.text {
         if !starts_lowercase_prose(block) {
             continue;
+        }
+        // One page-level finding is enough; the editor reviews the page once.
+        if page
+            .findings
+            .iter()
+            .any(|finding| finding.kind == FindingKind::MissingDropCap)
+        {
+            break;
         }
 
         let inside: Vec<Rect> = components
@@ -205,23 +312,83 @@ pub fn attach_drop_cap(page: &mut Page, raster: &Raster) {
             .iter()
             .map(|rect| rect.y0)
             .fold(f32::INFINITY, f32::min);
-        let glyph = components.iter().find(|component| {
-            let rect = **component;
-            rect.y0 <= first_y + h
-                && rect.y1 >= first_y + h
-                && rect.x1 <= block.rect.x0 + 0.1 * h
-                && rect.x1 >= block.rect.x0 - 3.0 * h
-                && rect.width() <= 8.0 * h
-                && rect.height() >= 3.0 * h
-        });
+        let glyph = drop_cap_glyph(&components, block, first_y, h);
 
         if let Some(glyph) = glyph {
             page.findings.push(Finding {
                 kind: FindingKind::MissingDropCap,
                 detail: format!("possible drop cap, {:.0} pt tall", glyph.height()),
             });
+        } else if let Some(height) = tall_ink_at_left(raster, block.rect, first_y, h) {
+            if height < 12.0 {
+                continue;
+            }
+            // The drop cap can touch the first line or the page frame, so its
+            // ink component is not a compact glyph box. Look for a tall ink
+            // column in the narrow band left of the text instead.
+            page.findings.push(Finding {
+                kind: FindingKind::MissingDropCap,
+                detail: format!("possible drop cap, {height:.0} pt tall"),
+            });
         }
     }
+}
+
+/// Longest vertical ink run in a narrow band just left of `block`, over the
+/// first few lines. `h` is the local x-height proxy: a drop cap spans at least
+/// three of them, an ordinary ascender does not.
+fn tall_ink_at_left(raster: &Raster, block: Rect, first_y: f32, h: f32) -> Option<f32> {
+    if h <= 0.0 || raster.scale <= 0.0 {
+        return None;
+    }
+
+    let scale = raster.scale;
+    let x0 = ((block.x0 - 4.0 * h) * scale).floor().max(0.0) as u32;
+    let x1 = (block.x0 * scale).ceil().min(raster.width as f32) as u32;
+    let y0 = (first_y * scale).floor().max(0.0) as u32;
+    let y1 = ((first_y + 4.0 * h) * scale)
+        .ceil()
+        .min(raster.height as f32) as u32;
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+
+    let min_run = (3.0 * h * scale).ceil() as u32;
+    let mut longest = 0;
+    let mut best: Option<(u32, u32, u32)> = None;
+    for x in x0..x1 {
+        let mut run = 0;
+        let mut start = 0;
+        for y in y0..y1 {
+            if raster.is_ink(x, y) {
+                if run == 0 {
+                    start = y;
+                }
+                run += 1;
+                if run > longest {
+                    longest = run;
+                    best = Some((x, start, y));
+                }
+            } else {
+                run = 0;
+            }
+        }
+    }
+
+    let (x, mut top, mut bottom) = best?;
+    if longest < min_run {
+        return None;
+    }
+
+    // Report the whole glyph, not just the part inside the first-lines window.
+    while top > 0 && raster.is_ink(x, top - 1) {
+        top -= 1;
+    }
+    while bottom + 1 < raster.height && raster.is_ink(x, bottom + 1) {
+        bottom += 1;
+    }
+
+    Some((bottom + 1 - top) as f32 / scale)
 }
 
 fn starts_lowercase_prose(block: &crate::model::TextBlock) -> bool {
@@ -230,7 +397,7 @@ fn starts_lowercase_prose(block: &crate::model::TextBlock) -> bool {
             .text
             .trim_start()
             .chars()
-            .next()
+            .find(|ch| ch.is_alphabetic())
             .is_some_and(|ch| ch.is_lowercase())
 }
 
@@ -282,6 +449,17 @@ fn ink_components(raster: &Raster) -> Vec<Rect> {
     }
 
     components
+}
+
+/// What the page holds: one image, text only, or text plus score.
+pub fn layout(page: &Page) -> PageLayout {
+    if page.text.is_empty() {
+        PageLayout::Image
+    } else if page.regions.is_empty() {
+        PageLayout::Text
+    } else {
+        PageLayout::Mixed
+    }
 }
 
 /// Append the geometry invariants that used to live in the report.
@@ -349,14 +527,142 @@ pub fn attach_invariants(pages: &mut [Page]) {
             } else {
                 0.0
             };
-            if !(0.03..=0.90).contains(&ratio) {
+            // A single-staff example with a chord line above and lyrics below
+            // is legitimately taller than it is wide; a table is wide.
+            if !(0.03..=1.20).contains(&ratio) {
                 page.findings.push(Finding {
                     kind: FindingKind::RegionAspectOutlier,
                     detail: format!("region {} ratio {ratio:.3}", region.id),
                 });
             }
         }
+
+        attach_visibility(page);
     }
+}
+
+/// Failures that do not break a region invariant but leave content invisible:
+/// an image page with no region, a notation label outside every crop, or text
+/// that jumped back to an earlier column.
+fn attach_visibility(page: &mut Page) {
+    if page.index > 0
+        && page.text.is_empty()
+        && page.regions.is_empty()
+        && (page.kind == PageKind::Scanned
+            || page
+                .findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::PossibleFigure))
+    {
+        page.findings.push(Finding {
+            kind: FindingKind::PageImageDropped,
+            detail: "image page produced no region".to_owned(),
+        });
+    }
+
+    if !page.regions.is_empty() {
+        let labels: Vec<&TextBlock> = page
+            .text
+            .iter()
+            .filter(|block| matches!(block.kind, BlockKind::Prose | BlockKind::Note))
+            .filter(|block| {
+                !page
+                    .regions
+                    .iter()
+                    .any(|region| region.rect.intersects(&block.rect))
+            })
+            .filter(|block| is_notation_label(&block.text))
+            .collect();
+        if !labels.is_empty() {
+            page.findings.push(Finding {
+                kind: FindingKind::NotationOutsideRegion,
+                detail: format!(
+                    "{} notation label(s) outside every region, first {:?}",
+                    labels.len(),
+                    labels[0].text.trim()
+                ),
+            });
+        }
+    }
+
+    if reading_order_scrambled(page) {
+        page.findings.push(Finding {
+            kind: FindingKind::ScrambledReadingOrder,
+            detail: "text order returns to an earlier column or line".to_owned(),
+        });
+    }
+}
+
+fn is_notation_label(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 24 {
+        return false;
+    }
+    text.split_whitespace()
+        .all(|token| is_chord_token(token.trim_matches(['.', ',', ';'])))
+}
+
+fn is_chord_token(token: &str) -> bool {
+    let mut chars = token.chars();
+    let Some(root) = chars.next() else {
+        return false;
+    };
+    if !('A'..='G').contains(&root) {
+        return false;
+    }
+    let rest: String = chars.collect();
+    let Some(first) = rest.chars().next() else {
+        return false;
+    };
+    let lower = rest.to_lowercase();
+    first.is_ascii_digit()
+        || "#bΔ°ø+-/".contains(first)
+        || ["maj", "min", "dim", "aug", "sus", "add", "alt", "m"]
+            .iter()
+            .any(|prefix| lower.starts_with(prefix))
+}
+
+fn reading_order_scrambled(page: &Page) -> bool {
+    if page.columns.len() < 2 {
+        return false;
+    }
+
+    let mut max_column = 0usize;
+    let mut last_y: Vec<Option<f32>> = vec![None; page.columns.len()];
+
+    for block in &page.text {
+        if matches!(
+            block.kind,
+            BlockKind::Caption | BlockKind::Footnote | BlockKind::RunningHeader
+        ) {
+            continue;
+        }
+        let (centre_x, _) = block.rect.centre();
+        let Some(column) = page
+            .columns
+            .iter()
+            .position(|candidate| centre_x >= candidate.x0 && centre_x <= candidate.x1)
+        else {
+            continue;
+        };
+        let bounds = page.columns[column];
+        // A full-width heading is not part of either column.
+        if block.rect.x0 < bounds.x0 - 1.0 || block.rect.x1 > bounds.x1 + 1.0 {
+            continue;
+        }
+        if column < max_column {
+            return true;
+        }
+        if let Some(previous) = last_y[column] {
+            if block.rect.y0 + 1.0 < previous {
+                return true;
+            }
+        }
+        last_y[column] = Some(block.rect.y0);
+        max_column = max_column.max(column);
+    }
+
+    false
 }
 
 /// Area overlap. Shared borders count as clear: a crop that ends where a line

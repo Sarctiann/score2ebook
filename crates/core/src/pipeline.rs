@@ -43,7 +43,6 @@ impl Default for Options {
         }
     }
 }
-
 /// Prose that sits beside a system, on its vertical band and outside its staves,
 /// is an annotation tied to the example: it renders as a note, not as body text.
 fn mark_side_notes(blocks: &mut [TextBlock], systems: &[System]) {
@@ -106,6 +105,7 @@ pub fn detect_pages(
     }
 
     let mut pages = Vec::new();
+    let mut filled_fractions = Vec::new();
 
     for index in 0..pdf.page_count()? {
         if selection.is_some_and(|selection| !selection.contains(index as u32)) {
@@ -150,6 +150,9 @@ pub fn detect_pages(
         systems = merge_across_gutter(systems);
 
         let mut raw_blocks = build_blocks(words, size);
+        if kind == PageKind::Scanned {
+            crate::review::repair_drop_caps(&mut raw_blocks, &raster);
+        }
         systems = merge_short_systems(systems, opts.screen_px_height, px_per_pt, &raw_blocks);
         mark_side_notes(&mut raw_blocks, &systems);
 
@@ -246,11 +249,39 @@ pub fn detect_pages(
             crate::review::attach_drop_cap(&mut page_model, &raster);
         }
 
+        filled_fractions.push(if kind == PageKind::Scanned {
+            raster.filled_fraction()
+        } else {
+            0.0
+        });
         pages.push(page_model);
     }
 
     crate::furniture::drop_page_furniture(&mut pages);
-    let chapters = crate::chapters::marks(&pages);
+    let front_matter_end = crate::chapters::front_matter_end(&pages);
+    if let Some(end) = front_matter_end {
+        for page in &mut pages[..end] {
+            page.findings
+                .retain(|finding| finding.kind != crate::model::FindingKind::PossibleFigure);
+        }
+    }
+    image_fallbacks(
+        &mut pages,
+        &filled_fractions,
+        front_matter_end.unwrap_or(0),
+    );
+    let outline = pdf.outline_marks()?;
+    let chapters = if outline.is_empty() {
+        crate::chapters::marks(&pages)
+    } else {
+        let indices: std::collections::HashSet<u32> =
+            pages.iter().map(|page| page.index).collect();
+        outline
+            .into_iter()
+            .filter(|(page, _)| indices.contains(page))
+            .map(|(page, title)| crate::model::ChapterMark { page, title })
+            .collect()
+    };
     crate::review::attach_invariants(&mut pages);
 
     Ok(Document {
@@ -262,6 +293,53 @@ pub fn detect_pages(
         pages,
         chapters,
     })
+}
+
+/// A scanned page with almost no text and a large filled panel is a shaded
+/// table or a photo, not a page the OCR can represent. Make it one image.
+const IMAGE_FALLBACK_WORDS: usize = 30;
+const IMAGE_FALLBACK_FILLED: f32 = 0.02;
+
+fn image_fallbacks(pages: &mut [ModelPage], filled: &[f32], start: usize) {
+    for (index, page) in pages.iter_mut().enumerate().skip(start) {
+        if page.kind != PageKind::Scanned || !page.regions.is_empty() {
+            continue;
+        }
+        let words: usize = page
+            .text
+            .iter()
+            .map(|block| block.text.split_whitespace().count())
+            .sum();
+        if words >= IMAGE_FALLBACK_WORDS
+            || filled.get(index).copied().unwrap_or(0.0) <= IMAGE_FALLBACK_FILLED
+        {
+            continue;
+        }
+
+        let figure = Region {
+            id: 1,
+            kind: RegionKind::Figure,
+            rect: Rect::new(0.0, 0.0, page.size.0, page.size.1),
+            system_ids: Vec::new(),
+            caption: None,
+            source: RegionSource::Auto,
+        };
+        let mut blocks = std::mem::take(&mut page.text);
+        blocks.extend(std::mem::take(&mut page.absorbed));
+        let (kept, dropped) = absorb(blocks, std::slice::from_ref(&figure));
+        page.text = kept;
+        page.absorbed_blocks = dropped.len() as u32;
+        page.absorbed = dropped;
+        page.regions = vec![figure];
+        page.systems.clear();
+        page.findings.retain(|finding| {
+            !matches!(
+                finding.kind,
+                crate::model::FindingKind::MissingDropCap
+                    | crate::model::FindingKind::PageImageDropped
+            )
+        });
+    }
 }
 
 pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u32, Image)>> {
@@ -530,4 +608,57 @@ pub fn cbz_pages(doc: &Document, crops: &[(u32, Image)]) -> Result<Vec<(String, 
         .iter()
         .map(|(id, image)| Ok((format!("crop{id}"), image.encode_png()?)))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{BlockKind, ReviewStatus, TextBlock};
+
+    fn page() -> ModelPage {
+        ModelPage {
+            index: 0,
+            size: (100.0, 100.0),
+            kind: PageKind::Scanned,
+            columns: Vec::new(),
+            text: vec![TextBlock {
+                id: 0,
+                rect: Rect::new(10.0, 20.0, 90.0, 30.0),
+                text: "uno dos tres cuatro cinco".to_owned(),
+                kind: BlockKind::Prose,
+            }],
+            systems: Vec::new(),
+            regions: Vec::new(),
+            absorbed_blocks: 0,
+            absorbed: Vec::new(),
+            skew_deg: 0.0,
+            findings: Vec::new(),
+            review: ReviewStatus::Pending,
+            flow: None,
+        }
+    }
+
+    #[test]
+    fn a_filled_low_text_scan_becomes_one_image() {
+        let mut pages = vec![page()];
+        image_fallbacks(&mut pages, &[0.2], 0);
+        assert_eq!(pages[0].regions.len(), 1);
+        assert_eq!(pages[0].regions[0].kind, RegionKind::Figure);
+        assert!(pages[0].text.is_empty());
+    }
+
+    #[test]
+    fn a_title_page_stays_text() {
+        let mut pages = vec![page()];
+        image_fallbacks(&mut pages, &[0.01], 0);
+        assert!(pages[0].regions.is_empty());
+        assert!(!pages[0].text.is_empty());
+    }
+
+    #[test]
+    fn front_matter_is_never_imaged() {
+        let mut pages = vec![page()];
+        image_fallbacks(&mut pages, &[0.2], 1);
+        assert!(pages[0].regions.is_empty());
+    }
 }

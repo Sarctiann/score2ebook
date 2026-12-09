@@ -54,7 +54,7 @@ fn converts_a_sample_of_a_scanned_book() {
     let crops = render_all(&pdf, &doc, &Options::default()).unwrap();
     assert!(!crops.is_empty());
     for (id, crop) in &crops {
-        // A narrow region is capped at 1.5× its native width, so it can land
+        // A narrow region is capped at 2× its native width, so it can land
         // below the 1400 px target; it must never exceed it.
         assert!(
             (800..=1400).contains(&crop.width()),

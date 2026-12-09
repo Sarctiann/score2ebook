@@ -37,7 +37,11 @@ pub fn find_staves(raster: &Raster, column: Rect) -> Vec<Staff> {
 /// Same detector, but each row looks `band` rows down for ink. Scans need a
 /// band of 2: their lines wander by a pixel, and a single row breaks the run.
 pub fn find_staves_with_band(raster: &Raster, column: Rect, band: u32) -> Vec<Staff> {
-    let mut staves = detect(raster, column, 0.50, 0.80, 0.0, band);
+    // Scan lines break on faint segments and small folds; a lower run threshold
+    // lets five aligned rows group before the fragment pass sees them as a
+    // pickup. Vector lines are continuous, so they keep the stricter run.
+    let strict_run = if band > 1 { 0.30 } else { 0.50 };
+    let mut staves = detect(raster, column, strict_run, 0.80, 0.0, band);
 
     // Fragments (pickups) live in the same column as ordinary staves, so this
     // pass always runs; results already found by the strict pass are dropped,

@@ -184,8 +184,8 @@ Two artifacts share the same engine:
   range; empty means the whole document. The project and output locations are
   chosen the first time **Save project** or **Export** is pressed. **Save
   project** writes a single `.S2E` with the PDF and the project inside; native
-  dialogs start in `~/Documents` for the source, `~/Documents/s2eProjects` for
-  the bundle and `~/Documents/s2eOutputs` for the export. A bundle carries its
+  dialogs start in `~/Documents/s2eProjects` for the source and the bundle, and
+  `~/Documents/s2eOutputs` for the export. A bundle carries its
   own project and pages, so the range is disabled for it.
 - **Web app.** `s2e edit` without a source serves the same start screen in the
   browser, with a file input for the PDF/`.S2E`; `s2e edit book.pdf` opens the
@@ -247,7 +247,7 @@ local Tesseract.
 - OCR quality follows the scan: low-contrast pages and text inside halftone
   boxes lose words. `tessdata_best` is a drop-in upgrade for `spa`.
 - Very narrow systems on a 150 dpi scan stop short of the 1400 px target: the
-  crop is capped at 1.5× its native width.
+  crop is capped at 2× its native width.
 - Some low-contrast systems are still missed; the staff detector is tuned to the
   current two books.
 - No OMR, MusicXML, playback or transposition: the crops are pictures.

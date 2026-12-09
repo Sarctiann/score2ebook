@@ -12,7 +12,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 pub fn pick_source() -> Option<String> {
     with_start_dir(
         rfd::FileDialog::new().add_filter("PDF or .S2E", &["pdf", "s2e", "PDF", "S2E"]),
-        documents_dir(),
+        projects_dir(),
     )
     .pick_file()
     .map(|path| path.display().to_string())

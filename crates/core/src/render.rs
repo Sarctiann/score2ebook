@@ -7,7 +7,7 @@ use crate::model::Rect;
 use crate::pdf::{Gray8, PdfDoc, Rgb8};
 
 /// No upscaling beyond this factor on top of native.
-const MAX_UPSCALE: f32 = 1.5;
+const MAX_UPSCALE: f32 = 2.0;
 
 /// Kaleido 3 panels wash colours out; pre-boost saturation around luminance and
 /// add a little contrast. Neutral greys stay neutral.

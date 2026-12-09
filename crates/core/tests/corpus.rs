@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use score2ebook_core::model::PageKind;
+use score2ebook_core::model::{FindingKind, PageKind, PageLayout};
+use score2ebook_core::review;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect, Options};
 
@@ -60,6 +61,62 @@ fn detects_music_examples_in_a_real_book() {
             .count();
         assert!(singles < 4, "letter-spaced title: {title:?}");
     }
+
+    let doce = doc
+        .chapters
+        .iter()
+        .position(|mark| mark.title.starts_with("CAPÍTULO DOCE"))
+        .expect("chapter 12 reached the nav");
+    let once = doc
+        .chapters
+        .iter()
+        .position(|mark| mark.title.starts_with("CAPÍTULO ONCE"))
+        .expect("chapter 11 is in the nav");
+    let trece = doc
+        .chapters
+        .iter()
+        .position(|mark| mark.title.starts_with("CAPÍTULO TRECE"))
+        .expect("chapter 13 is in the nav");
+    assert!(
+        once < doce && doce < trece,
+        "chapter order: {once}, {doce}, {trece}"
+    );
+
+    let with_subtitle = doc
+        .chapters
+        .iter()
+        .filter(|mark| mark.title.contains(" — "))
+        .count();
+    assert!(
+        with_subtitle >= 10,
+        "{with_subtitle} chapter marks with a subtitle"
+    );
+    for mark in &doc.chapters {
+        if let Some((label, subtitle)) = mark.title.split_once(" — ") {
+            assert!(
+                !label.to_lowercase().contains(&subtitle.to_lowercase()),
+                "subtitle repeated in {label:?}"
+            );
+        }
+    }
+
+    assert!(
+        doc.pages.iter().any(|page| page.kind == PageKind::Scanned
+            && page
+                .findings
+                .iter()
+                .any(|finding| finding.kind == FindingKind::MissingDropCap)),
+        "no scanned drop cap reached the review queue"
+    );
+
+    assert_eq!(doc.chapters[0].title, "PARTE I");
+    assert!(!doc.pages[1]
+        .findings
+        .iter()
+        .any(|finding| finding.kind == FindingKind::PossibleFigure));
+    assert_eq!(review::layout(&doc.pages[0]), PageLayout::Image);
+    assert_eq!(review::layout(&doc.pages[3]), PageLayout::Text);
+    assert_eq!(review::layout(&doc.pages[17]), PageLayout::Mixed);
 }
 
 /// A page without notation must not invent regions, and its prose must survive.

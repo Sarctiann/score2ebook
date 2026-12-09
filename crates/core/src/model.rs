@@ -59,6 +59,19 @@ pub enum PageKind {
     Scanned,
 }
 
+/// What a page holds, once detection has run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PageLayout {
+    /// A page that is one image: cover, photo, full-page scan with no text.
+    Image,
+    /// Text and no score region: front matter, prose, index.
+    Text,
+    /// Text and score regions, or any page that is both.
+    #[default]
+    Mixed,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlockKind {
@@ -166,6 +179,12 @@ pub enum FindingKind {
     RegionClipsBlock,
     /// A region whose height/width ratio is implausible for a staff.
     RegionAspectOutlier,
+    /// A chord or notation label that no region contains.
+    NotationOutsideRegion,
+    /// A page that is only an image and produced no region.
+    PageImageDropped,
+    /// The text order jumps back to an earlier column or upwards in one.
+    ScrambledReadingOrder,
     /// A system that needs more deskew than a crop can hide.
     AngleSpread,
     /// A scanned block that starts lowercase next to a taller glyph.
