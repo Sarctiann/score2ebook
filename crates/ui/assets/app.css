@@ -231,7 +231,7 @@ body.adding #page-image { cursor: crosshair; }
 .region .h-rotate {
   position: absolute; left: calc(50% - 7px); top: -26px;
   width: 14px; height: 14px; border-radius: 50%;
-  display: none; cursor: grab;
+  display: none; cursor: ew-resize;
 }
 .region.selected .h-rotate { display: block; }
 .angle-bubble {

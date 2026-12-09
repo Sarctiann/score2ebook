@@ -1101,7 +1101,7 @@ function buildRegion(region) {
 
   const rotate = document.createElement("span");
   rotate.className = "handle h-rotate";
-  rotate.title = "Drag to rotate the crop; double-click to reset";
+  rotate.title = "Drag horizontally to rotate the crop; double-click to reset";
   rotate.addEventListener("pointerdown", (event) => {
     event.stopPropagation();
     startRotate(event, region, element);
@@ -1137,13 +1137,8 @@ function automaticAngle(region) {
 
 function startRotate(event, region, element) {
   event.preventDefault();
-  const centre = {
-    x: (region.rect.x0 + region.rect.x1) / 2,
-    y: (region.rect.y0 + region.rect.y1) / 2,
-  };
   const base = region.angle_deg ?? automaticAngle(region);
   const start = point(event);
-  const startAngle = Math.atan2(start.y - centre.y, start.x - centre.x);
   const bubble = document.createElement("span");
   bubble.className = "angle-bubble";
   element.append(bubble);
@@ -1154,9 +1149,8 @@ function startRotate(event, region, element) {
   show(base);
   const onMove = (moveEvent) => {
     const current = point(moveEvent);
-    const delta =
-      ((Math.atan2(current.y - centre.y, current.x - centre.x) - startAngle) * 180) /
-      Math.PI;
+    // Horizontal drag: 0.1 degrees per PDF point, clamped to ±15.
+    const delta = (current.x - start.x) * 0.1;
     let angle = base + delta;
     angle = ((angle + 540) % 360) - 180;
     angle = Math.max(-15, Math.min(15, angle));
