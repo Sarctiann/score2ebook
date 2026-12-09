@@ -1149,8 +1149,9 @@ function startRotate(event, region, element) {
   show(base);
   const onMove = (moveEvent) => {
     const current = point(moveEvent);
-    // Horizontal drag: 0.1 degrees per PDF point, clamped to ±15.
-    const delta = (current.x - start.x) * 0.1;
+    // Horizontal drag: 0.1 degrees per PDF point, clamped to ±15. Dragging
+    // right tilts the box clockwise, the way the eye expects a dial to turn.
+    const delta = -(current.x - start.x) * 0.1;
     let angle = base + delta;
     angle = ((angle + 540) % 360) - 180;
     angle = Math.max(-15, Math.min(15, angle));
