@@ -1978,6 +1978,15 @@ async function redetect() {
     state.meta = await api("POST", "/api/detect");
     markDirty();
     fillSettings(state.meta.settings);
+    if (state.meta.progress?.state === "detecting") {
+      state.detectionPolling = false;
+      document.body.classList.add("read-only");
+      setSettingsDisabled(true);
+      renderProgress(state.meta.progress);
+      clearBusyStatus(busy);
+      setStatus("detecting…", "info");
+      return;
+    }
     await loadReview();
     if (state.meta.pages.length) {
       await selectPage(state.meta.pages[0].page);

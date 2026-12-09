@@ -164,9 +164,14 @@ impl Editor {
             }
             self.pending.remove(&index);
         }
-        if let Some(doc) = detection.take_final() {
+        if let Some(mut doc) = detection.take_final() {
+            // The pipeline returns a bare document; the session's title and
+            // source still belong to this project.
+            doc.meta = self.doc.meta.clone();
+            doc.source = self.doc.source.clone();
             self.doc = doc;
             self.pending.clear();
+            let _ = self.save_project();
         }
     }
 
@@ -832,25 +837,37 @@ impl Editor {
     }
 
     fn detect(&mut self) -> Response {
+        let path = self.source_pdf.clone().or_else(|| {
+            let path = PathBuf::from(&self.doc.source);
+            path.is_file().then_some(path)
+        });
+        let Some(path) = path else {
+            return Response::text(400, "there is no source PDF to re-detect");
+        };
         let options = self.settings.to_options();
-        let detected =
-            score2ebook_core::pipeline::detect_pages(&self.pdf, &options, self.selection.as_ref());
+        let mut doc = match score2ebook_core::pipeline::skeleton_document(
+            &self.pdf,
+            self.selection.as_ref(),
+        ) {
+            Ok(doc) => doc,
+            Err(error) => return Response::text(500, format!("detection failed: {error:#}")),
+        };
+        doc.meta = self.doc.meta.clone();
+        doc.source = self.doc.source.clone();
 
-        match detected {
-            Ok(mut doc) => {
-                doc.meta = self.doc.meta.clone();
-                doc.source = self.doc.source.clone();
-                self.doc = doc;
-                self.revisions.clear();
-                self.crops.clear();
-                self.page_images.clear();
-                if let Err(error) = self.save_project() {
-                    return Response::text(500, format!("saving the project: {error:#}"));
-                }
-                Response::json(self.meta())
-            }
-            Err(error) => Response::text(500, format!("detection failed: {error:#}")),
-        }
+        let total = doc.pages.len();
+        self.doc = doc;
+        self.revisions.clear();
+        self.crops.clear();
+        self.page_images.clear();
+        self.pending = self.doc.pages.iter().map(|page| page.index).collect();
+        self.detection = Some(Detection::start(
+            path,
+            options,
+            self.selection.clone(),
+            total,
+        ));
+        Response::json(self.meta())
     }
 
     fn export(&mut self, body: &[u8]) -> Response {

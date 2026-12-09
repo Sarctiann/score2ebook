@@ -349,6 +349,11 @@ fn the_session_opens_with_a_progress_and_finishes_in_the_background() {
 
     let meta = wait_ready(&mut session);
     assert_eq!(meta["progress"]["done"], 2);
+    assert!(
+        meta["source"].as_str().unwrap().ends_with("book.pdf"),
+        "{}",
+        meta["source"]
+    );
     assert_eq!(session.editor_mut().respond("GET", "/api/page/0", &[]).status, 200);
     assert_eq!(session.editor_mut().respond("GET", "/api/page/1", &[]).status, 200);
 }
@@ -380,6 +385,21 @@ fn re_detecting_a_bundle_keeps_its_page_range() {
 
     let response = session.editor_mut().respond("POST", "/api/detect", &[]);
     assert_eq!(response.status, 200);
-    let meta: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
-    assert_eq!(meta["pages"].as_array().unwrap().len(), 1);
+    let mut value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(value["progress"]["state"], "detecting");
+
+    for _ in 0..500 {
+        value = meta(&mut session);
+        if value["progress"]["state"] != "detecting" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(value["progress"]["state"], "ready");
+    assert_eq!(value["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        session.editor_mut().respond("GET", "/api/page/0", &[]).status,
+        200
+    );
 }
