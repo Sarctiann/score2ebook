@@ -46,6 +46,9 @@ plan first, then the code.
 
 - TDD: failing test first, then the implementation, then green, then commit.
 - `cargo test --workspace` must pass at the end of every task.
+- Always rebuild the app after finishing a change or a fix
+  (`bunx tauri build --config src-tauri/tauri.release.conf.json`) so the next
+  manual test always runs the latest version, not a stale bundle.
 - Keep `mupdf` types inside `crates/core/src/pdf.rs`. The rest of the codebase
   talks to our own model types.
 - No network access at runtime.
@@ -56,6 +59,8 @@ plan first, then the code.
   A non-AGPL build would require porting `pdf.rs` to pdfium.
 - Do not create git commits unless the user asks, except inside plan tasks
   where the step explicitly says to commit.
+- When Chrome is driven through Playwright for a check, close the browser as
+  soon as the check ends; never leave it (or its tabs) running.
 
 ## Useful commands
 
