@@ -1,8 +1,7 @@
 use anyhow::{bail, Result};
 use sha2::{Digest, Sha256};
 
-pub const TESSERACT_RELEASE: &str = "5.5.3_5";
-pub const TESSDATA_RELEASE: &str = "tessdata_fast-4.1.0";
+pub const TESSERACT_RELEASE: &str = "v5.5.3_5";
 pub const RELEASE_BASE: &str =
     "https://github.com/mikhailgarber/tesseract-portable/releases/download";
 
