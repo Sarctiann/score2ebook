@@ -724,7 +724,7 @@ async function selectPage(index) {
     state.selectedId = null;
     updateUrl();
     syncModeLinks();
-    if (editing() && entry.findings > 0 && entry.review === "pending") {
+    if (!state.meta.read_only && editing() && entry.findings > 0 && entry.review === "pending") {
       await setReviewStatus(index, "visited", true);
     }
     $("page-input").value = index + 1;
