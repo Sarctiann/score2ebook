@@ -359,9 +359,21 @@ function renderProgress(progress) {
 
 async function pollDetection() {
   try {
+    const previous = state.meta;
     const meta = await api("GET", "/api/meta");
     if (meta.progress?.state === "detecting") {
       state.meta = meta;
+      const before = previous.pages.find((page) => page.page === state.current);
+      const after = meta.pages.find((page) => page.page === state.current);
+      if (after) {
+        $("page-count").textContent = `/ ${meta.pages.length}`;
+      }
+      const becameReady = before?.ready === false && after?.ready === true;
+      const changed =
+        before && after && (before.regions !== after.regions || before.findings !== after.findings);
+      if (state.current !== undefined && (becameReady || changed)) {
+        await selectPage(state.current);
+      }
       renderProgress(meta.progress);
       setTimeout(pollDetection, 500);
       return;
@@ -719,7 +731,7 @@ async function selectPage(index) {
     $("page-count").textContent = `/ ${state.meta.pages.length}`;
     $("kind").textContent = entry.kind;
 
-    if (!state.meta.read_only) {
+    if (!state.meta.read_only || (state.meta.editor && entry.ready !== false)) {
       state.page = await api("GET", `/api/page/${index}`);
       renderText();
     } else {

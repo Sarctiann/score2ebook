@@ -265,6 +265,7 @@ impl Editor {
                     "revision": self.revision(page.index),
                     "findings": page.findings.len(),
                     "review": page.review,
+                    "ready": !self.pending.contains(&page.index),
                 })
             })
             .collect();

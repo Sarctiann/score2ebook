@@ -15,6 +15,11 @@ where it is specified.
       hardware; macOS is already verified. Wayland and a remote web client
       stay estimated.
 
+## Releases
+
+- [ ] The release workflow only produced the source archives. Fix it so a tag
+      attaches the `s2e` binaries and the app bundles, then verify the run.
+
 ## Deferred — Web deployment (Railway)
 
 Status: deferred indefinitely by decision. The hosted editor is not planned;

@@ -974,6 +974,7 @@ fn pending_pages_and_writes_are_refused_while_detecting() {
         serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
     assert_eq!(meta["progress"]["state"], "detecting");
     assert_eq!(meta["progress"]["done"], 0);
+    assert_eq!(meta["pages"][0]["ready"], false);
     assert_eq!(editor.respond("GET", "/api/page/0", &[]).status, 409);
     assert_eq!(
         editor.respond("PUT", "/api/page/0/text", b"[]").status,
@@ -987,5 +988,6 @@ fn pending_pages_and_writes_are_refused_while_detecting() {
     let meta: serde_json::Value =
         serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
     assert_eq!(meta["progress"]["state"], "ready");
+    assert_eq!(meta["pages"][0]["ready"], true);
     assert_eq!(editor.respond("GET", "/api/page/0", &[]).status, 200);
 }
