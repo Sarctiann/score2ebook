@@ -1,7 +1,32 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 
+use std::sync::Once;
+
 use score2ebook_ui::launcher::Launcher;
+
+/// Keeps the recent list away from the real user configuration.
+fn isolated_config() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        std::mem::forget(dir);
+        std::env::set_var("SCORE2EBOOK_CONFIG_DIR", path);
+    });
+}
+
+#[test]
+fn the_start_page_lists_recent_documents() {
+    let mut launcher = Launcher::new(true);
+    let page = launcher.respond("GET", "/start", &[]);
+    assert_eq!(page.status, 200);
+    let html = String::from_utf8_lossy(&page.body);
+    assert!(html.contains("recent-list"));
+    assert!(html.contains("recent-field"));
+    let js = launcher.respond("GET", "/assets/start.js", &[]);
+    assert!(String::from_utf8_lossy(&js.body).contains("/api/recent"));
+}
 
 fn fixture_bytes() -> Vec<u8> {
     let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::WithChords);
@@ -52,6 +77,7 @@ fn upload_starts_a_session_server() {
 
 #[test]
 fn a_native_path_starts_a_session_server() {
+    isolated_config();
     let dir = tempfile::tempdir().unwrap();
     let pdf = dir.path().join("book.pdf");
     std::fs::write(&pdf, fixture_bytes()).unwrap();
@@ -91,4 +117,38 @@ fn upload_rejects_an_empty_body() {
     let mut launcher = Launcher::new(false);
     let response = launcher.respond("POST", "/api/open?name=book.pdf", &[]);
     assert_eq!(response.status, 400);
+}
+
+#[test]
+fn opening_a_path_records_it_and_removes_it() {
+    isolated_config();
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = dir.path().join("recent.pdf");
+    std::fs::write(&pdf, fixture_bytes()).unwrap();
+
+    let mut launcher = Launcher::new(true);
+    let request = format!("/api/open-path?path={}&pages=", pdf.to_str().unwrap());
+    assert_eq!(launcher.respond("POST", &request, &[]).status, 200);
+
+    let recent: serde_json::Value =
+        serde_json::from_slice(&launcher.respond("GET", "/api/recent", &[]).body).unwrap();
+    let stored = recent
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["path"].as_str().unwrap().ends_with("recent.pdf"))
+        .expect("the opened path is recent")
+        .clone();
+
+    let remove = format!(
+        "/api/recent/remove?path={}",
+        stored["path"].as_str().unwrap()
+    );
+    let after: serde_json::Value =
+        serde_json::from_slice(&launcher.respond("POST", &remove, &[]).body).unwrap();
+    assert!(!after
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["path"] == stored["path"]));
 }

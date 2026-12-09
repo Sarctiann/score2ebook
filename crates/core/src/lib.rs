@@ -10,6 +10,7 @@ pub mod ocr;
 pub mod pdf;
 pub mod pipeline;
 pub mod project;
+pub mod recent;
 pub mod raster;
 pub mod regions;
 pub mod render;

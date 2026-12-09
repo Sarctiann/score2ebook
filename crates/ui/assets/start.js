@@ -68,6 +68,81 @@ function describeFile() {
   setStatus("");
 }
 
+function relativeTime(seconds) {
+  if (!seconds) return "";
+  const delta = Math.max(0, Math.floor(Date.now() / 1000) - seconds);
+  if (delta < 60) return "just now";
+  if (delta < 3600) return `${Math.floor(delta / 60)} min ago`;
+  if (delta < 86400) return `${Math.floor(delta / 3600)} h ago`;
+  if (delta < 86400 * 30) return `${Math.floor(delta / 86400)} d ago`;
+  return `${Math.floor(delta / (86400 * 30))} mo ago`;
+}
+
+async function loadRecents() {
+  try {
+    const response = await fetch("/api/recent");
+    const entries = response.ok ? await response.json() : [];
+    const list = $("recent-list");
+    list.innerHTML = "";
+    for (const entry of entries) {
+      const item = document.createElement("li");
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "recent-open" + (entry.exists ? "" : " missing");
+      open.title = entry.path;
+      const name = document.createElement("span");
+      name.className = "recent-name";
+      name.textContent = entry.name;
+      const age = document.createElement("span");
+      age.className = "recent-age";
+      age.textContent = relativeTime(entry.opened_at);
+      const dir = document.createElement("span");
+      dir.className = "recent-dir";
+      dir.textContent = entry.dir;
+      open.append(name, age, dir);
+      open.onclick = () => openRecent(entry.path);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "recent-remove";
+      remove.title = "Remove from recent";
+      remove.textContent = "×";
+      remove.onclick = async (event) => {
+        event.stopPropagation();
+        await fetch(`/api/recent/remove?${new URLSearchParams({ path: entry.path })}`, {
+          method: "POST",
+        });
+        loadRecents();
+      };
+      item.append(open, remove);
+      list.append(item);
+    }
+    $("recent-field").hidden = entries.length === 0;
+  } catch (error) {
+    $("recent-field").hidden = true;
+  }
+}
+
+async function openRecent(path) {
+  if (busy) return;
+  setBusy(true);
+  setStatus("Opening… detection can take a while");
+  try {
+    const response = await fetch(
+      `/api/open-path?${new URLSearchParams({ path, pages: "" })}`,
+      { method: "POST" }
+    );
+    if (!response.ok) {
+      throw new Error((await response.text()) || response.statusText);
+    }
+    const data = await response.json();
+    window.location.href = data.url;
+  } catch (error) {
+    setBusy(false);
+    report(error);
+    loadRecents();
+  }
+}
+
 async function pickSource() {
   const path = await tauriInvoke("pick_source");
   if (!path) return;
@@ -130,6 +205,7 @@ if (tauriInvoke) {
   $("source").onchange = describeFile;
 }
 applyKind();
+loadRecents();
 $("open").onclick = () => openEditor().catch(report);
 
 })();

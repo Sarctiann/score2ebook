@@ -98,7 +98,9 @@ cargo run --release -p s2e -- edit book.pdf --pages 100-110
 cargo run --release -p s2e -- edit book.S2E
 ```
 
-Opening a PDF now returns at once: a worker detects the book in the background
+The start screen lists the last eight documents and projects; clicking one
+opens it, and the file dialog starts in the last directory used. Opening a PDF
+now returns at once: a worker detects the book in the background
 and publishes each page as it finishes. A spinner at the top of the right pane
 shows `Detecting 37 / 315`; pages open as they arrive, and the inspector is
 read-only until the last page. Chapters, front matter and the review queue fill

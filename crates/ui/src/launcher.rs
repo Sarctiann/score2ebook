@@ -55,6 +55,8 @@ impl Launcher {
                 "image/png",
                 include_bytes!("../assets/favicon.png").to_vec(),
             ),
+            ("GET", "/api/recent") => self.recent_list(),
+            ("POST", "/api/recent/remove") => self.recent_remove(request_path),
             ("POST", "/api/open") => self.open(request_path, body),
             ("POST", "/api/open-path") => self.open_path(request_path),
             _ => Response::text(404, "not found"),
@@ -69,16 +71,56 @@ impl Launcher {
             return Response::text(400, "choose a PDF or a .S2E bundle");
         };
         let pages = query_param(request_path, "pages").filter(|pages| !pages.is_empty());
-        self.start(
+        let response = self.start(
             SessionRequest {
-                source,
+                source: source.clone(),
                 pages,
                 project: None,
                 output: None,
                 overrides: SettingsOverrides::default(),
             },
             None,
-        )
+        );
+        if response.status == 200 {
+            let mut state = score2ebook_core::recent::load();
+            state.remember(&source);
+            if let Some(parent) = source.parent() {
+                state.remember_dir(parent);
+            }
+            let _ = state.save();
+        }
+        response
+    }
+
+    fn recent_list(&self) -> Response {
+        let state = score2ebook_core::recent::load();
+        let entries: Vec<serde_json::Value> = state
+            .recent
+            .iter()
+            .map(|entry| {
+                let path = std::path::Path::new(&entry.path);
+                serde_json::json!({
+                    "path": entry.path,
+                    "name": path.file_name().and_then(|name| name.to_str()).unwrap_or(&entry.path),
+                    "dir": path.parent().map(|parent| parent.display().to_string()).unwrap_or_default(),
+                    "opened_at": entry.opened_at,
+                    "exists": path.is_file(),
+                })
+            })
+            .collect();
+        Response::json(serde_json::Value::Array(entries))
+    }
+
+    fn recent_remove(&self, request_path: &str) -> Response {
+        let Some(path) = query_param(request_path, "path") else {
+            return Response::text(400, "the request has no path");
+        };
+        let mut state = score2ebook_core::recent::load();
+        state.forget(&path);
+        if let Err(error) = state.save() {
+            return Response::text(500, format!("saving the recent list: {error:#}"));
+        }
+        self.recent_list()
     }
 
     fn open(&self, request_path: &str, body: &[u8]) -> Response {
