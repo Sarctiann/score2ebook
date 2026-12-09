@@ -65,10 +65,23 @@ pub struct Rgb8 {
     pub data: Vec<u8>,
 }
 
+#[cfg(not(windows))]
+fn open_document(path: &Path) -> std::result::Result<PdfDocument, mupdf::Error> {
+    PdfDocument::open(path)
+}
+
+#[cfg(windows)]
+fn open_document(path: &Path) -> std::result::Result<PdfDocument, mupdf::Error> {
+    // mupdf wraps a UTF-8 `str` on Windows and implements `AsRef<FilePath>` for
+    // `Path` only on Unix, so pass the lossy string.
+    let text = path.to_string_lossy();
+    PdfDocument::open(text.as_ref())
+}
+
 impl PdfDoc {
     pub fn open(path: &Path) -> Result<Self> {
         Ok(Self {
-            doc: PdfDocument::open(path)?,
+            doc: open_document(path)?,
         })
     }
 

@@ -368,7 +368,7 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
                 300.0,
                 "Nota al margen del ejemplo",
             );
-            text(&mut content, &font, 340.0, 320.0, "mayor");
+            text(&mut content, &font, 340.0, 340.0, "mayor");
         }
         FixtureKind::TwoStaves => {
             text(&mut content, &font, COLUMN_LEFT, 150.0, FILLER);
