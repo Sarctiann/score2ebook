@@ -1,7 +1,7 @@
 mod common;
 
 use score2ebook_core::model::{ColorMode, PageKind};
-use score2ebook_core::pdf::PdfDoc;
+use score2ebook_core::pdf::{Gray8, PdfDoc};
 use score2ebook_core::pipeline::{build_epub, detect, detect_pages, render_page_crops, Options};
 use score2ebook_core::render::Image;
 use score2ebook_core::report;
@@ -444,4 +444,35 @@ fn the_first_page_of_a_book_becomes_one_image() {
         score2ebook_core::model::Rect::new(0.0, 0.0, cover.size.0, cover.size.1)
     );
     assert!(cover.text.is_empty(), "the cover is an image, not text");
+}
+
+fn wide_rows(gray: &Gray8) -> usize {
+    (0..gray.height)
+        .filter(|&y| {
+            let ink = (0..gray.width)
+                .filter(|&x| gray.data[(y * gray.width + x) as usize] < 128)
+                .count();
+            ink as u32 > gray.width * 3 / 4
+        })
+        .count()
+}
+
+#[test]
+fn a_locally_tilted_scanned_staff_is_leveled_in_the_crop() {
+    let f = common::build_tilted_staff_scan_fixture(0.5);
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let page = &doc.pages[0];
+    assert!(
+        page.skew_deg.abs() < 0.6,
+        "the page itself is straight: {}",
+        page.skew_deg
+    );
+    assert!(!page.regions.is_empty(), "the staff was detected");
+    let crops = render_page_crops(&pdf, page, &Options::default()).unwrap();
+    let level = crops.iter().any(|crop| match crop {
+        Image::Gray(gray) => wide_rows(gray) >= 3,
+        Image::Rgb(_) => false,
+    });
+    assert!(level, "no crop is level");
 }

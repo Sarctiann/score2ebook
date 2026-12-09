@@ -113,6 +113,60 @@ pub fn build_skewed_scan_fixture(degrees: f32) -> NamedTempFile {
     build_skewed(degrees).expect("synthetic skewed scan should build")
 }
 
+/// A scanned page whose prose is straight and whose staff is tilted by
+/// `degrees`: the page-level deskew leaves it crooked, so only the per-crop
+/// rotation can level it.
+pub fn build_tilted_staff_scan_fixture(degrees: f32) -> NamedTempFile {
+    build_tilted_staff_scan(degrees).expect("synthetic tilted staff should build")
+}
+
+fn build_tilted_staff_scan(degrees: f32) -> Result<NamedTempFile> {
+    let mut source = PdfDocument::new();
+    let mut page = source.new_page(Size::A4)?;
+    let (font, _, _) = page.insert_font(&mut source, &InsertFontOptions::new("helv"))?;
+
+    let mut content = String::new();
+    // Enough straight prose to win the page-level skew estimate.
+    for line in 0..14 {
+        text_sized(&mut content, &font, 40.0, 90.0 + line as f32 * 14.0, 11.0, FILLER);
+    }
+    tilted_staff(&mut content, 40.0, 440.0, 420.0, degrees);
+    page.insert_contents(&mut source, content.as_bytes(), true)?;
+
+    let scale = 200.0 / 72.0;
+    let pixmap = page.to_pixmap(
+        &Matrix::new(scale, 0.0, 0.0, scale, 0.0, 0.0),
+        &Colorspace::device_gray(),
+        false,
+        false,
+    )?;
+
+    let mut scanned = PdfDocument::new();
+    let mut scan_page = scanned.new_page(Size::A4)?;
+    scan_page.insert_image(
+        &mut scanned,
+        mupdf::Rect::new(0.0, 0.0, 595.0, 842.0),
+        PageImageSource::Pixmap(&pixmap),
+        InsertImageOptions::default(),
+    )?;
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    scanned.save(path)?;
+    Ok(file)
+}
+
+fn tilted_staff(content: &mut String, x0: f32, x1: f32, y_top: f32, degrees: f32) {
+    let slope = degrees.to_radians().tan();
+    content.push_str("q 1 w 0 J 0 j\n");
+    for line in 0..5 {
+        let base = y_top + line as f32 * STAFF_SPACE;
+        let y = |x: f32| PAGE_HEIGHT - (base + (x - x0) * slope) - 1.0;
+        content.push_str(&format!("{x0} {} m {x1} {} l S\n", y(x0), y(x1)));
+    }
+    content.push_str("Q\n");
+}
+
 fn build_skewed(degrees: f32) -> Result<NamedTempFile> {
     let mut source = PdfDocument::new();
     let mut page = source.new_page(Size::A4)?;

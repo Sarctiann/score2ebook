@@ -14,7 +14,8 @@ use crate::pdf::{Gray8, PdfDoc, Rgb8};
 use crate::raster::page_raster;
 use crate::regions::{attach_captions, build_regions, staff_bounds};
 use crate::render::{
-    apply_kaleido, crop_from_page, crop_from_page_color, render_region, render_region_color, Image,
+    apply_kaleido, crop_from_page, crop_from_page_color, crop_rotated_from_page,
+    crop_rotated_from_page_color, render_region, render_region_color, Image,
 };
 use crate::scan;
 use crate::selection::PageSelection;
@@ -367,6 +368,31 @@ pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u
 
 /// Crops every region of one page, in region order. The review app uses this
 /// for its per-region inspector; `render_all` uses it for the whole book.
+/// Residual angle of every region on a scanned page, measured on the deskewed
+/// canvas: the staff's fit for systems, the frame's edges for figures.
+fn scan_angles(page: &ModelPage, raster: &crate::raster::Raster) -> Vec<f32> {
+    page.regions
+        .iter()
+        .map(|region| region_angle(page, region, raster))
+        .collect()
+}
+
+fn region_angle(page: &ModelPage, region: &Region, raster: &crate::raster::Raster) -> f32 {
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for id in &region.system_ids {
+        if let Some(system) = page.systems.get(*id as usize) {
+            sum += system.angle_deg;
+            count += 1;
+        }
+    }
+    if count > 0 {
+        sum / count as f32
+    } else {
+        scan::frame_angle(raster, region.rect)
+    }
+}
+
 pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Result<Vec<Image>> {
     if page.regions.is_empty() {
         return Ok(Vec::new());
@@ -381,16 +407,19 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
     let scanned = page.kind == PageKind::Scanned;
     let color = opts.color_mode != ColorMode::Grayscale;
 
-    // One page render for every crop on the page. Skewed systems still take the
-    // per-region path, because their matrix is not an axis-aligned crop. Scans
-    // come from the deskewed canvas, already straight, and stay grayscale.
-    let (pixels, page_scale, native_dpi) = if scanned {
+    // One page render for every crop on the page. Vector pages with tilted
+    // systems re-render from the PDF; scans sample the deskewed canvas through
+    // the residual angle of each region.
+    let (pixels, page_scale, native_dpi, region_angles) = if scanned {
         let dpi = scan::image_dpi(pdf, page.index as usize)?;
         if color {
             let rgb = scan::deskewed_raster_color(pdf, page.index as usize, dpi, page.skew_deg)?;
-            (Pixels::Rgb(rgb), dpi / 72.0, dpi)
+            let gray = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
+            let angles = scan_angles(page, &gray);
+            (Pixels::Rgb(rgb), dpi / 72.0, dpi, angles)
         } else {
             let raster = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
+            let angles = scan_angles(page, &raster);
             (
                 Pixels::Gray(Gray8 {
                     width: raster.width,
@@ -399,6 +428,7 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
                 }),
                 raster.scale,
                 dpi,
+                angles,
             )
         }
     } else if color {
@@ -409,6 +439,7 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
             ),
             scale,
             opts.dpi,
+            Vec::new(),
         )
     } else {
         (
@@ -418,22 +449,36 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
             ),
             scale,
             opts.dpi,
+            Vec::new(),
         )
     };
 
     let kaleido = opts.color_mode == ColorMode::Kaleido3;
     let mut crops = Vec::new();
 
-    for region in &page.regions {
-        let angle = region
-            .system_ids
-            .first()
-            .and_then(|index| page.systems.get(*index as usize))
-            .map_or(0.0, |system| system.angle_deg);
-        let skewed = !scanned && angle.abs() > 0.01;
+    for (region_index, region) in page.regions.iter().enumerate() {
+        let angle = if scanned {
+            region_angles[region_index]
+        } else {
+            region
+                .system_ids
+                .first()
+                .and_then(|index| page.systems.get(*index as usize))
+                .map_or(0.0, |system| system.angle_deg)
+        };
+        let skewed = angle.abs() > 0.1;
 
         let image = match &pixels {
-            Pixels::Gray(page_image) => Image::Gray(if skewed {
+            Pixels::Gray(page_image) => Image::Gray(if scanned && skewed {
+                crop_rotated_from_page(
+                    page_image,
+                    page_scale,
+                    region.rect,
+                    angle,
+                    opts.target_width_px,
+                    native_dpi,
+                )?
+            } else if skewed {
                 render_region(
                     pdf,
                     page.index as usize,
@@ -452,7 +497,16 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
                 )?
             }),
             Pixels::Rgb(page_image) => {
-                let mut rgb = if skewed {
+                let mut rgb = if scanned && skewed {
+                    crop_rotated_from_page_color(
+                        page_image,
+                        page_scale,
+                        region.rect,
+                        angle,
+                        opts.target_width_px,
+                        native_dpi,
+                    )?
+                } else if skewed {
                     render_region_color(
                         pdf,
                         page.index as usize,
