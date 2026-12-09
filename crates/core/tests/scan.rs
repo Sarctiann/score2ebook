@@ -141,3 +141,47 @@ fn a_blank_page_reports_zero() {
     };
     assert_eq!(estimate_skew(&raster), 0.0);
 }
+
+fn slanted_wide(degrees: f32) -> Raster {
+    let (width, height) = (600u32, 800u32);
+    let mut data = vec![255u8; (width * height) as usize];
+    for line in 0..6 {
+        let base = 60.0 + line as f32 * 120.0;
+        for x in 0..width {
+            let y = base + x as f32 * degrees.to_radians().tan();
+            for dy in 0..2 {
+                let y = y.round() as i32 + dy;
+                if (0..height as i32).contains(&y) {
+                    data[(y as u32 * width + x) as usize] = 0;
+                }
+            }
+        }
+    }
+    Raster {
+        width,
+        height,
+        data,
+        dpi: 200.0,
+        scale: 200.0 / 72.0,
+        ink_threshold: VECTOR_INK_THRESHOLD,
+    }
+}
+
+#[test]
+fn a_page_rotated_by_eight_degrees_is_leveled() {
+    let estimate = estimate_skew(&slanted_wide(8.0));
+    assert!((estimate + 8.0).abs() < 0.2, "{estimate}");
+}
+
+#[test]
+fn vertical_rules_do_not_invent_an_angle() {
+    let mut raster = slanted_wide(0.0);
+    raster.data.fill(255);
+    for x in (0..600).step_by(40) {
+        for y in 0..800 {
+            raster.data[y * 600 + x] = 0;
+        }
+    }
+    let estimate = estimate_skew(&raster);
+    assert!(estimate.abs() < 0.15, "{estimate}");
+}

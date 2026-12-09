@@ -6,9 +6,12 @@ use crate::pdf::{PdfDoc, Rgb8};
 use crate::raster::{Raster, SCAN_INK_THRESHOLD};
 use crate::render::{compose, rotate, scale_matrix, translate};
 
-/// Angles tried by the skew search, in degrees.
-const SKEW_RANGE: f32 = 1.0;
-const SKEW_STEP: f32 = 0.1;
+/// Coarse sweep of the skew search, in degrees.
+const COARSE_RANGE: f32 = 10.0;
+const COARSE_STEP: f32 = 0.5;
+/// Refinement around the coarse best, in degrees.
+const FINE_RANGE: f32 = 0.5;
+const FINE_STEP: f32 = 0.02;
 /// Below this many ink samples the estimate is noise.
 const MIN_SAMPLES: usize = 50;
 
@@ -29,20 +32,53 @@ pub fn estimate_skew(raster: &Raster) -> f32 {
     }
 
     // A fixed bin range across angles keeps the variances comparable.
-    let max_shift = raster.width as f32 * SKEW_RANGE.to_radians().tan() + 2.0;
+    let max_shift = raster.width as f32 * COARSE_RANGE.to_radians().tan() + 2.0;
     let min = -max_shift;
     let max = raster.height as f32 + max_shift;
     let bins_len = (max - min).ceil().max(1.0) as usize;
 
-    let mut best_angle = 0.0;
+    let (coarse, best_score, worst_score) = sweep(
+        &points,
+        -COARSE_RANGE,
+        COARSE_RANGE,
+        COARSE_STEP,
+        min,
+        bins_len,
+    );
+    if best_score <= worst_score * 1.1 {
+        return 0.0;
+    }
+
+    let (fine, _, _) = sweep(
+        &points,
+        coarse - FINE_RANGE,
+        coarse + FINE_RANGE,
+        FINE_STEP,
+        min,
+        bins_len,
+    );
+    -fine
+}
+
+/// Variance of the projection over an angle range, onto fixed bins. Returns
+/// `(best angle, best score, worst score)`.
+fn sweep(
+    points: &[(f32, f32)],
+    from: f32,
+    to: f32,
+    step: f32,
+    min: f32,
+    bins_len: usize,
+) -> (f32, f32, f32) {
+    let mut best_angle = from;
     let mut best_score = f32::MIN;
     let mut worst_score = f32::MAX;
 
-    let mut angle = -SKEW_RANGE;
-    while angle <= SKEW_RANGE + f32::EPSILON {
+    let mut angle = from;
+    while angle <= to + f32::EPSILON {
         let slope = angle.to_radians().tan();
         let mut bins = vec![0u32; bins_len];
-        for (x, y) in &points {
+        for (x, y) in points {
             let projected = y - x * slope;
             let bin = ((projected - min) as usize).min(bins_len - 1);
             bins[bin] += 1;
@@ -62,13 +98,10 @@ pub fn estimate_skew(raster: &Raster) -> f32 {
             best_angle = angle;
         }
         worst_score = worst_score.min(score);
-        angle += SKEW_STEP;
+        angle += step;
     }
 
-    if best_score <= worst_score * 1.1 {
-        return 0.0;
-    }
-    -best_angle
+    (best_angle, best_score, worst_score)
 }
 
 /// Size of the axis-aligned box that contains a `size` page rotated by
