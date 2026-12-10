@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 use anyhow::{bail, Context, Result};
 
@@ -162,10 +163,30 @@ pub fn run(
         bail!("cargo check failed after the bump");
     }
 
+    // `src-tauri` is its own workspace, so its lockfile is separate. Resolve
+    // it too or the first app build leaves a version diff behind.
+    let app_metadata = Command::new("cargo")
+        .args([
+            "metadata",
+            "--quiet",
+            "--format-version",
+            "1",
+            "--manifest-path",
+            "src-tauri/Cargo.toml",
+        ])
+        .stdout(Stdio::null())
+        .current_dir(root)
+        .status()
+        .context("refreshing src-tauri/Cargo.lock")?;
+    if !app_metadata.success() {
+        bail!("cargo metadata failed for src-tauri after the bump");
+    }
+
     for file in [
         "Cargo.toml",
         "Cargo.lock",
         "src-tauri/Cargo.toml",
+        "src-tauri/Cargo.lock",
         "src-tauri/tauri.conf.json",
     ] {
         git(root, &["add", file])?;
