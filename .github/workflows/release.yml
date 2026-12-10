@@ -1,5 +1,8 @@
 name: release
 
+# `workflow_dispatch` exists to repair a failed release in place: run it on the
+# release tag (`gh workflow run release.yml --ref v0.3.0`), and the tag-gated
+# notes and upload steps rebuild and update that same release.
 on:
   push:
     tags: ["v*"]

@@ -60,6 +60,24 @@ plan first, then the code.
 - When Chrome is driven through Playwright for a check, close the browser as
   soon as the check ends; never leave it (or its tabs) running.
 
+## Releasing
+
+- A release is `cargo run -p xtask -- release [patch|minor|major|--version X]`:
+  it syncs the version files, commits `chore(release): vX`, tags `vX` and
+  pushes branch and tag together. CI builds every platform, runs the tests and
+  publishes the GitHub release with the generated changelog.
+- **A broken build is repaired in place, not with a patch.** If a matrix job
+  fails on a code or test issue, fix it on `main` with a normal commit, move
+  the same tag to the fix (`git tag -f -a vX <fix-commit>`), push branch and
+  tag (`git push --force origin main refs/tags/vX`) and let the tag push run
+  the workflow; re-run it by hand with `gh workflow run release.yml --ref vX`
+  if needed. The existing release is updated with the rebuilt assets and the
+  notes now include the fix. Do not publish `X.Y.Z+1` for a build that never
+  produced complete artefacts: that is a junk version.
+- Only re-tag while the broken release is fresh (hours, not days) and nobody
+  could depend on it. Once a release has complete artefacts, a fix is a new
+  version.
+
 ## Useful commands
 
 ```bash
