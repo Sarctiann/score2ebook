@@ -29,7 +29,9 @@ docs=()
 tests=()
 internal=()
 
-while IFS= read -r subject; do
+# `--pretty=format:` does not end the last commit with a newline; `tformat:`
+# does, and the `|| [ -n ... ]` also keeps a final line without one.
+while IFS= read -r subject || [ -n "$subject" ]; do
   case "$subject" in
     "chore(release):"*) continue ;;
     "feat"*) features+=("$subject") ;;
@@ -38,7 +40,7 @@ while IFS= read -r subject; do
     "test"*) tests+=("$subject") ;;
     *) internal+=("$subject") ;;
   esac
-done < <(git log --no-merges --pretty=format:'%s' "$range")
+done < <(git log --no-merges --pretty=tformat:'%s' "$range")
 
 format() {
   local subject="$1"
