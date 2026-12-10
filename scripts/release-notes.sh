@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Prints the Markdown body for a GitHub release: the conventional commits since
+# the previous tag, grouped by kind. Usage: release-notes.sh <tag>
+#
+# Every matrix job writes the same notes, so the release body does not depend on
+# which platform finishes last.
+set -euo pipefail
+
+tag="${1:?usage: release-notes.sh <tag>}"
+
+# The tag the release is cut from; the root commit when this is the first one.
+prev="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
+range="${prev:+${prev}..}${tag}"
+
+slug() {
+  local url
+  url="$(git remote get-url origin 2>/dev/null || true)"
+  url="${url%.git}"
+  case "$url" in
+    git@github.com:*) echo "${url#git@github.com:}" ;;
+    https://github.com/*) echo "${url#https://github.com/}" ;;
+    *) echo "" ;;
+  esac
+}
+
+features=()
+fixes=()
+docs=()
+tests=()
+internal=()
+
+while IFS= read -r subject; do
+  case "$subject" in
+    "chore(release):"*) continue ;;
+    "feat"*) features+=("$subject") ;;
+    "fix"*) fixes+=("$subject") ;;
+    "docs"*) docs+=("$subject") ;;
+    "test"*) tests+=("$subject") ;;
+    *) internal+=("$subject") ;;
+  esac
+done < <(git log --no-merges --pretty=format:'%s' "$range")
+
+format() {
+  local subject="$1"
+  # bash 3.2 (macOS) cannot parse an escaped parenthesis in an inline regex;
+  # the pattern has to live in a variable.
+  local scoped='^[a-z]+\(([^)]+)\):[[:space:]](.*)$'
+  local typed='^[a-z]+:[[:space:]](.*)$'
+  if [[ "$subject" =~ $scoped ]]; then
+    echo "- **${BASH_REMATCH[1]}:** ${BASH_REMATCH[2]}"
+  elif [[ "$subject" =~ $typed ]]; then
+    echo "- ${BASH_REMATCH[1]}"
+  else
+    echo "- ${subject}"
+  fi
+}
+
+print_section() {
+  local title="$1"
+  shift
+  [ "$#" -eq 0 ] && return
+  echo "### ${title}"
+  echo
+  for subject in "$@"; do
+    format "$subject"
+  done
+  echo
+}
+
+echo "## What's changed"
+echo
+# bash 3.2 treats the expansion of an empty array as an unbound variable under
+# `set -u`; the guarded form passes nothing instead.
+print_section "Features" ${features[@]+"${features[@]}"}
+print_section "Fixes" ${fixes[@]+"${fixes[@]}"}
+print_section "Documentation" ${docs[@]+"${docs[@]}"}
+print_section "Tests" ${tests[@]+"${tests[@]}"}
+print_section "Internal" ${internal[@]+"${internal[@]}"}
+
+repository="$(slug)"
+if [ -n "$repository" ] && [ -n "$prev" ]; then
+  echo "**Full changelog:** https://github.com/${repository}/compare/${prev}...${tag}"
+fi

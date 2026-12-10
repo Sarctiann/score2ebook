@@ -123,7 +123,12 @@ jobs:
       - name: List the packaged artefacts
         shell: bash
         run: ls -l dist/release
+      - name: Write the release notes
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: ./scripts/release-notes.sh "$GITHUB_REF_NAME" > release-notes.md
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
+          body_path: release-notes.md
           files: dist/release/*
