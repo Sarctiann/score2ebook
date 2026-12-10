@@ -283,3 +283,46 @@ fn the_epub_follows_the_page_flow() {
     let first_at = html.find("first").unwrap();
     assert!(second_at < first_at, "{html}");
 }
+
+/// The command that runs epubcheck, when one is installed.
+///
+/// The release ships a jar and some distributions ship a wrapper script, so
+/// both are accepted: `EPUBCHECK` names either one, and a bare `epubcheck` on
+/// `PATH` is the fallback. The repository carries no binaries, so a machine
+/// without it skips the check instead of failing, the same way the corpus tests
+/// skip without their book.
+fn epubcheck_command() -> Option<Vec<String>> {
+    let candidate = std::env::var_os("EPUBCHECK").map(PathBuf::from).or_else(|| {
+        let path = std::env::var_os("PATH")?;
+        std::env::split_paths(&path)
+            .map(|dir| dir.join("epubcheck"))
+            .find(|candidate| candidate.is_file())
+    })?;
+    let mut command = Vec::new();
+    if candidate.extension().is_some_and(|extension| extension == "jar") {
+        command.push("java".to_owned());
+        command.push("-jar".to_owned());
+    }
+    command.push(candidate.display().to_string());
+    Some(command)
+}
+
+#[test]
+fn the_epub_passes_epubcheck() {
+    let Some(command) = epubcheck_command() else {
+        eprintln!("skipping: no epubcheck found (set EPUBCHECK to its jar or script)");
+        return;
+    };
+    let (_dir, path) = write_sample_epub();
+    let output = std::process::Command::new(&command[0])
+        .args(&command[1..])
+        .arg(&path)
+        .output()
+        .expect("running epubcheck");
+    assert!(
+        output.status.success(),
+        "epubcheck rejected the book\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

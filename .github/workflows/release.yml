@@ -76,6 +76,13 @@ jobs:
         run: |
           codesign --force --options runtime --timestamp \
             --sign "$APPLE_SIGNING_IDENTITY" dist/ocr/bin/tesseract
+      - name: Install epubcheck
+        if: runner.os == 'Linux'
+        run: |
+          curl -sSLo /tmp/epubcheck.zip \
+            https://github.com/w3c/epubcheck/releases/download/v5.2.1/epubcheck-5.2.1.zip
+          sudo unzip -q /tmp/epubcheck.zip -d /opt
+          echo "EPUBCHECK=/opt/epubcheck-5.2.1/epubcheck.jar" >> "$GITHUB_ENV"
       - name: Test
         env:
           S2E_TESSERACT: ${{ github.workspace }}/dist/ocr/bin/tesseract
