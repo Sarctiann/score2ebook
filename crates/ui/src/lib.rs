@@ -52,7 +52,7 @@ pub const PRESETS: &[Preset] = &[
         label: "6\"",
         width: 536,
         height: 724,
-        // Bigme B6 Pro: 1072x1448 at 300 ppi.
+        // 1072x1448 at 300 ppi.
         width_mm: 90.8,
         height_mm: 122.6,
     },
