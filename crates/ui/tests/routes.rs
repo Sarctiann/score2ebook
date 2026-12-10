@@ -14,6 +14,7 @@ fn preview() -> (tempfile::NamedTempFile, Preview) {
     let book = EpubBook {
         title: "Book".to_owned(),
         author: None,
+        language: "es".to_owned(),
         chapters: vec![Chapter {
             title: "One".to_owned(),
             items: vec![ChapterItem::Paragraph {

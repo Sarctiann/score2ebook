@@ -424,8 +424,8 @@ fn absorb_returns_the_blocks_that_left_the_text_flow() {
         system_ids: vec![],
         caption: None,
         source: RegionSource::Auto,
-            angle_deg: None,
-};
+        angle_deg: None,
+    };
     let blocks = vec![
         TextBlock {
             id: 0,
@@ -600,8 +600,8 @@ fn a_figure_absorbs_every_block_it_touches() {
         system_ids: Vec::new(),
         caption: None,
         source: RegionSource::Auto,
-            angle_deg: None,
-};
+        angle_deg: None,
+    };
 
     let (kept, dropped) = absorb(blocks, &[figure]);
     assert!(kept.is_empty(), "figure left text behind: {kept:?}");
@@ -623,8 +623,8 @@ fn a_score_region_keeps_its_caption_as_text() {
         system_ids: vec![0],
         caption: None,
         source: RegionSource::Auto,
-            angle_deg: None,
-};
+        angle_deg: None,
+    };
 
     let (kept, dropped) = absorb(blocks, &[score]);
     assert_eq!(kept.len(), 1);
@@ -855,6 +855,47 @@ fn a_missing_block_is_merged_at_its_derived_position() {
             FlowItem::Text { block: 2 },
             FlowItem::Text { block: 0 },
             FlowItem::Text { block: 1 },
+        ]
+    );
+}
+
+/// A figure, B text, C region, D text. The user moves D above C, so the saved
+/// flow is [A, B, D, C]. A missed block E is recovered between B and C
+/// geometrically: it must land between B and D, without moving D or C.
+#[test]
+fn a_recovered_block_enters_the_saved_flow_without_moving_anything() {
+    let region = |id: u32, y0: f32, y1: f32| Region {
+        id,
+        kind: RegionKind::Score,
+        rect: Rect::new(40.0, y0, 200.0, y1),
+        system_ids: Vec::new(),
+        caption: None,
+        source: RegionSource::Auto,
+        angle_deg: None,
+    };
+    let blocks = vec![
+        flow_block(1, "B", 100.0),
+        flow_block(2, "E", 200.0),
+        flow_block(3, "D", 300.0),
+    ];
+    let regions = vec![region(1, 40.0, 80.0), region(2, 250.0, 290.0)];
+    let saved = vec![
+        FlowRef::Region { region: 1 },
+        FlowRef::Text { block: 1 },
+        FlowRef::Text { block: 3 },
+        FlowRef::Region { region: 2 },
+    ];
+
+    let flow = resolve_flow(&blocks, &regions, &[0, 1, 2], Some(&saved));
+
+    assert_eq!(
+        flow,
+        vec![
+            FlowItem::Figure { region: 0 },
+            FlowItem::Text { block: 0 },
+            FlowItem::Text { block: 1 },
+            FlowItem::Text { block: 2 },
+            FlowItem::Figure { region: 1 },
         ]
     );
 }

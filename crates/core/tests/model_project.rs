@@ -38,8 +38,8 @@ fn sample_document() -> Document {
                     system_ids: vec![0],
                     caption: None,
                     source: RegionSource::Auto,
-                                    angle_deg: None,
-},
+                    angle_deg: None,
+                },
                 Region {
                     id: 2,
                     kind: RegionKind::Score,
@@ -47,8 +47,8 @@ fn sample_document() -> Document {
                     system_ids: vec![],
                     caption: Some("Ejemplo 3-31".to_owned()),
                     source: RegionSource::Edited,
-                                    angle_deg: None,
-},
+                    angle_deg: None,
+                },
             ],
             absorbed_blocks: 0,
             absorbed: vec![],
@@ -365,4 +365,10 @@ fn fill_metadata_uses_the_source_only_when_empty() {
     score2ebook_core::project::fill_metadata(&mut kept, Path::new("/other.pdf"));
     assert_eq!(kept.source, "/books/teoría.pdf");
     assert_eq!(kept.meta.title, "teoría");
+}
+
+#[test]
+fn a_settings_file_without_a_language_gets_the_spanish_default() {
+    let settings: Settings = serde_json::from_str(r#"{"target_width_px":1400}"#).unwrap();
+    assert_eq!(settings.language, "es");
 }

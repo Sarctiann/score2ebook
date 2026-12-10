@@ -198,6 +198,9 @@ async function openEditor() {
 }
 
 if (tauriInvoke) {
+  // The previous editor page may have left unsaved changes behind; the start
+  // screen never has any, so the window close stays unguarded here.
+  tauriInvoke("set_dirty", { dirty: false }).catch(() => {});
   $("file-row").hidden = true;
   $("native-row").hidden = false;
   $("browse-source").onclick = () => pickSource().catch(report);

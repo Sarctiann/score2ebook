@@ -1,7 +1,8 @@
+use score2ebook_core::model::Finding;
 use score2ebook_core::model::{FindingKind, Page, PageKind, Rect, ReviewStatus, Staff, System};
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages, Options};
-use score2ebook_core::review::attach_invariants;
+use score2ebook_core::review::{attach_invariants, page_severity, severity};
 use score2ebook_testkit::{build_fixture, FixtureKind};
 
 fn system(angle: f32) -> System {
@@ -305,8 +306,8 @@ fn a_full_page_figure_is_not_an_aspect_outlier() {
             system_ids: Vec::new(),
             caption: None,
             source: RegionSource::Auto,
-                    angle_deg: None,
-}],
+            angle_deg: None,
+        }],
     );
     attach_invariants(std::slice::from_mut(&mut p));
     assert!(p.findings.is_empty(), "{:?}", p.findings);
@@ -325,8 +326,8 @@ fn a_narrow_single_staff_example_is_not_an_aspect_outlier() {
             system_ids: vec![0],
             caption: None,
             source: RegionSource::Auto,
-                    angle_deg: None,
-}],
+            angle_deg: None,
+        }],
     );
     attach_invariants(std::slice::from_mut(&mut p));
     assert!(p.findings.is_empty(), "{:?}", p.findings);
@@ -345,8 +346,8 @@ fn a_chord_label_outside_every_region_is_a_finding() {
             system_ids: vec![0],
             caption: None,
             source: RegionSource::Auto,
-                    angle_deg: None,
-}],
+            angle_deg: None,
+        }],
     );
     p.text = vec![TextBlock {
         id: 0,
@@ -374,8 +375,8 @@ fn a_separate_sentence_with_a_chord_is_not_a_notation_label() {
             system_ids: vec![0],
             caption: None,
             source: RegionSource::Auto,
-                    angle_deg: None,
-}],
+            angle_deg: None,
+        }],
     );
     p.text = vec![TextBlock {
         id: 0,
@@ -443,8 +444,8 @@ fn page_layouts_are_image_text_and_mixed() {
             system_ids: Vec::new(),
             caption: None,
             source: RegionSource::Auto,
-                    angle_deg: None,
-}],
+            angle_deg: None,
+        }],
     );
     assert_eq!(score2ebook_core::review::layout(&cover), PageLayout::Image);
 
@@ -460,4 +461,188 @@ fn page_layouts_are_image_text_and_mixed() {
     cover.regions[0].kind = RegionKind::Score;
     cover.text = text.text.clone();
     assert_eq!(score2ebook_core::review::layout(&cover), PageLayout::Mixed);
+}
+
+fn finding(kind: FindingKind) -> Finding {
+    Finding {
+        kind,
+        detail: String::new(),
+    }
+}
+
+#[test]
+fn severity_ranks_lost_content_above_crop_boundaries_above_doubts() {
+    for kind in [
+        FindingKind::ZeroRegions,
+        FindingKind::PageImageDropped,
+        FindingKind::NotationOutsideRegion,
+        FindingKind::ScrambledReadingOrder,
+        FindingKind::IllegibleText,
+    ] {
+        assert_eq!(severity(kind), 3, "{kind:?} loses content");
+    }
+    for kind in [
+        FindingKind::TextInsideRegion,
+        FindingKind::RegionClipsBlock,
+        FindingKind::RegionAspectOutlier,
+    ] {
+        assert_eq!(severity(kind), 2, "{kind:?} is a crop boundary");
+    }
+    for kind in [
+        FindingKind::PossibleFigure,
+        FindingKind::AngleSpread,
+        FindingKind::MissingDropCap,
+    ] {
+        assert_eq!(severity(kind), 1, "{kind:?} is a doubt");
+    }
+}
+
+#[test]
+fn a_page_takes_the_severity_of_its_worst_finding() {
+    let mut p = page(Vec::new(), Vec::new());
+    p.findings = vec![
+        finding(FindingKind::PossibleFigure),
+        finding(FindingKind::RegionClipsBlock),
+    ];
+    assert_eq!(page_severity(&p), 2);
+
+    p.findings.push(finding(FindingKind::ZeroRegions));
+    assert_eq!(page_severity(&p), 3);
+
+    let mut clean = page(Vec::new(), Vec::new());
+    clean.findings.clear();
+    assert_eq!(page_severity(&clean), 0);
+}
+
+fn prose(id: u32, text: &str) -> score2ebook_core::model::TextBlock {
+    score2ebook_core::model::TextBlock {
+        id,
+        rect: Rect::new(40.0, 100.0, 400.0, 112.0),
+        text: text.to_owned(),
+        kind: score2ebook_core::model::BlockKind::Prose,
+    }
+}
+
+fn score_region() -> score2ebook_core::model::Region {
+    score2ebook_core::model::Region {
+        id: 1,
+        kind: score2ebook_core::model::RegionKind::Score,
+        rect: Rect::new(40.0, 200.0, 440.0, 260.0),
+        system_ids: Vec::new(),
+        caption: None,
+        source: score2ebook_core::model::RegionSource::Auto,
+        angle_deg: None,
+    }
+}
+
+fn illegible(page: &Page) -> Option<&Finding> {
+    page.findings
+        .iter()
+        .find(|finding| finding.kind == FindingKind::IllegibleText)
+}
+
+#[test]
+fn a_private_use_block_is_flagged_with_its_share() {
+    let mut p = page(Vec::new(), Vec::new());
+    p.text = vec![
+        prose(1, "\u{e000}\u{e001}\u{e002}\u{e003}"),
+        prose(2, "hola"),
+    ];
+
+    attach_invariants(std::slice::from_mut(&mut p));
+
+    let finding = illegible(&p).expect("the garbage block should be flagged");
+    assert_eq!(
+        finding.detail,
+        "50% of the text is private-use or unmapped (1 block)"
+    );
+}
+
+#[test]
+fn a_normal_page_is_not_flagged_as_illegible() {
+    let mut p = page(vec![system(0.0)], vec![score_region()]);
+    p.text = vec![prose(
+        1,
+        "La armonía funcional explica el movimiento de las voces",
+    )];
+
+    attach_invariants(std::slice::from_mut(&mut p));
+
+    assert!(illegible(&p).is_none(), "{:?}", p.findings);
+}
+
+#[test]
+fn a_scanned_page_with_a_crop_and_no_text_is_flagged() {
+    let mut p = page(Vec::new(), vec![score_region()]);
+    p.kind = PageKind::Scanned;
+
+    attach_invariants(std::slice::from_mut(&mut p));
+
+    let finding = illegible(&p).expect("an empty scan with a crop is suspicious");
+    assert_eq!(finding.detail, "no readable text on the page");
+}
+
+#[test]
+fn a_scanned_page_with_a_shadow_of_text_is_flagged_with_its_count() {
+    let mut p = page(Vec::new(), vec![score_region()]);
+    p.kind = PageKind::Scanned;
+    p.text = vec![prose(1, "abc")];
+
+    attach_invariants(std::slice::from_mut(&mut p));
+
+    let finding = illegible(&p).expect("three characters on an A4 page is nothing");
+    assert_eq!(finding.detail, "only 3 readable characters on the page");
+}
+
+#[test]
+fn a_scanned_page_with_enough_text_is_not_flagged() {
+    let mut p = page(Vec::new(), vec![score_region()]);
+    p.kind = PageKind::Scanned;
+    p.text = vec![prose(1, "la armonia funcional explica el movimiento")];
+
+    attach_invariants(std::slice::from_mut(&mut p));
+
+    assert!(illegible(&p).is_none(), "{:?}", p.findings);
+}
+
+#[test]
+fn a_blank_scan_without_crops_is_not_flagged() {
+    let mut p = page(Vec::new(), Vec::new());
+    p.kind = PageKind::Scanned;
+
+    attach_invariants(std::slice::from_mut(&mut p));
+
+    assert!(illegible(&p).is_none(), "{:?}", p.findings);
+}
+
+#[test]
+fn a_full_page_image_scan_is_not_flagged_as_illegible() {
+    let mut p = page(Vec::new(), Vec::new());
+    p.kind = PageKind::Scanned;
+    p.regions = vec![score2ebook_core::model::Region {
+        id: 1,
+        kind: score2ebook_core::model::RegionKind::Figure,
+        rect: Rect::new(0.0, 0.0, 595.0, 842.0),
+        system_ids: Vec::new(),
+        caption: None,
+        source: score2ebook_core::model::RegionSource::Auto,
+        angle_deg: None,
+    }];
+
+    attach_invariants(std::slice::from_mut(&mut p));
+
+    assert!(illegible(&p).is_none(), "{:?}", p.findings);
+}
+
+#[test]
+fn a_detected_book_page_is_not_flagged_as_illegible() {
+    let (_dir, doc) = detected(FixtureKind::WithChordsAndProse);
+    assert!(
+        doc.pages[0]
+            .findings
+            .iter()
+            .all(|finding| finding.kind != FindingKind::IllegibleText),
+        "{:?}",
+        doc.pages[0].findings
+    );
 }

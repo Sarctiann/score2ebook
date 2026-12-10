@@ -22,6 +22,7 @@ fn write_sample_epub() -> (tempfile::TempDir, PathBuf) {
     let book = EpubBook {
         title: "Synthetic".to_owned(),
         author: Some("Test".to_owned()),
+        language: "es".to_owned(),
         chapters: vec![
             Chapter {
                 title: "One".to_owned(),
@@ -147,7 +148,7 @@ fn chapter_xhtml_anchors_each_source_page_once_and_in_order() {
         ],
     };
 
-    let html = chapter_xhtml(&chapter);
+    let html = chapter_xhtml(&chapter, "es");
     assert_eq!(html.matches("id=\"p3\"").count(), 1, "{html}");
     assert_eq!(html.matches("id=\"p4\"").count(), 1, "{html}");
     assert!(html.find("id=\"p3\"").unwrap() < html.find("id=\"p4\"").unwrap());
@@ -229,8 +230,8 @@ fn semantic_blocks_render_as_semantic_html() {
         chapters: Vec::new(),
     };
 
-    let book = score2ebook_core::pipeline::build_epub(&doc, &[]).unwrap();
-    let html = score2ebook_core::epub::chapter_xhtml(&book.chapters[0]);
+    let book = score2ebook_core::pipeline::build_epub(&doc, &[], "es").unwrap();
+    let html = score2ebook_core::epub::chapter_xhtml(&book.chapters[0], "es");
 
     assert!(html.contains("<h3>Escalas</h3>"), "{html}");
     assert!(html.contains("<ul>"), "{html}");
@@ -277,8 +278,8 @@ fn the_epub_follows_the_page_flow() {
         chapters: Vec::new(),
     };
 
-    let book = score2ebook_core::pipeline::build_epub(&doc, &[]).unwrap();
-    let html = score2ebook_core::epub::chapter_xhtml(&book.chapters[0]);
+    let book = score2ebook_core::pipeline::build_epub(&doc, &[], "es").unwrap();
+    let html = score2ebook_core::epub::chapter_xhtml(&book.chapters[0], "es");
     let second_at = html.find("second").unwrap();
     let first_at = html.find("first").unwrap();
     assert!(second_at < first_at, "{html}");
@@ -292,14 +293,19 @@ fn the_epub_follows_the_page_flow() {
 /// without it skips the check instead of failing, the same way the corpus tests
 /// skip without their book.
 fn epubcheck_command() -> Option<Vec<String>> {
-    let candidate = std::env::var_os("EPUBCHECK").map(PathBuf::from).or_else(|| {
-        let path = std::env::var_os("PATH")?;
-        std::env::split_paths(&path)
-            .map(|dir| dir.join("epubcheck"))
-            .find(|candidate| candidate.is_file())
-    })?;
+    let candidate = std::env::var_os("EPUBCHECK")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let path = std::env::var_os("PATH")?;
+            std::env::split_paths(&path)
+                .map(|dir| dir.join("epubcheck"))
+                .find(|candidate| candidate.is_file())
+        })?;
     let mut command = Vec::new();
-    if candidate.extension().is_some_and(|extension| extension == "jar") {
+    if candidate
+        .extension()
+        .is_some_and(|extension| extension == "jar")
+    {
         command.push("java".to_owned());
         command.push("-jar".to_owned());
     }
@@ -325,4 +331,31 @@ fn the_epub_passes_epubcheck() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn the_package_declares_the_book_language_everywhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    let book = EpubBook {
+        title: "Synthetic".to_owned(),
+        author: None,
+        language: "pt-BR".to_owned(),
+        chapters: vec![Chapter {
+            title: "Um".to_owned(),
+            items: vec![ChapterItem::Paragraph {
+                text: "Olá".to_owned(),
+                page: 0,
+            }],
+        }],
+        style: String::new(),
+    };
+    write_epub(&book, &path).unwrap();
+
+    let opf = read_entry(&path, "OEBPS/content.opf");
+    assert!(opf.contains("<dc:language>pt-BR</dc:language>"), "{opf}");
+    let nav = read_entry(&path, "OEBPS/nav.xhtml");
+    assert!(nav.contains("lang=\"pt-BR\""), "{nav}");
+    let chapter = read_entry(&path, "OEBPS/text/ch1.xhtml");
+    assert!(chapter.contains("lang=\"pt-BR\""), "{chapter}");
 }

@@ -10,18 +10,22 @@ use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
 use score2ebook_core::cbz::write_cbz;
+use score2ebook_core::edit::Edit;
 use score2ebook_core::epub::{escape, style_sheet, write_epub};
 use score2ebook_core::model::{
-    BlockKind, Document, FlowRef, Page as ModelPage, PageKind, Rect, Region, RegionKind,
-    RegionSource, ReviewStatus,
+    BlockKind, Document, FindingKind, FlowRef, Page as ModelPage, PageKind, Rect, Region,
+    RegionKind, RegionSource, ReviewStatus,
 };
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::{build_epub, cbz_pages, render_all, render_page_crops};
-use score2ebook_core::project::{Project, Settings, UiSettings, PROJECT_VERSION};
+use score2ebook_core::pipeline::{
+    build_epub, cbz_pages, figure_alt, render_all, render_page_crops,
+};
+use score2ebook_core::project::{PageHistory, Project, Settings, UiSettings, PROJECT_VERSION};
 use score2ebook_core::render::Image;
+use score2ebook_core::review::{page_severity, severity};
 use score2ebook_core::scan;
 use score2ebook_core::selection::PageSelection;
-use score2ebook_core::textflow::{absorb, order, resolve_flow, FlowItem};
+use score2ebook_core::textflow::{prune_flow, reabsorb, resolve_flow, FlowItem};
 use serde_json::json;
 
 use crate::http::{self, Response};
@@ -74,6 +78,8 @@ pub struct Editor {
     detection: Option<Arc<Detection>>,
     /// Pages not yet published by the worker.
     pending: HashSet<u32>,
+    /// Undo/redo per page. Session state: never written to the project.
+    histories: HashMap<u32, PageHistory>,
 }
 
 struct Download {
@@ -114,6 +120,7 @@ impl Editor {
             download_dir: None,
             detection: None,
             pending: HashSet::new(),
+            histories: HashMap::new(),
         }
     }
 
@@ -180,6 +187,8 @@ impl Editor {
                 self.doc.pages.sort_by_key(|page| page.index);
             }
             self.pending.remove(&index);
+            // Detection replaces the page: the edits it had are gone with it.
+            self.histories.remove(&index);
         }
         if let Some(mut doc) = detection.take_final() {
             // The pipeline returns a bare document; the session's title and
@@ -188,6 +197,7 @@ impl Editor {
             doc.source = self.doc.source.clone();
             self.doc = doc;
             self.pending.clear();
+            self.histories.clear();
             let _ = self.save_project();
         }
     }
@@ -240,6 +250,7 @@ impl Editor {
             ),
             ("GET", "/api/meta") => Response::json(self.meta()),
             ("GET", "/api/review") => Response::json(self.review_list()),
+            ("POST", "/api/review/resolve") => self.resolve_review(body),
             ("PUT", "/api/settings") => self.set_settings(body),
             ("PUT", "/api/ui") => self.set_ui(body),
             ("POST", "/api/settings/save") => self.save_preferences(),
@@ -269,6 +280,10 @@ impl Editor {
             ("PUT", PageRoute::Text(index)) => self.set_text(index, body),
             ("PUT", PageRoute::Review(index)) => self.set_review(index, body),
             ("PUT", PageRoute::Flow(index)) => self.set_flow(index, body),
+            ("POST", PageRoute::Edit(index)) => self.edit(index, body),
+            ("POST", PageRoute::TextBox(index)) => self.recover_text_box(index, body),
+            ("POST", PageRoute::Undo(index)) => self.step_history(index, false),
+            ("POST", PageRoute::Redo(index)) => self.step_history(index, true),
             ("GET", PageRoute::Crop(index, id)) => self.crop(index, id),
             _ => Response::text(405, "method not allowed"),
         }
@@ -332,9 +347,14 @@ impl Editor {
     }
 
     fn page_json(&self, index: u32) -> Response {
-        let Ok(page) = self.page(index) else {
-            return Response::text(404, "page not loaded");
-        };
+        match self.page_value(index) {
+            Some(value) => Response::json(value),
+            None => Response::text(404, "page not loaded"),
+        }
+    }
+
+    fn page_value(&self, index: u32) -> Option<serde_json::Value> {
+        let page = self.page(index).ok()?;
 
         let order: Vec<usize> = (0..page.text.len()).collect();
         let flow: Vec<FlowRef> =
@@ -350,7 +370,7 @@ impl Editor {
                 })
                 .collect();
 
-        Response::json(json!({
+        Some(json!({
             "page": page.index,
             "size": page.size,
             "kind": page.kind,
@@ -363,18 +383,216 @@ impl Editor {
             "review": page.review,
             "flow": flow,
             "revision": self.revision(page.index),
+            "history": self.history_counts(page.index),
         }))
     }
 
+    fn history_counts(&self, index: u32) -> serde_json::Value {
+        let history = self.histories.get(&index);
+        json!({
+            "undo": history.map_or(0, PageHistory::undo_len),
+            "redo": history.map_or(0, PageHistory::redo_len),
+        })
+    }
+
+    /// Records the page as it was before a change that just landed, so undo can
+    /// put it back. Failing requests never reach this point.
+    fn remember(&mut self, index: u32, before: ModelPage) {
+        self.histories.entry(index).or_default().record(before);
+    }
+
+    /// Undo or redo one page, then answer with the page it now holds.
+    fn step_history(&mut self, index: u32, forward: bool) -> Response {
+        let mut history = self.histories.remove(&index).unwrap_or_default();
+        let changed = {
+            let Ok(page) = self.page_mut(index) else {
+                self.histories.insert(index, history);
+                return Response::text(404, "page not loaded");
+            };
+            if forward {
+                history.redo(page)
+            } else {
+                history.undo(page)
+            }
+        };
+        self.histories.insert(index, history);
+        if !changed {
+            let what = if forward { "redo" } else { "undo" };
+            return Response::text(409, format!("nothing to {what}"));
+        }
+
+        self.bump_revision(index);
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        match self.page_value(index) {
+            Some(value) => Response::json(value),
+            None => Response::text(404, "page not loaded"),
+        }
+    }
+
+    /// One structural edit (merge, split, reclassify) as a normal project
+    /// change: saved immediately, without re-detecting the page.
+    fn edit(&mut self, index: u32, body: &[u8]) -> Response {
+        let edit: Edit = match serde_json::from_slice(body) {
+            Ok(edit) => edit,
+            Err(error) => return Response::text(400, format!("invalid edit: {error}")),
+        };
+        let (focus, before) = {
+            let Ok(page) = self.page_mut(index) else {
+                return Response::text(404, "page not loaded");
+            };
+            let before = page.clone();
+            match score2ebook_core::edit::apply(page, &edit) {
+                Ok(focus) => (focus, before),
+                Err(error) => return Response::text(400, format!("{error:#}")),
+            }
+        };
+        self.remember(index, before);
+
+        self.bump_revision(index);
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        let Some(mut value) = self.page_value(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        value["focus"] = serde_json::to_value(focus).unwrap_or(serde_json::Value::Null);
+        Response::json(value)
+    }
+
+    /// The queue, worst first: a page that may have lost content outranks a
+    /// crop boundary, which outranks a doubt; pages of equal severity keep
+    /// their reading order. Resolved pages sink to the bottom.
+    /// Recovers the text inside a user-drawn box as one page edit: the new
+    /// blocks are inserted, absorption applies, the saved flow is left alone
+    /// so `resolve_flow` places them without moving anything else, and one
+    /// history entry makes the whole request undoable.
+    fn recover_text_box(&mut self, index: u32, body: &[u8]) -> Response {
+        let value: serde_json::Value = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => return Response::text(400, format!("invalid text box: {error}")),
+        };
+        let rect: Rect = match serde_json::from_value(
+            value
+                .get("rect")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null),
+        ) {
+            Ok(rect) => rect,
+            Err(error) => return Response::text(400, format!("invalid box: {error}")),
+        };
+
+        let before = {
+            let Ok(page) = self.page(index) else {
+                return Response::text(404, "page not loaded");
+            };
+            page.clone()
+        };
+        let mut next = before.clone();
+        let group = match score2ebook_core::textbox::regroup(&self.pdf, &mut next, rect) {
+            Ok(group) => group,
+            Err(error) => return Response::text(400, format!("{error:#}")),
+        };
+        {
+            let Ok(page) = self.page_mut(index) else {
+                return Response::text(404, "page not loaded");
+            };
+            *page = next;
+        }
+
+        self.remember(index, before);
+        self.bump_revision(index);
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+
+        let Some(mut value) = self.page_value(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        value["focus"] = match group.first {
+            Some(id) => json!({ "kind": "text", "id": id }),
+            None => serde_json::Value::Null,
+        };
+        value["merged"] = json!(group.merged);
+        value["split"] = json!(group.split);
+        value["empty"] = json!(group.empty);
+        // `absorbed` is the page's block list; the count needs its own key.
+        value["absorbed_count"] = json!(group.absorbed);
+        Response::json(value)
+    }
+
     fn review_list(&self) -> serde_json::Value {
+        let mut pages: Vec<&ModelPage> = self
+            .doc
+            .pages
+            .iter()
+            .filter(|page| !page.findings.is_empty())
+            .collect();
+        pages.sort_by_key(|page| {
+            (
+                page.review == ReviewStatus::Resolved,
+                std::cmp::Reverse(page_severity(page)),
+                page.index,
+            )
+        });
+
         serde_json::Value::Array(
-            self.doc
-                .pages
-                .iter()
-                .filter(|page| !page.findings.is_empty())
-                .map(review_entry)
+            pages
+                .into_iter()
+                .map(|page| {
+                    let mut entry = review_entry(page);
+                    entry["history"] = self.history_counts(page.index);
+                    entry
+                })
                 .collect(),
         )
+    }
+
+    /// Marks every pending page that has a finding of the requested kind as
+    /// resolved; no kind resolves the whole queue. One save, one history entry
+    /// per page, so a bulk pass can still be undone page by page.
+    fn resolve_review(&mut self, body: &[u8]) -> Response {
+        #[derive(serde::Deserialize)]
+        struct Request {
+            kind: Option<FindingKind>,
+        }
+        let request: Request = if body.is_empty() {
+            Request { kind: None }
+        } else {
+            match serde_json::from_slice(body) {
+                Ok(request) => request,
+                Err(error) => {
+                    return Response::text(400, format!("invalid review request: {error}"))
+                }
+            }
+        };
+
+        let mut changed: Vec<(u32, ModelPage)> = Vec::new();
+        for page in &mut self.doc.pages {
+            if page.review == ReviewStatus::Resolved || page.findings.is_empty() {
+                continue;
+            }
+            if let Some(kind) = request.kind {
+                if !page.findings.iter().any(|finding| finding.kind == kind) {
+                    continue;
+                }
+            }
+            let before = page.clone();
+            page.review = ReviewStatus::Resolved;
+            changed.push((page.index, before));
+        }
+
+        let touched = !changed.is_empty();
+        for (index, before) in changed {
+            self.remember(index, before);
+        }
+        if touched {
+            if let Err(error) = self.save_project() {
+                return Response::text(500, format!("saving the project: {error:#}"));
+            }
+        }
+        Response::json(self.review_list())
     }
 
     fn set_review(&mut self, index: u32, body: &[u8]) -> Response {
@@ -398,14 +616,26 @@ impl Editor {
         if page.findings.is_empty() {
             return Response::text(404, "page has no findings");
         }
+        // The editor marks a page visited on its own; that is not an edit and
+        // must not fill the undo history.
+        let record = value
+            .get("record")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let before = page.clone();
         page.review = status;
+        if record {
+            self.remember(index, before);
+        }
         if let Err(error) = self.save_project() {
             return Response::text(500, format!("saving the project: {error:#}"));
         }
         let Ok(page) = self.page(index) else {
             return Response::text(404, "page not loaded");
         };
-        Response::json(review_entry(page))
+        let mut entry = review_entry(page);
+        entry["history"] = self.history_counts(index);
+        Response::json(entry)
     }
 
     fn set_flow(&mut self, index: u32, body: &[u8]) -> Response {
@@ -443,7 +673,9 @@ impl Editor {
                 return Response::text(400, format!("duplicate flow ref: {key}"));
             }
         }
+        let before = page.clone();
         page.flow = Some(refs);
+        self.remember(index, before);
 
         if let Err(error) = self.save_project() {
             return Response::text(500, format!("saving the project: {error:#}"));
@@ -523,11 +755,7 @@ impl Editor {
                         in_list = false;
                     }
                     let region = &page.regions[region];
-                    let alt = if region.kind == score2ebook_core::model::RegionKind::Figure {
-                        "Figura"
-                    } else {
-                        "Sistema musical"
-                    };
+                    let alt = figure_alt(region, &self.settings.language);
                     body.push_str(&format!(
                         "    <p data-region=\"{}\"><img src=\"/api/page/{index}/regions/{}.png?rev={revision}\" alt=\"{alt}\"/></p>\n",
                         region.id, region.id
@@ -542,10 +770,11 @@ impl Editor {
 
         let xhtml = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-             <html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"es\">\n\
+             <html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"{}\">\n\
                <head><title>{}</title><link rel=\"stylesheet\" type=\"text/css\" href=\"/epub/style.css\"/></head>\n\
                <body>\n{body}  </body>\n\
              </html>\n",
+            escape(&self.settings.language),
             escape(&self.doc.meta.title)
         );
         Response::ok("application/xhtml+xml; charset=utf-8", xhtml.into_bytes())
@@ -557,10 +786,11 @@ impl Editor {
             Err(error) => return Response::text(400, format!("invalid regions: {error}")),
         };
 
-        let saved = {
+        let (saved, before) = {
             let Ok(page) = self.page_mut(index) else {
                 return Response::text(404, "page not loaded");
             };
+            let before = page.clone();
 
             let mut next_id = page
                 .regions
@@ -628,38 +858,14 @@ impl Editor {
 
             // A region owns the text it covers: rebuild the split from the kept
             // and absorbed blocks so a new figure takes effect and a removed one
-            // gives its text back. Absorbed blocks were appended after the kept
-            // ones, so restore the reading order before splitting them again or
-            // released text lands after everything that used to follow it.
-            let mut blocks = std::mem::take(&mut page.text);
-            blocks.extend(std::mem::take(&mut page.absorbed));
-            let order = order(&blocks, &page.columns);
-            let blocks: Vec<_> = order
-                .into_iter()
-                .map(|index| blocks[index].clone())
-                .collect();
-            let (kept, dropped) = absorb(blocks, &page.regions);
-            page.text = kept;
-            page.absorbed_blocks = dropped.len() as u32;
-            page.absorbed = dropped;
+            // gives its text back.
+            reabsorb(page);
+            prune_flow(page);
 
-            if let Some(flow) = page.flow.take() {
-                let text_ids: HashSet<u32> = page.text.iter().map(|block| block.id).collect();
-                let region_ids: HashSet<u32> =
-                    page.regions.iter().map(|region| region.id).collect();
-                page.flow = Some(
-                    flow.into_iter()
-                        .filter(|item| match item {
-                            FlowRef::Text { block } => text_ids.contains(block),
-                            FlowRef::Region { region } => region_ids.contains(region),
-                        })
-                        .collect(),
-                );
-            }
-
-            page.regions.clone()
+            (page.regions.clone(), before)
         };
 
+        self.remember(index, before);
         self.bump_revision(index);
         if let Err(error) = self.save_project() {
             return Response::text(500, format!("saving the project: {error:#}"));
@@ -760,9 +966,11 @@ impl Editor {
                 format!("expected {} texts, got {}", page.text.len(), texts.len()),
             );
         }
+        let before = page.clone();
         for (block, text) in page.text.iter_mut().zip(texts) {
             block.text = text;
         }
+        self.remember(index, before);
 
         self.bump_revision(index);
         if let Err(error) = self.save_project() {
@@ -822,6 +1030,9 @@ impl Editor {
         if !(400..=5000).contains(&settings.screen_px_height) {
             return Response::text(400, "screen height must be 400..5000");
         }
+        if !is_language_tag(&settings.language) {
+            return Response::text(400, "language must be a BCP-47 tag such as es or pt-BR");
+        }
         let text = &settings.text;
         if !(1.0..=2.0).contains(&text.line_height) {
             return Response::text(400, "line height must be 1.0..2.0");
@@ -870,13 +1081,12 @@ impl Editor {
             return Response::text(400, "there is no source PDF to re-detect");
         };
         let options = self.settings.to_options();
-        let mut doc = match score2ebook_core::pipeline::skeleton_document(
-            &self.pdf,
-            self.selection.as_ref(),
-        ) {
-            Ok(doc) => doc,
-            Err(error) => return Response::text(500, format!("detection failed: {error:#}")),
-        };
+        let mut doc =
+            match score2ebook_core::pipeline::skeleton_document(&self.pdf, self.selection.as_ref())
+            {
+                Ok(doc) => doc,
+                Err(error) => return Response::text(500, format!("detection failed: {error:#}")),
+            };
         doc.meta = self.doc.meta.clone();
         doc.source = self.doc.source.clone();
 
@@ -885,6 +1095,7 @@ impl Editor {
         self.revisions.clear();
         self.crops.clear();
         self.page_images.clear();
+        self.histories.clear();
         self.pending = self.doc.pages.iter().map(|page| page.index).collect();
         self.detection = Some(Detection::start(
             path,
@@ -974,7 +1185,7 @@ impl Editor {
             let images = cbz_pages(&self.doc, &crops)?;
             write_cbz(&images, out_path)?;
         } else {
-            let mut book = build_epub(&self.doc, &crops)?;
+            let mut book = build_epub(&self.doc, &crops, &self.settings.language)?;
             book.style = style_sheet(&self.settings.text);
             write_epub(&book, out_path)?;
         }
@@ -1233,10 +1444,22 @@ fn path_from_body(body: &[u8], key: &str) -> std::result::Result<Option<PathBuf>
 }
 
 fn review_entry(page: &ModelPage) -> serde_json::Value {
+    let findings: Vec<serde_json::Value> = page
+        .findings
+        .iter()
+        .map(|finding| {
+            json!({
+                "kind": finding.kind,
+                "detail": finding.detail,
+                "severity": severity(finding.kind),
+            })
+        })
+        .collect();
     json!({
         "page": page.index,
         "status": page.review,
-        "findings": page.findings,
+        "severity": page_severity(page),
+        "findings": findings,
     })
 }
 
@@ -1247,6 +1470,10 @@ enum PageRoute {
     Text(u32),
     Review(u32),
     Flow(u32),
+    Edit(u32),
+    TextBox(u32),
+    Undo(u32),
+    Redo(u32),
     Crop(u32, u32),
 }
 
@@ -1259,6 +1486,10 @@ impl PageRoute {
             | Self::Text(index)
             | Self::Review(index)
             | Self::Flow(index)
+            | Self::Edit(index)
+            | Self::TextBox(index)
+            | Self::Undo(index)
+            | Self::Redo(index)
             | Self::Crop(index, _) => *index,
         }
     }
@@ -1274,6 +1505,10 @@ impl PageRoute {
             Some("text") => Some(Self::Text(index)),
             Some("review") => Some(Self::Review(index)),
             Some("flow") => Some(Self::Flow(index)),
+            Some("edit") => Some(Self::Edit(index)),
+            Some("text-box") => Some(Self::TextBox(index)),
+            Some("undo") => Some(Self::Undo(index)),
+            Some("redo") => Some(Self::Redo(index)),
             Some("regions") => match parts.next() {
                 None => Some(Self::Regions(index)),
                 Some(file) => {
@@ -1284,6 +1519,22 @@ impl PageRoute {
             _ => None,
         }
     }
+}
+
+/// BCP-47 in the shape the EPUB schema accepts: a two or three letter lowercase
+/// primary subtag, then dotless alphanumeric subtags, e.g. `es`, `en`, `pt-BR`.
+fn is_language_tag(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let Some(primary) = parts.next() else {
+        return false;
+    };
+    if !(2..=3).contains(&primary.len()) || !primary.chars().all(|ch| ch.is_ascii_lowercase()) {
+        return false;
+    }
+    tag.len() <= 35
+        && parts.all(|part| {
+            (1..=8).contains(&part.len()) && part.chars().all(|ch| ch.is_ascii_alphanumeric())
+        })
 }
 
 fn is_hex_color(value: &str) -> bool {

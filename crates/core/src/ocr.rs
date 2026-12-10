@@ -125,6 +125,14 @@ fn find_on_path(path_var: &OsStr) -> Option<PathBuf> {
 
 /// Parses Tesseract's TSV. `scale` is pixels per PDF point.
 pub fn parse_tsv(text: &str, scale: f32) -> Vec<Word> {
+    parse_tsv_with(text, scale, MIN_CONFIDENCE)
+}
+
+/// Parses Tesseract's TSV, keeping words at or above `min_confidence`.
+///
+/// A targeted pass lowers the floor: the user asked for this area, so a word
+/// the page-level pass would call noise is worth showing and editing.
+pub fn parse_tsv_with(text: &str, scale: f32, min_confidence: f32) -> Vec<Word> {
     let mut words = Vec::new();
     let scale = scale.max(0.01);
 
@@ -135,7 +143,7 @@ pub fn parse_tsv(text: &str, scale: f32) -> Vec<Word> {
         }
 
         let confidence: f32 = columns[10].parse().unwrap_or(0.0);
-        if confidence < MIN_CONFIDENCE {
+        if confidence < min_confidence {
             continue;
         }
         let label = columns[11].trim();
@@ -203,6 +211,17 @@ fn normalize_roman_label(label: &str) -> String {
 
 /// Runs Tesseract over the raster and returns its words in raster points.
 pub fn words(raster: &Raster, lang: &str) -> Result<Vec<Word>> {
+    words_with(raster, lang, None, MIN_CONFIDENCE)
+}
+
+/// Runs Tesseract with an explicit page segmentation mode and confidence
+/// floor. `psm` keeps Tesseract's automatic segmentation when `None`.
+pub fn words_with(
+    raster: &Raster,
+    lang: &str,
+    psm: Option<u8>,
+    min_confidence: f32,
+) -> Result<Vec<Word>> {
     let png = encode_png(&Gray8 {
         width: raster.width,
         height: raster.height,
@@ -210,8 +229,15 @@ pub fn words(raster: &Raster, lang: &str) -> Result<Vec<Word>> {
     })?;
 
     let dpi = format!("{:.0}", raster.dpi);
-    let text = run_tesseract(&png, &["-l", lang, "--dpi", &dpi, "tsv"])?;
-    Ok(parse_tsv(&text, raster.scale))
+    let psm = psm.map(|value| value.to_string());
+    let mut args: Vec<&str> = vec!["-l", lang, "--dpi", dpi.as_str()];
+    if let Some(psm) = &psm {
+        args.push("--psm");
+        args.push(psm);
+    }
+    args.push("tsv");
+    let text = run_tesseract(&png, &args)?;
+    Ok(parse_tsv_with(&text, raster.scale, min_confidence))
 }
 
 /// Recognises one drop-cap letter from its raster box. Empty output (a

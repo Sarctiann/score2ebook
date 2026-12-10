@@ -1,4 +1,4 @@
-use score2ebook_core::ocr::{parse_tsv, words};
+use score2ebook_core::ocr::{parse_tsv, parse_tsv_with, words};
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::raster::page_raster;
 
@@ -51,4 +51,15 @@ fn a_low_confidence_roman_numeral_is_recovered() {
     assert_eq!(words.len(), 2);
     assert_eq!(words[0].text, "II-V-I.");
     assert_eq!(words[1].text, "V-7");
+}
+
+#[test]
+fn a_targeted_pass_keeps_words_the_page_pass_drops() {
+    let tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n\
+5\t1\t1\t1\t1\t1\t10\t20\t60\t20\t30.0\tbaja\n";
+
+    assert!(parse_tsv(tsv, 2.0).is_empty());
+    let kept = parse_tsv_with(tsv, 2.0, 25.0);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].text, "baja");
 }

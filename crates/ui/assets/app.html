@@ -32,7 +32,7 @@
   <header data-tauri-drag-region>
     <div class="group" id="nav-group">
       <button id="prev" title="Previous page">&larr;</button>
-      <input id="page-input" type="number" min="1">
+      <input id="page-input" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
       <button id="next" title="Next page">&rarr;</button>
       <span id="page-count"></span>
       <span id="kind" class="kind"></span>
@@ -48,10 +48,16 @@
       </button>
     </div>
     <div class="group edit-only" id="tools-group">
-      <button id="mode-select" class="icon-button active" title="Select region" aria-label="Select region">
+      <button id="undo" class="icon-button" title="Undo (U or Cmd Z)" aria-label="Undo (U or Cmd Z)" disabled>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+      </button>
+      <button id="redo" class="icon-button" title="Redo (R or Shift Cmd Z)" aria-label="Redo (R or Shift Cmd Z)" disabled>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+      </button>
+      <button id="mode-select" class="icon-button active" title="Select an item (A)" aria-label="Select an item (A)">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/></svg>
       </button>
-      <button id="mode-add" class="icon-button" title="Add score region" aria-label="Add score region">
+      <button id="mode-add" class="icon-button" title="Add score region (S)" aria-label="Add score region (S)">
         <svg class="icon music" viewBox="0 0 24 24" aria-hidden="true">
           <line x1="3" y1="6" x2="21" y2="6"/>
           <line x1="3" y1="9.5" x2="21" y2="9.5"/>
@@ -62,10 +68,13 @@
           <line x1="14.4" y1="14.4" x2="14.4" y2="4.5"/>
         </svg>
       </button>
-      <button id="mode-figure" class="icon-button" title="Add figure region" aria-label="Add figure region">
+      <button id="mode-figure" class="icon-button" title="Add figure region (D)" aria-label="Add figure region (D)">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
       </button>
-      <button id="delete" class="icon-button" title="Delete region" aria-label="Delete region">
+      <button id="mode-text" class="icon-button" title="Recover text in a box (F)" aria-label="Recover text in a box (F)">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><path d="M8 8h8M12 8v8"/></svg>
+      </button>
+      <button id="delete" class="icon-button" title="Turn the selected region into text (Del)" aria-label="Turn the selected region into text (Del)">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6M14 11v6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
       </button>
     </div>
@@ -104,7 +113,7 @@
       <button id="save-project" class="icon-button" title="Save project" aria-label="Save project" hidden>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
       </button>
-      <button id="export" class="icon-button" title="Export" aria-label="Export" hidden>
+      <button id="export" class="icon-button" title="Export (Ctrl+Shift+E)" aria-label="Export (Ctrl+Shift+E)" hidden>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><line x1="9" y1="12" x2="21" y2="12"/><polyline points="16 7 21 12 16 17"/></svg>
       </button>
     </div>
@@ -116,6 +125,7 @@
           <img id="page-image" alt="PDF page">
           <div id="overlay"></div>
         </div>
+        <div id="page-findings" class="page-findings" hidden></div>
         <div id="notice" class="notice" hidden></div>
       </section>
       <section class="pane right">
@@ -133,15 +143,16 @@
       <div class="sidebar-inner">
       <div class="sidebar-head">
         <nav class="tabs">
-          <button data-tab="text" class="active">Text</button>
-          <button data-tab="review">Review</button>
-          <button data-tab="settings">Settings</button>
+          <button data-tab="text" class="active" title="Text (Ctrl+Q)">Text</button>
+          <button data-tab="review" title="Review (Ctrl+W)">Review</button>
+          <button data-tab="settings" title="Settings (Ctrl+E)">Settings</button>
         </nav>
         <a id="sidebar-view-link" class="button icon-button" href="/" title="Preview" aria-label="Preview" hidden>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
         </a>
         <button id="sidebar-toggle" title="Open inspector">&#8943;</button>
       </div>
+      <div id="selection" class="selection" hidden></div>
       <div id="text" class="tab"></div>
       <div id="review" class="tab" hidden></div>
       <div id="settings" class="tab" hidden>
@@ -154,6 +165,10 @@
             <option value="srgb">Colour (sRGB)</option>
             <option value="kaleido3">Colour (Kaleido 3)</option>
           </select>
+        </label>
+        <label>Document language
+          <input id="setting-language" type="text" maxlength="35" placeholder="es"
+            title="BCP-47 tag for the EPUB, e.g. es or pt-BR">
         </label>
         <h3>Text style</h3>
         <label>Line height <input id="setting-line-height" type="number" step="0.05" min="1" max="2"></label>
@@ -277,6 +292,7 @@
       <p id="confirm-message"></p>
       <div class="row">
         <button id="confirm-cancel">Cancel</button>
+        <button id="confirm-alt" class="danger" hidden></button>
         <button id="confirm-ok" class="danger">Continue</button>
       </div>
     </div>

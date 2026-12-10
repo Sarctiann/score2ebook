@@ -4,6 +4,7 @@ const state = {
   page: null,
   current: null,
   selectedId: null,
+  selectedText: null,
   mode: "select",
   preset: null,
   orientation: "portrait",
@@ -14,7 +15,9 @@ const state = {
   modePath: null,
   hovered: null,
   review: [],
+  reviewFilter: "all",
   lastPreviewDrag: 0,
+  history: { undo: 0, redo: 0 },
 };
 
 let uiSaveTimer = null;
@@ -266,6 +269,13 @@ async function boot() {
   $("next").onclick = () => move(1);
   $("split-action").onclick = () => splitAction();
   $("page-input").onchange = () => jump(Number($("page-input").value));
+  // A press would place the caret and drop the selection; take the press over
+  // so the whole page number stays selected, ready to be typed over.
+  $("page-input").addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    $("page-input").focus();
+    $("page-input").select();
+  });
   updateFitButton();
   updateOrientationButton();
   $("fit-view").onclick = () => {
@@ -284,6 +294,157 @@ async function boot() {
     if (!state.dirty) return;
     event.preventDefault();
     event.returnValue = "";
+  });
+  const listen = window.__TAURI__?.event?.listen;
+  if (listen) {
+    listen("s2e-close-requested", () => closeWithGuard())
+      .then(() => s2eTauriInvoke()?.("arm_close_guard"))
+      .catch(() => {});
+  }
+  window.addEventListener("keydown", (event) => {
+    const target = event.target;
+    const typing =
+      target?.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName);
+    const key = event.key.toLowerCase();
+
+    // Escape closes a popup first; the popup's own listener handles it. Then it
+    // leaves whatever field has focus, and only after that closes the inspector.
+    if (event.key === "Escape") {
+      if (!$("confirm").hidden || document.querySelector(".kind-menu")) return;
+      event.preventDefault();
+      if (typing) {
+        target.blur();
+        return;
+      }
+      if ($("sidebar").classList.contains("open")) {
+        toggleSidebar(false);
+      } else if (editing()) {
+        applyMode(false, true);
+      }
+      return;
+    }
+
+    // Saving and exporting are global; they work from the inspector too.
+    if (event.metaKey || event.ctrlKey) {
+      if (key === "s") {
+        event.preventDefault();
+        if (editing()) saveProject();
+        return;
+      }
+      if (key === "e" && event.shiftKey) {
+        event.preventDefault();
+        if (editing()) exportBook();
+        return;
+      }
+    }
+
+    // Tab shortcuts: Control only, never Cmd — Cmd+Q and Cmd+W belong to macOS.
+    // They also open the inspector, and work while a field has focus.
+    if (event.ctrlKey && !event.metaKey && !event.shiftKey && editing()) {
+      const tabs = { q: "text", w: "review", e: "settings" };
+      if (tabs[key]) {
+        event.preventDefault();
+        toggleSidebar(true);
+        showTab(tabs[key]);
+        return;
+      }
+    }
+
+    if (typing) return;
+
+    if (event.metaKey || event.ctrlKey) {
+      // Ctrl+S stays "save" so the standard shortcut never changes meaning.
+      if (!editing()) return;
+      if (key === "z") {
+        event.preventDefault();
+        stepHistory(event.shiftKey);
+      } else if (key === "y") {
+        event.preventDefault();
+        stepHistory(true);
+      } else if (key === "enter") {
+        event.preventDefault();
+        splitAction();
+      }
+      return;
+    }
+    if (event.altKey) return;
+
+    // Page navigation works in preview too.
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      move(-1);
+      return;
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      move(1);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      move(10);
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      move(-10);
+      return;
+    }
+    if (key === "g") {
+      event.preventDefault();
+      const input = $("page-input");
+      input.focus();
+      input.select();
+      return;
+    }
+    if (key === "i") {
+      event.preventDefault();
+      toggleSidebar();
+      return;
+    }
+    if (key === "e") {
+      event.preventDefault();
+      if (state.meta?.editor) applyMode(!editing(), true);
+      return;
+    }
+
+    if (!editing() || state.meta.read_only) return;
+
+    if (key === "n") {
+      event.preventDefault();
+      const next = nextUnresolved();
+      if (next === null) setStatus("All findings resolved", "success");
+      else selectPage(next);
+      return;
+    }
+    if (key === "p") {
+      event.preventDefault();
+      const previous = previousUnresolved();
+      if (previous === null) setStatus("All findings resolved", "success");
+      else selectPage(previous);
+      return;
+    }
+
+    // Single-key tools, for working with the inspector closed.
+    const modes = { a: "select", s: "add", d: "figure", f: "text" };
+    if (modes[key] && !event.shiftKey) {
+      event.preventDefault();
+      setMode(modes[key]);
+      return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      deleteSelected();
+      return;
+    }
+    if (key === "u" && !event.shiftKey) {
+      event.preventDefault();
+      stepHistory(false);
+    } else if (key === "r" && !event.shiftKey) {
+      event.preventDefault();
+      stepHistory(true);
+    }
   });
   window.onresize = () => {
     fitPage();
@@ -418,9 +579,12 @@ function buildPresets() {
 }
 
 function bindEditor() {
+  $("undo").onclick = () => stepHistory(false);
+  $("redo").onclick = () => stepHistory(true);
   $("mode-select").onclick = () => setMode("select");
   $("mode-add").onclick = () => setMode("add");
   $("mode-figure").onclick = () => setMode("figure");
+  $("mode-text").onclick = () => setMode("text");
   $("delete").onclick = () => deleteSelected();
   $("save-project").onclick = () => saveProject();
   $("export").onclick = () => exportBook();
@@ -430,6 +594,10 @@ function bindEditor() {
 
   $("overlay").addEventListener("pointerdown", (event) => {
     if (event.target !== $("overlay")) return;
+    if (state.mode === "text") {
+      startTextBox(event);
+      return;
+    }
     if (state.mode === "add" || state.mode === "figure") {
       addRegion(event);
       return;
@@ -446,8 +614,7 @@ function bindEditor() {
       focusBlock(index);
       return;
     }
-    state.selectedId = null;
-    renderOverlays();
+    clearSelection();
   });
   $("overlay").addEventListener("pointermove", (event) => {
     if (!state.page || state.page.text.length === 0) return;
@@ -462,6 +629,18 @@ function bindEditor() {
     setHovered(index < 0 ? null : index);
   });
   $("overlay").addEventListener("pointerleave", () => setHovered(null));
+
+  // Fade the findings panel while the pointer is on it or within 50 px, so the
+  // page behind it can be read and edited. It keeps `pointer-events: none`, so
+  // the press goes to the page underneath.
+  document.addEventListener("pointermove", (event) => {
+    const panel = $("page-findings");
+    if (!panel || panel.hidden) return;
+    const box = panel.getBoundingClientRect();
+    const dx = Math.max(box.left - event.clientX, 0, event.clientX - box.right);
+    const dy = Math.max(box.top - event.clientY, 0, event.clientY - box.bottom);
+    panel.classList.toggle("dim", Math.hypot(dx, dy) <= 50);
+  });
 }
 
 function readInspectorOpen() {
@@ -491,6 +670,7 @@ function showTab(name) {
   for (const tab of INSPECTOR_TABS) {
     $(tab).hidden = tab !== name;
   }
+  renderSelection();
   updateUrl();
   syncModeLinks();
 }
@@ -521,6 +701,9 @@ function applyMode(edit, push) {
   } else {
     $("overlay").innerHTML = "";
   }
+  renderSelection();
+  renderFindings();
+  syncHistory(state.page);
   if (push) {
     const params = new URLSearchParams(location.search);
     if (state.current !== null && state.current !== undefined) {
@@ -534,6 +717,54 @@ function applyMode(edit, push) {
 
 function unresolvedReviews() {
   return state.review.filter((entry) => entry.status !== "resolved");
+}
+
+const FINDING_LABELS = {
+  possible_figure: "Possible figure",
+  zero_regions: "No regions",
+  text_inside_region: "Text inside a region",
+  region_clips_block: "Crop clips text",
+  region_aspect_outlier: "Odd crop shape",
+  notation_outside_region: "Notation outside a crop",
+  page_image_dropped: "Image page dropped",
+  scrambled_reading_order: "Reading order",
+  angle_spread: "Skew",
+  missing_drop_cap: "Missing drop cap",
+  illegible_text: "Illegible text",
+};
+
+function findingLabel(kind) {
+  return FINDING_LABELS[kind] || String(kind).replace(/_/g, " ");
+}
+
+/// Worst first, then page order; resolved pages sink to the bottom. The server
+/// sends the same order, so a resolved page only moves once its status changes.
+function sortReview() {
+  state.review.sort(
+    (a, b) =>
+      Number(a.status === "resolved") - Number(b.status === "resolved") ||
+      (b.severity || 0) - (a.severity || 0) ||
+      a.page - b.page
+  );
+}
+
+function reviewKindCounts() {
+  const counts = new Map();
+  for (const entry of state.review) {
+    for (const finding of entry.findings) {
+      counts.set(finding.kind, (counts.get(finding.kind) || 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) =>
+    findingLabel(a[0]).localeCompare(findingLabel(b[0]))
+  );
+}
+
+function filteredReview() {
+  if (state.reviewFilter === "all") return state.review;
+  return state.review.filter((entry) =>
+    entry.findings.some((finding) => finding.kind === state.reviewFilter)
+  );
 }
 
 async function loadReview() {
@@ -552,6 +783,7 @@ async function loadReview() {
 }
 
 function updateReviewUi() {
+  sortReview();
   renderReview();
   const pending = unresolvedReviews().length;
 
@@ -564,85 +796,215 @@ function updateReviewUi() {
   updateSplitAction();
 }
 
+function reviewEmpty(text) {
+  const empty = document.createElement("p");
+  empty.className = "review-empty";
+  empty.textContent = text;
+  return empty;
+}
+
+function reviewTools() {
+  const tools = document.createElement("div");
+  tools.className = "review-tools";
+
+  const counts = reviewKindCounts();
+  if (
+    state.reviewFilter !== "all" &&
+    !counts.some(([kind]) => kind === state.reviewFilter)
+  ) {
+    state.reviewFilter = "all";
+  }
+
+  const filter = document.createElement("select");
+  filter.id = "review-filter";
+  filter.title = "Show only pages with one finding kind";
+  filter.setAttribute("aria-label", filter.title);
+  const all = document.createElement("option");
+  all.value = "all";
+  all.textContent = `All findings · ${state.review.length}`;
+  filter.append(all);
+  for (const [kind, count] of counts) {
+    const option = document.createElement("option");
+    option.value = kind;
+    option.textContent = `${findingLabel(kind)} · ${count}`;
+    filter.append(option);
+  }
+  filter.value = state.reviewFilter;
+  filter.onchange = () => {
+    state.reviewFilter = filter.value;
+    renderReview();
+  };
+
+  const pending = filteredReview().filter((entry) => entry.status !== "resolved");
+  const resolve = document.createElement("button");
+  resolve.type = "button";
+  resolve.id = "review-resolve";
+  resolve.disabled = pending.length === 0;
+  resolve.textContent =
+    pending.length === 0 ? "Nothing pending" : `Resolve ${pending.length}`;
+  resolve.title =
+    state.reviewFilter === "all"
+      ? "Mark every pending page resolved"
+      : `Mark every pending page with "${findingLabel(state.reviewFilter)}" resolved`;
+  resolve.onclick = () => resolveFiltered();
+  tools.append(filter, resolve);
+  return tools;
+}
+
+function findingDot(severity) {
+  const dot = document.createElement("span");
+  dot.className = `finding-dot sev-${severity || 0}`;
+  dot.setAttribute("aria-hidden", "true");
+  return dot;
+}
+
+function reviewRow(entry) {
+  const row = document.createElement("div");
+  row.className = `review-row ${entry.status}`;
+  row.setAttribute("role", "button");
+  row.tabIndex = 0;
+  row.title = "Open this page";
+
+  const head = document.createElement("div");
+  head.className = "review-head";
+
+  const page = document.createElement("span");
+  page.textContent = `pag ${entry.page + 1}`;
+  const count = document.createElement("span");
+  count.className = "review-count";
+  count.textContent =
+    entry.findings.length === 1
+      ? "1 finding"
+      : `${entry.findings.length} findings`;
+
+  const status = document.createElement(
+    entry.status === "resolved" ? "button" : "span"
+  );
+  status.className = "review-status";
+  status.textContent = entry.status;
+  if (entry.status === "resolved") {
+    status.type = "button";
+    status.title = "Mark as pending again";
+    status.onclick = (event) => {
+      event.stopPropagation();
+      setReviewStatus(entry.page, "pending");
+    };
+  }
+
+  head.append(page, count, status);
+
+  if (entry.status !== "resolved") {
+    const check = document.createElement("button");
+    check.className = "review-check icon-button";
+    check.type = "button";
+    check.title = "Mark page resolved";
+    check.setAttribute("aria-label", check.title);
+    check.innerHTML = CHECK_ICON;
+    check.onclick = (event) => {
+      event.stopPropagation();
+      setReviewStatus(entry.page, "resolved");
+    };
+    head.append(check);
+  }
+  row.append(head);
+
+  const findings = document.createElement("ul");
+  findings.className = "review-findings";
+  for (const finding of entry.findings) {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.className = "finding-kind";
+    label.textContent = findingLabel(finding.kind);
+    const detail = document.createElement("span");
+    detail.className = "finding-detail";
+    detail.textContent = ` — ${finding.detail}`;
+    item.append(findingDot(finding.severity), label, detail);
+    findings.append(item);
+  }
+  row.append(findings);
+
+  const open = async () => {
+    await selectPage(entry.page);
+    closeSidebar();
+  };
+  row.onclick = open;
+  row.onkeydown = (event) => {
+    if (event.target !== row) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open();
+    }
+  };
+  return row;
+}
+
 function renderReview() {
   const box = $("review");
   box.innerHTML = "";
 
   if (state.review.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "review-empty";
-    empty.textContent = "No findings";
-    box.append(empty);
+    box.append(reviewEmpty("No findings"));
     return;
   }
 
-  for (const entry of state.review) {
-    const row = document.createElement("div");
-    row.className = `review-row ${entry.status}`;
-    row.setAttribute("role", "button");
-    row.tabIndex = 0;
-    row.title = entry.findings
-      .map((finding) => `${finding.kind}: ${finding.detail}`)
-      .join("\n");
+  box.append(reviewTools());
 
-    const page = document.createElement("span");
-    page.textContent = `pag ${entry.page + 1}`;
-    const count = document.createElement("span");
-    count.className = "review-count";
-    count.textContent =
-      entry.findings.length === 1
-        ? "1 finding"
-        : `${entry.findings.length} findings`;
+  const entries = filteredReview();
+  if (entries.length === 0) {
+    box.append(reviewEmpty("No pages with that finding"));
+    return;
+  }
+  for (const entry of entries) box.append(reviewRow(entry));
+}
 
-    const status = document.createElement(
-      entry.status === "resolved" ? "button" : "span"
-    );
-    status.className = "review-status";
-    status.textContent = entry.status;
-    if (entry.status === "resolved") {
-      status.type = "button";
-      status.title = "Mark as pending again";
-      status.onclick = (event) => {
-        event.stopPropagation();
-        setReviewStatus(entry.page, "pending");
-      };
-    }
+/// Resolves the pages the filter currently shows, after a confirm. One request
+/// and one history entry per page, so each resolved page can be undone.
+async function resolveFiltered() {
+  const pending = filteredReview().filter((entry) => entry.status !== "resolved");
+  if (pending.length === 0) return;
+  const what =
+    state.reviewFilter === "all"
+      ? `all ${pending.length} pending pages`
+      : `the ${pending.length} pending page${
+          pending.length === 1 ? "" : "s"
+        } with "${findingLabel(state.reviewFilter)}"`;
+  if (!(await appConfirm(`Mark ${what} resolved?`))) return;
 
-    row.append(page, count, status);
-
-    if (entry.status !== "resolved") {
-      const check = document.createElement("button");
-      check.className = "review-check icon-button";
-      check.type = "button";
-      check.title = "Mark page resolved";
-      check.setAttribute("aria-label", check.title);
-      check.innerHTML = CHECK_ICON;
-      check.onclick = (event) => {
-        event.stopPropagation();
-        setReviewStatus(entry.page, "resolved");
-      };
-      row.append(check);
-    }
-
-    const open = async () => {
-      await selectPage(entry.page);
-      closeSidebar();
-    };
-    row.onclick = open;
-    row.onkeydown = (event) => {
-      if (event.target !== row) return;
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        open();
+  const busy = setBusyStatus("resolving…");
+  try {
+    const payload =
+      state.reviewFilter === "all" ? {} : { kind: state.reviewFilter };
+    state.review = await api("POST", "/api/review/resolve", payload);
+    for (const entry of state.review) {
+      const metaPage = state.meta.pages.find((item) => item.page === entry.page);
+      if (metaPage) {
+        metaPage.review = entry.status;
+        metaPage.findings = entry.findings.length;
       }
-    };
-    box.append(row);
+    }
+    if (state.page && pending.some((entry) => entry.page === state.current)) {
+      adoptPage(await api("GET", `/api/page/${state.current}`));
+      renderText();
+    }
+    markDirty();
+    updateReviewUi();
+    clearBusyStatus(busy);
+    setStatus(
+      `${pending.length} page${pending.length === 1 ? "" : "s"} resolved`,
+      "success"
+    );
+  } catch (error) {
+    clearBusyStatus(busy);
+    setStatus(error.message, "error");
   }
 }
 
 async function setReviewStatus(page, status, silent = false) {
   try {
-    const entry = await api("PUT", `/api/page/${page}/review`, { status });
+    const entry = await api("PUT", `/api/page/${page}/review`, {
+      status,
+      record: !silent,
+    });
     const index = state.review.findIndex((item) => item.page === page);
     if (index >= 0) {
       state.review[index] = entry;
@@ -656,7 +1018,10 @@ async function setReviewStatus(page, status, silent = false) {
     }
     if (state.page && state.current === page) {
       state.page.review = entry.status;
+      if (entry.history) setHistory(entry.history);
+      renderFindings();
     }
+    if (!silent) markDirty();
     updateReviewUi();
   } catch (error) {
     if (!silent) setStatus(error.message, "error");
@@ -668,10 +1033,34 @@ function closeSidebar() {
   writeInspectorOpen(false);
 }
 
+/// The next pending page in queue order after the current one, wrapping.
 function nextUnresolved() {
-  const pages = unresolvedReviews().map((entry) => entry.page);
-  if (pages.length === 0) return null;
-  return pages.find((page) => page > state.current) ?? pages[0];
+  if (unresolvedReviews().length === 0) return null;
+  const at = state.review.findIndex((entry) => entry.page === state.current);
+  if (at < 0) {
+    return state.review.find((entry) => entry.status !== "resolved").page;
+  }
+  for (let step = 1; step <= state.review.length; step += 1) {
+    const entry = state.review[(at + step) % state.review.length];
+    if (entry.status !== "resolved") return entry.page;
+  }
+  return null;
+}
+
+/// The pending page before the current one in queue order, wrapping.
+function previousUnresolved() {
+  if (unresolvedReviews().length === 0) return null;
+  const at = state.review.findIndex((entry) => entry.page === state.current);
+  if (at < 0) {
+    const pending = state.review.filter((entry) => entry.status !== "resolved");
+    return pending[pending.length - 1].page;
+  }
+  for (let step = 1; step <= state.review.length; step += 1) {
+    const entry =
+      state.review[(at - step + state.review.length) % state.review.length];
+    if (entry.status !== "resolved") return entry.page;
+  }
+  return null;
 }
 
 function updateSplitAction() {
@@ -691,8 +1080,8 @@ function updateSplitAction() {
   button.classList.toggle("next", !pendingHere);
   button.innerHTML = pendingHere ? CHECK_ICON : NEXT_ICON;
   button.title = pendingHere
-    ? "Resolve and go to the next finding"
-    : "Go to the next finding";
+    ? "Resolve and go to the next finding (Cmd Enter)"
+    : "Go to the next finding (Cmd Enter)";
   button.setAttribute("aria-label", button.title);
 }
 
@@ -732,7 +1121,7 @@ async function selectPage(index) {
     $("kind").textContent = entry.kind;
 
     if (!state.meta.read_only || (state.meta.editor && entry.ready !== false)) {
-      state.page = await api("GET", `/api/page/${index}`);
+      adoptPage(await api("GET", `/api/page/${index}`));
       renderText();
     } else {
       state.page = null;
@@ -892,11 +1281,91 @@ function markDirty() {
   if (!state.meta?.bundle && state.meta?.project) return;
   state.dirty = true;
   $("save-project").classList.add("dirty");
+  syncNativeDirty(true);
 }
 
 function clearDirty() {
   state.dirty = false;
   $("save-project").classList.remove("dirty");
+  syncNativeDirty(false);
+}
+
+/// Mirrors the dirty dot into the desktop shell, which intercepts the window
+/// close and asks the page to decide.
+function syncNativeDirty(dirty) {
+  const invoke = s2eTauriInvoke();
+  if (!invoke) return;
+  invoke("set_dirty", { dirty }).catch(() => {});
+}
+
+/// The desktop window wants to close. Offer to write the bundle first; the shell
+/// waits for `close_now` or keeps the window open.
+async function closeWithGuard() {
+  if (!state.dirty) {
+    await closeWindow();
+    return;
+  }
+  const answer = await appChoose(
+    "This session has changes that are not in a bundle yet. Save before closing?",
+    { ok: "Save and close", alt: "Close without saving", danger: false }
+  );
+  if (answer === "cancel") return;
+  if (answer === "alt") {
+    await closeWindow();
+    return;
+  }
+  await saveProject();
+  if (!state.dirty) await closeWindow();
+}
+
+async function closeWindow() {
+  const invoke = s2eTauriInvoke();
+  if (!invoke) return;
+  try {
+    await invoke("close_now");
+  } catch (error) {
+    setStatus(String(error), "error");
+  }
+}
+
+/// Adopts a page payload (from a GET or an edit response) and refreshes what
+/// the undo and redo controls can do.
+function adoptPage(value) {
+  state.page = value;
+  syncHistory(value);
+  return value;
+}
+
+function syncHistory(page) {
+  setHistory(page?.history);
+}
+
+function setHistory(counts) {
+  state.history = { undo: counts?.undo || 0, redo: counts?.redo || 0 };
+  $("undo").disabled = !editing() || state.history.undo === 0;
+  $("redo").disabled = !editing() || state.history.redo === 0;
+}
+
+async function stepHistory(forward) {
+  if (!editing() || !state.page) return;
+  const busy = setBusyStatus(forward ? "redoing…" : "undoing…");
+  try {
+    const path = forward ? "redo" : "undo";
+    const value = await api("POST", `/api/page/${state.current}/${path}`);
+    adoptPage(value);
+    state.selectedId = null;
+    state.selectedText = null;
+    renderOverlays();
+    renderText();
+    renderPreview();
+    await loadReview();
+    markDirty();
+    clearBusyStatus(busy);
+    setStatus(forward ? "redone" : "undone", "success");
+  } catch (error) {
+    clearBusyStatus(busy);
+    setStatus(error.message, "error");
+  }
 }
 
 /// Pixels per CSS inch the browser assumes when the display is unknown.
@@ -1028,6 +1497,10 @@ function syncModeLinks() {
 }
 
 function jump(pageNumber) {
+  if (!Number.isInteger(pageNumber) || pageNumber < 1) {
+    $("page-input").value = (state.current ?? 0) + 1;
+    return;
+  }
   const index = pageNumber - 1;
   const known = state.meta.pages.some((page) => page.page === index);
   if (known) {
@@ -1042,7 +1515,171 @@ function setMode(mode) {
   $("mode-select").classList.toggle("active", mode === "select");
   $("mode-add").classList.toggle("active", mode === "add");
   $("mode-figure").classList.toggle("active", mode === "figure");
-  document.body.classList.toggle("adding", mode !== "select");
+  $("mode-text").classList.toggle("active", mode === "text");
+  document.body.classList.toggle(
+    "adding",
+    mode === "add" || mode === "figure" || mode === "text"
+  );
+  renderSelection();
+}
+
+/// The region or text block the inspector acts on; a region wins when both
+/// fields somehow agree.
+function selectedItem() {
+  if (state.selectedId !== null) return { kind: "region", id: state.selectedId };
+  if (state.selectedText !== null) return { kind: "text", id: state.selectedText };
+  return null;
+}
+
+function findRegion(id) {
+  return state.page?.regions.find((region) => region.id === id) || null;
+}
+
+function findTextBlock(id) {
+  return state.page?.text.find((block) => block.id === id) || null;
+}
+
+function clearSelection() {
+  state.selectedId = null;
+  state.selectedText = null;
+  applySelection();
+}
+
+/// Repaints the selected state on the page, the flow list and the inspector
+/// without rebuilding them, so a click never interrupts an edit in progress.
+function applySelection() {
+  document.querySelectorAll(".region").forEach((element) => {
+    element.classList.toggle(
+      "selected",
+      state.selectedId !== null && Number(element.dataset.id) === state.selectedId
+    );
+  });
+  document.querySelectorAll("#overlay .text").forEach((element) => {
+    element.classList.toggle(
+      "selected",
+      state.selectedText !== null &&
+        Number(element.dataset.textId) === state.selectedText
+    );
+  });
+  document.querySelectorAll("#text .flow-row").forEach((row) => {
+    const selected =
+      row.dataset.flowKind === "region"
+        ? state.selectedId !== null &&
+          Number(row.dataset.flowId) === state.selectedId
+        : state.selectedText !== null &&
+          Number(row.dataset.textId) === state.selectedText;
+    row.classList.toggle("selected", selected);
+  });
+  renderSelection();
+}
+
+function selectionButton(label, title, action, disabled) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.title = title;
+  button.disabled = Boolean(disabled);
+  button.onclick = action;
+  return button;
+}
+
+function renderSelection() {
+  const box = $("selection");
+  if (!box) return;
+  box.innerHTML = "";
+  const item = selectedItem();
+  const visible = editing() && state.insTab === "text" && item !== null;
+  box.hidden = !visible;
+  if (!visible) return;
+
+  const region = item.kind === "region" ? findRegion(item.id) : null;
+  const block = item.kind === "text" ? findTextBlock(item.id) : null;
+  if (!region && !block) {
+    box.hidden = true;
+    return;
+  }
+
+  const title = document.createElement("div");
+  title.className = "selection-title";
+  if (region) {
+    const kind = region.kind === "figure" ? "Figure" : "Score";
+    const width = Math.round(region.rect.x1 - region.rect.x0);
+    const height = Math.round(region.rect.y1 - region.rect.y0);
+    title.textContent = `${kind} region #${region.id} · ${width} × ${height} pt`;
+  } else {
+    title.textContent = `Text block #${block.id} · ${block.kind}`;
+  }
+  box.append(title);
+
+  if (block) {
+    const text = document.createElement("p");
+    text.className = "selection-text";
+    text.textContent = block.text;
+    box.append(text);
+  }
+  if (region?.caption) {
+    const caption = document.createElement("p");
+    caption.className = "selection-text";
+    caption.textContent = `Caption: ${region.caption}`;
+    box.append(caption);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "selection-actions";
+  if (region) {
+    const other = region.kind === "figure" ? "score" : "figure";
+    actions.append(
+      selectionButton(
+        other === "figure" ? "As figure" : "As score",
+        "A figure owns every block it touches; a score only the blocks it holds",
+        () => runEdit({ op: "region", id: region.id, kind: other })
+      ),
+      selectionButton(
+        "As text",
+        "Remove the crop and return the text it absorbed to the page",
+        () => runEdit({ op: "region", id: region.id, kind: null })
+      )
+    );
+  } else {
+    actions.append(
+      selectionButton(
+        "As figure",
+        "Turn the block into a figure: its pixels, not its text, go into the book",
+        () => runEdit({ op: "figure", block: block.id })
+      )
+    );
+  }
+  box.append(actions);
+
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent =
+    "The Text tool groups the text inside a box and splits what the box cuts.";
+  box.append(hint);
+}
+
+/// Applies one structural edit and adopts the page the server returns, with
+/// the item it says to keep selected.
+async function runEdit(edit) {
+  const busy = setBusyStatus("saving…");
+  try {
+    const value = await api("POST", `/api/page/${state.current}/edit`, edit);
+    const focus = value.focus;
+    delete value.focus;
+    adoptPage(value);
+    state.selectedId = focus?.kind === "region" ? focus.id : null;
+    state.selectedText = focus?.kind === "text" ? focus.id : null;
+    renderOverlays();
+    renderText();
+    renderPreview();
+    markDirty();
+    clearBusyStatus(busy);
+    setStatus("saved", "success");
+  } catch (error) {
+    clearBusyStatus(busy);
+    setStatus(error.message, "error");
+    await reloadPage();
+  }
 }
 
 function styleBox(element, rect) {
@@ -1067,8 +1704,10 @@ function renderOverlays() {
   }
   state.page.text.forEach((block, index) => {
     const element = document.createElement("div");
-    element.className = "text";
+    element.className =
+      "text" + (block.id === state.selectedText ? " selected" : "");
     element.dataset.block = index;
+    element.dataset.textId = block.id;
     element.title = `${block.kind}: ${block.text}`;
     styleBox(element, block.rect);
     overlay.append(element);
@@ -1093,6 +1732,10 @@ function buildRegion(region) {
   element.addEventListener("mouseleave", () => setHoveredRegion(region.id, false));
 
   element.addEventListener("pointerdown", (event) => {
+    if (state.mode === "text") {
+      startTextBox(event);
+      return;
+    }
     if (event.target.classList.contains("handle")) return;
     event.stopPropagation();
     selectRegion(region.id);
@@ -1210,11 +1853,117 @@ function startRotate(event, region, element) {
   window.addEventListener("pointerup", onUp);
 }
 
+/// Text mode: drag a box and ask the server to recover what is written there.
+function startTextBox(event) {
+  if (!state.page || state.meta.read_only) return;
+  const start = point(event);
+  event.preventDefault();
+  event.stopPropagation();
+
+  const preview = document.createElement("div");
+  preview.className = "text-box-preview";
+  $("overlay").append(preview);
+  const [pageWidth, pageHeight] = state.page.size;
+  const corner = { x: start.x, y: start.y };
+  const draw = () => {
+    const x0 = Math.min(start.x, corner.x);
+    const y0 = Math.min(start.y, corner.y);
+    const x1 = Math.max(start.x, corner.x);
+    const y1 = Math.max(start.y, corner.y);
+    preview.style.left = `${(x0 / pageWidth) * 100}%`;
+    preview.style.top = `${(y0 / pageHeight) * 100}%`;
+    preview.style.width = `${((x1 - x0) / pageWidth) * 100}%`;
+    preview.style.height = `${((y1 - y0) / pageHeight) * 100}%`;
+  };
+  draw();
+
+  const onMove = (moveEvent) => {
+    const at = point(moveEvent);
+    corner.x = at.x;
+    corner.y = at.y;
+    draw();
+  };
+  const onUp = async () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    preview.remove();
+    const box = {
+      x0: Math.min(start.x, corner.x),
+      y0: Math.min(start.y, corner.y),
+      x1: Math.max(start.x, corner.x),
+      y1: Math.max(start.y, corner.y),
+    };
+    if (box.x1 - box.x0 < 8 || box.y1 - box.y0 < 8) {
+      setStatus("the box is too small", "error");
+      return;
+    }
+    await recoverTextBox(box);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
+async function recoverTextBox(rect) {
+  const busy = setBusyStatus("reading the box…");
+  try {
+    const value = await api("POST", `/api/page/${state.current}/text-box`, { rect });
+    const focus = value.focus || null;
+    const merged = value.merged || 0;
+    const split = value.split || 0;
+    const empty = Boolean(value.empty);
+    const absorbed = value.absorbed_count || 0;
+    delete value.focus;
+    delete value.merged;
+    delete value.split;
+    delete value.empty;
+    delete value.absorbed_count;
+    adoptPage(value);
+    state.selectedId = null;
+    state.selectedText = null;
+    renderOverlays();
+    renderText();
+    renderPreview();
+    markDirty();
+    clearBusyStatus(busy);
+
+    if (!focus) {
+      setStatus(
+        absorbed > 0 ? "absorbed into the crop" : "nothing recognised",
+        "info"
+      );
+      return;
+    }
+    if (empty) {
+      setStatus("nothing recognised: empty block created", "info");
+    } else if (merged > 0 || split > 0) {
+      const parts = [];
+      if (merged > 0) parts.push(`${merged} merged`);
+      if (split > 0) parts.push(`${split} split`);
+      setStatus(`text grouped: ${parts.join(", ")}`, "success");
+    } else {
+      setStatus("text recovered", "success");
+    }
+    if (absorbed > 0) {
+      const plural = absorbed === 1 ? "" : "s";
+      setStatus(`${absorbed} block${plural} absorbed into the crop`, "info");
+    }
+  } catch (error) {
+    clearBusyStatus(busy);
+    setStatus(error.message, "error");
+    await reloadPage();
+  }
+}
+
 function selectRegion(id) {
   state.selectedId = id;
-  document.querySelectorAll(".region").forEach((element) => {
-    element.classList.toggle("selected", Number(element.dataset.id) === id);
-  });
+  state.selectedText = null;
+  applySelection();
+}
+
+function selectText(id) {
+  state.selectedId = null;
+  state.selectedText = id;
+  applySelection();
 }
 
 function point(event) {
@@ -1260,7 +2009,14 @@ function startDrag(event, region, mode, element, isNew) {
     const dy = current.y - start.y;
     const rect = { ...original };
 
-    if (mode === "move") {
+    if (isNew) {
+      // A new region grows from the press point in any direction: the two
+      // corners are the press and the pointer, not a fixed south-east handle.
+      rect.x0 = Math.min(original.x0, current.x);
+      rect.y0 = Math.min(original.y0, current.y);
+      rect.x1 = Math.max(original.x0, current.x);
+      rect.y1 = Math.max(original.y0, current.y);
+    } else if (mode === "move") {
       rect.x0 = clamp(original.x0 + dx, 0, width - 4);
       rect.y0 = clamp(original.y0 + dy, 0, height - 4);
       rect.x1 = clamp(original.x1 + dx, rect.x0 + 4, width);
@@ -1329,15 +2085,17 @@ async function saveRegions() {
     const adding = state.selectedId === 0;
     await api("PUT", `/api/page/${state.current}/regions`, state.page.regions);
     // The server re-absorbs the text a figure covers, so reload the page.
-    state.page = await api("GET", `/api/page/${state.current}`);
+    adoptPage(await api("GET", `/api/page/${state.current}`));
     if (adding && state.page.regions.length) {
       state.selectedId = state.page.regions[state.page.regions.length - 1].id;
     } else if (!state.page.regions.some((region) => region.id === state.selectedId)) {
       state.selectedId = null;
     }
+    state.selectedText = null;
     renderOverlays();
     renderText();
     renderPreview();
+    markDirty();
     clearBusyStatus(busy);
     setStatus("saved", "success");
   } catch (error) {
@@ -1349,8 +2107,9 @@ async function saveRegions() {
 
 async function reloadPage() {
   try {
-    state.page = await api("GET", `/api/page/${state.current}`);
+    adoptPage(await api("GET", `/api/page/${state.current}`));
     state.selectedId = null;
+    state.selectedText = null;
     renderOverlays();
     renderText();
     renderPreview();
@@ -1361,9 +2120,7 @@ async function reloadPage() {
 
 async function deleteSelected() {
   if (state.selectedId === null || state.selectedId === 0) return;
-  state.page.regions = state.page.regions.filter((region) => region.id !== state.selectedId);
-  state.selectedId = null;
-  await saveRegions();
+  await runEdit({ op: "region", id: state.selectedId, kind: null });
 }
 
 function renderText() {
@@ -1386,6 +2143,7 @@ function renderText() {
     const row = document.createElement("div");
     row.className = "text-block flow-row";
     row.dataset.block = index;
+    row.dataset.textId = block.id;
     row.dataset.flowKind = "text";
     row.dataset.flowId = flowId;
     row.dataset.blockKind = block.kind;
@@ -1393,7 +2151,7 @@ function renderText() {
     const kind = document.createElement("span");
     kind.className = "kind flow-handle";
     kind.textContent = block.kind;
-    kind.title = "Drag to reorder";
+    kind.title = "Click to change the kind; drag to reorder";
 
     const value = document.createElement("div");
     value.className = "text-value";
@@ -1402,7 +2160,10 @@ function renderText() {
       value.contentEditable = "true";
       value.spellcheck = false;
       value.dataset.index = index;
-      value.addEventListener("focus", () => value.classList.add("editing"));
+      value.addEventListener("focus", () => {
+        value.classList.add("editing");
+        selectText(block.id);
+      });
       value.addEventListener("blur", () => {
         value.classList.remove("editing");
         saveText(index, value.textContent);
@@ -1412,6 +2173,9 @@ function renderText() {
     row.append(kind, value);
     row.addEventListener("mouseenter", () => setHovered(index));
     row.addEventListener("mouseleave", () => setHovered(null));
+    if (!state.meta.read_only) {
+      row.addEventListener("click", () => selectText(block.id));
+    }
     attachFlowHandle(row, kind);
     return row;
   };
@@ -1433,6 +2197,9 @@ function renderText() {
     row.append(kind);
     row.addEventListener("mouseenter", () => setHoveredRegion(region.id, true));
     row.addEventListener("mouseleave", () => setHoveredRegion(region.id, false));
+    if (!state.meta.read_only) {
+      row.addEventListener("click", () => selectRegion(region.id));
+    }
     attachFlowHandle(row, kind);
     return row;
   };
@@ -1441,7 +2208,7 @@ function renderText() {
     const hint = document.createElement("p");
     hint.className = "hint";
     hint.textContent =
-      "Click a text to edit it; drag a kind name to reorder the page.";
+      "Click an item to select it, then reclassify it above. Drag a kind name to reorder the page.";
     box.append(hint);
   }
 
@@ -1498,6 +2265,45 @@ function renderText() {
   }
 
   applyRowStacking();
+  applySelection();
+  renderFindings();
+}
+
+/// Shows what the page under review is flagged for, in edit mode. The panel is
+/// the page-level copy of the review row: same labels, same details.
+function renderFindings() {
+  const box = $("page-findings");
+  if (!box) return;
+  box.innerHTML = "";
+  const page = state.page;
+  if (!editing() || !page || !page.findings || page.findings.length === 0) {
+    box.hidden = true;
+    return;
+  }
+
+  const title = document.createElement("div");
+  title.className = "page-findings-title";
+  const status = page.review === "resolved" ? "resolved" : "needs a look";
+  title.textContent =
+    page.findings.length === 1
+      ? `This page: 1 finding · ${status}`
+      : `This page: ${page.findings.length} findings · ${status}`;
+  box.append(title);
+
+  const list = document.createElement("ul");
+  for (const finding of page.findings) {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.className = "finding-kind";
+    label.textContent = findingLabel(finding.kind);
+    const detail = document.createElement("span");
+    detail.className = "finding-detail";
+    detail.textContent = ` — ${finding.detail}`;
+    item.append(label, detail);
+    list.append(item);
+  }
+  box.append(list);
+  box.hidden = false;
 }
 
 function applyRowStacking() {
@@ -1518,6 +2324,84 @@ function applyRowStacking() {
 function attachFlowHandle(row, handle) {
   if (state.meta.read_only) return;
   handle.addEventListener("pointerdown", (event) => startFlowRowDrag(event, row));
+}
+
+const BLOCK_KINDS = [
+  ["prose", "Prose"],
+  ["heading", "Heading"],
+  ["subheading", "Subheading"],
+  ["list_item", "List item"],
+  ["note", "Note"],
+  ["running_header", "Running header"],
+  ["caption", "Caption"],
+  ["footnote", "Footnote"],
+];
+
+let closeKindMenu = () => {};
+
+/// A short click on a text row's kind opens a menu that changes the block's
+/// kind. Dragging the same handle still reorders the flow.
+function openKindMenu(row) {
+  closeKindMenu();
+  const blockId = Number(row.dataset.flowId);
+  const block = state.page?.text.find((item) => item.id === blockId);
+  if (!block) return;
+
+  const menu = document.createElement("div");
+  menu.className = "kind-menu";
+  for (const [kind, label] of BLOCK_KINDS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.classList.toggle("active", kind === block.kind);
+    button.onclick = () => {
+      closeKindMenu();
+      if (kind !== block.kind) {
+        runEdit({ op: "set_kind", block: blockId, kind });
+      }
+    };
+    menu.append(button);
+  }
+  document.body.append(menu);
+
+  const anchor = row.querySelector(".kind") || row;
+  const at = anchor.getBoundingClientRect();
+  menu.style.left = `${Math.max(
+    8,
+    Math.min(at.left, window.innerWidth - menu.offsetWidth - 8)
+  )}px`;
+  menu.style.top = `${Math.max(
+    8,
+    Math.min(at.bottom + 4, window.innerHeight - menu.offsetHeight - 8)
+  )}px`;
+
+  const outside = (event) => {
+    if (!menu.contains(event.target)) closeKindMenu();
+  };
+  const onKey = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeKindMenu();
+    }
+  };
+  const close = () => {
+    menu.remove();
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("resize", close);
+    window.removeEventListener("scroll", close, true);
+    if (closeKindMenu === close) closeKindMenu = () => {};
+  };
+  // The press that opened the menu is still bubbling; listen for the next one
+  // only after it ends, or the menu closes itself.
+  setTimeout(() => {
+    if (!menu.isConnected) return;
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", onKey, true);
+  }, 0);
+  window.addEventListener("resize", close);
+  window.addEventListener("scroll", close, true);
+  closeKindMenu = close;
 }
 
 function flowRows() {
@@ -1545,6 +2429,8 @@ let flowDrag = null;
 function startFlowRowDrag(event, row) {
   if (event.button !== 0 || state.meta.read_only || flowDrag) return;
   event.preventDefault();
+  const origin = { x: event.clientX, y: event.clientY };
+  let moved = false;
 
   const rows = flowRows();
   const index = rows.findIndex((candidate) => candidate.row === row);
@@ -1592,6 +2478,13 @@ function startFlowRowDrag(event, row) {
   let insertAt = null;
 
   const move = (moveEvent) => {
+    if (
+      Math.abs(moveEvent.clientX - origin.x) +
+        Math.abs(moveEvent.clientY - origin.y) >
+      5
+    ) {
+      moved = true;
+    }
     ghost.style.left = `${moveEvent.clientX + 12}px`;
     ghost.style.top = `${moveEvent.clientY + 12}px`;
     let next = remainingRows.length;
@@ -1637,6 +2530,12 @@ function startFlowRowDrag(event, row) {
   };
 
   const finish = async () => {
+    if (!moved) {
+      // A click on the handle, not a drag: open the kind menu for the block.
+      cleanup();
+      if (kind === "text") openKindMenu(row);
+      return;
+    }
     if (insertAt === null || insertAt === originalInsert) {
       cleanup();
       return;
@@ -1659,6 +2558,7 @@ async function saveFlow(refs) {
   try {
     await api("PUT", `/api/page/${state.current}/flow`, { flow: refs });
     await reloadPage();
+    markDirty();
   } catch (error) {
     setStatus(error.message, "error");
     await reloadPage();
@@ -1682,7 +2582,9 @@ function setHoveredRegion(id, on) {
 function selectRegionFromPreview(id) {
   if (state.meta.read_only) return;
   state.selectedId = id;
+  state.selectedText = null;
   renderOverlays();
+  applySelection();
   const region = document.querySelector(`.region[data-id="${id}"]`);
   if (region) {
     region.classList.add("pulse");
@@ -1914,6 +2816,7 @@ function focusBlock(index) {
   if (state.meta.read_only || !state.page?.text[index]) return;
   toggleSidebar(true);
   showTab("text");
+  selectText(state.page.text[index].id);
   const row = document.querySelector(`#text .text-block[data-block="${index}"]`);
   if (!row) return;
 
@@ -1955,7 +2858,7 @@ async function saveText(index, text) {
       `/api/page/${state.current}/text`,
       state.page.text.map((item) => item.text)
     );
-    state.page = page;
+    adoptPage(page);
     renderPreview();
     markDirty();
     setStatus("text saved", "success");
@@ -1972,6 +2875,7 @@ function fillSettings(settings) {
   $("setting-dpi").value = settings.dpi;
   $("setting-screen").value = settings.screen_px_height;
   $("setting-color").value = settings.color_mode || "grayscale";
+  $("setting-language").value = settings.language || "es";
   if (settings.text) {
     const round = (value) => Number(value.toFixed(2));
     $("setting-line-height").value = round(settings.text.line_height);
@@ -2000,6 +2904,7 @@ function settingsFromForm() {
     dpi: Number($("setting-dpi").value),
     screen_px_height: Number($("setting-screen").value),
     color_mode: $("setting-color").value,
+    language: $("setting-language").value.trim(),
     text: {
       line_height: Number($("setting-line-height").value),
       ...Object.fromEntries(
@@ -2070,27 +2975,41 @@ async function saveSettings(persist = false) {
   }
 }
 
-function appConfirm(message) {
+/// Asks the user to choose. `ok` and `alt` are the action labels; `alt` is
+/// hidden unless given. Resolves to "ok", "alt" or "cancel".
+function appChoose(message, { ok = "Continue", alt = null, danger = true } = {}) {
   return new Promise((resolve) => {
     const box = $("confirm");
     $("confirm-message").textContent = message;
+    $("confirm-ok").textContent = ok;
+    $("confirm-ok").className = danger ? "danger" : "";
+    const alternative = $("confirm-alt");
+    alternative.hidden = !alt;
+    alternative.textContent = alt || "";
+    alternative.className = danger ? "danger" : "";
     box.hidden = false;
     $("confirm-cancel").focus();
     const finish = (value) => {
       box.hidden = true;
       $("confirm-ok").onclick = null;
+      alternative.onclick = null;
       $("confirm-cancel").onclick = null;
       window.removeEventListener("keydown", onKey);
       resolve(value);
     };
     const onKey = (event) => {
-      if (event.key === "Escape") finish(false);
-      if (event.key === "Enter") finish(true);
+      if (event.key === "Escape") finish("cancel");
+      if (event.key === "Enter") finish("ok");
     };
-    $("confirm-ok").onclick = () => finish(true);
-    $("confirm-cancel").onclick = () => finish(false);
+    $("confirm-ok").onclick = () => finish("ok");
+    alternative.onclick = () => finish("alt");
+    $("confirm-cancel").onclick = () => finish("cancel");
     window.addEventListener("keydown", onKey);
   });
+}
+
+function appConfirm(message) {
+  return appChoose(message).then((answer) => answer === "ok");
 }
 
 async function redetect() {

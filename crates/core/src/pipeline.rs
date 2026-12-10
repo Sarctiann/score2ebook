@@ -105,10 +105,7 @@ pub fn detect_pages(
 }
 
 /// A document with every selected page in place but nothing detected yet.
-pub fn skeleton_document(
-    pdf: &PdfDoc,
-    selection: Option<&PageSelection>,
-) -> Result<Document> {
+pub fn skeleton_document(pdf: &PdfDoc, selection: Option<&PageSelection>) -> Result<Document> {
     if let Some(selection) = selection {
         selection.validate(pdf.page_count()? as u32)?;
     }
@@ -285,8 +282,8 @@ pub fn detect_pages_streaming(
                 system_ids: Vec::new(),
                 caption: None,
                 source: RegionSource::Auto,
-                            angle_deg: None,
-};
+                angle_deg: None,
+            };
             let mut blocks = std::mem::take(&mut page_model.text);
             blocks.extend(std::mem::take(&mut page_model.absorbed));
             let (kept, dropped) = absorb(blocks, std::slice::from_ref(&cover));
@@ -324,17 +321,12 @@ pub fn detect_pages_streaming(
                 .retain(|finding| finding.kind != crate::model::FindingKind::PossibleFigure);
         }
     }
-    image_fallbacks(
-        &mut pages,
-        &filled_fractions,
-        front_matter_end.unwrap_or(0),
-    );
+    image_fallbacks(&mut pages, &filled_fractions, front_matter_end.unwrap_or(0));
     let outline = pdf.outline_marks()?;
     let chapters = if outline.is_empty() {
         crate::chapters::marks(&pages)
     } else {
-        let indices: std::collections::HashSet<u32> =
-            pages.iter().map(|page| page.index).collect();
+        let indices: std::collections::HashSet<u32> = pages.iter().map(|page| page.index).collect();
         outline
             .into_iter()
             .filter(|(page, _)| indices.contains(page))
@@ -390,8 +382,8 @@ fn image_fallbacks(pages: &mut [ModelPage], filled: &[f32], start: usize) {
             system_ids: Vec::new(),
             caption: None,
             source: RegionSource::Auto,
-                    angle_deg: None,
-};
+            angle_deg: None,
+        };
         let mut blocks = std::mem::take(&mut page.text);
         blocks.extend(std::mem::take(&mut page.absorbed));
         let (kept, dropped) = absorb(blocks, std::slice::from_ref(&figure));
@@ -606,7 +598,7 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
     Ok(crops)
 }
 
-pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
+pub fn build_epub(doc: &Document, crops: &[(u32, Image)], language: &str) -> Result<EpubBook> {
     let expected: usize = doc.pages.iter().map(|page| page.regions.len()).sum();
     if expected != crops.len() {
         anyhow::bail!(
@@ -698,15 +690,10 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
                         .find(|(id, _)| *id == crop_id)
                         .ok_or_else(|| anyhow::anyhow!("missing crop for region {crop_id}"))?;
                     let png = image.encode_png()?;
-                    let alt = if figure.kind == RegionKind::Figure {
-                        "Figura"
-                    } else {
-                        "Sistema musical"
-                    };
                     current.items.push(ChapterItem::Image {
                         id: format!("r{crop_id}"),
                         png,
-                        alt: alt.to_owned(),
+                        alt: figure_alt(figure, language),
                         page: page.index,
                     });
                 }
@@ -722,9 +709,43 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Image)]) -> Result<EpubBook> {
     Ok(EpubBook {
         title: doc.meta.title.clone(),
         author: doc.meta.author.clone(),
+        language: language.to_owned(),
         chapters,
         style: crate::epub::style_sheet(&crate::project::TextStyle::default()),
     })
+}
+
+/// Alt text for one crop: the caption when the region has one, otherwise a
+/// plain label in the book's language. An image without alt text is invisible
+/// to a screen reader, so the fallback is never empty. Languages other than
+/// Spanish fall back to English labels.
+pub fn figure_alt(region: &Region, language: &str) -> String {
+    if let Some(caption) = region
+        .caption
+        .as_deref()
+        .map(str::trim)
+        .filter(|caption| !caption.is_empty())
+    {
+        return caption.to_owned();
+    }
+    let spanish = language.to_ascii_lowercase().starts_with("es");
+    match region.kind {
+        RegionKind::Figure => {
+            if spanish {
+                "Figura"
+            } else {
+                "Figure"
+            }
+        }
+        RegionKind::Score => {
+            if spanish {
+                "Sistema musical"
+            } else {
+                "Music staff"
+            }
+        }
+    }
+    .to_owned()
 }
 
 pub fn cbz_pages(doc: &Document, crops: &[(u32, Image)]) -> Result<Vec<(String, Vec<u8>)>> {

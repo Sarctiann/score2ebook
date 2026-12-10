@@ -12,6 +12,8 @@ use zip::{CompressionMethod, ZipWriter};
 pub struct EpubBook {
     pub title: String,
     pub author: Option<String>,
+    /// BCP-47 tag: the package's `dc:language` and every document's `xml:lang`.
+    pub language: String,
     pub chapters: Vec<Chapter>,
     /// The stylesheet written into the archive.
     pub style: String,
@@ -114,7 +116,7 @@ pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
 
     for (index, chapter) in book.chapters.iter().enumerate() {
         zip.start_file(format!("OEBPS/text/ch{}.xhtml", index + 1), deflated)?;
-        zip.write_all(chapter_xhtml(chapter).as_bytes())?;
+        zip.write_all(chapter_xhtml(chapter, &book.language).as_bytes())?;
 
         for item in &chapter.items {
             if let ChapterItem::Image { id, png, .. } = item {
@@ -219,7 +221,7 @@ fn content_opf(book: &EpubBook) -> String {
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
     <dc:identifier id="bookid">urn:score2ebook:{}</dc:identifier>
     <dc:title>{}</dc:title>
-    <dc:language>es</dc:language>
+    <dc:language>{}</dc:language>
     <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>
 {}  </metadata>
   <manifest>
@@ -230,6 +232,7 @@ fn content_opf(book: &EpubBook) -> String {
 "#,
         escape(&book.title),
         escape(&book.title),
+        escape(&book.language),
         creator,
         manifest,
         spine
@@ -248,7 +251,7 @@ fn nav_xhtml(book: &EpubBook) -> String {
 
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="es">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="{}">
   <head><title>{}</title></head>
   <body>
     <nav epub:type="toc" id="toc">
@@ -259,13 +262,14 @@ fn nav_xhtml(book: &EpubBook) -> String {
   </body>
 </html>
 "#,
+        escape(&book.language),
         escape(&book.title),
         escape(&book.title),
         items
     )
 }
 
-pub fn chapter_xhtml(chapter: &Chapter) -> String {
+pub fn chapter_xhtml(chapter: &Chapter, language: &str) -> String {
     let mut body = String::new();
     let mut anchored: Option<u32> = None;
     let mut in_list = false;
@@ -342,7 +346,7 @@ pub fn chapter_xhtml(chapter: &Chapter) -> String {
 
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml" lang="es">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="{}">
   <head>
     <title>{}</title>
     <link rel="stylesheet" type="text/css" href="../style.css"/>
@@ -351,6 +355,7 @@ pub fn chapter_xhtml(chapter: &Chapter) -> String {
 {}  </body>
 </html>
 "#,
+        escape(language),
         escape(&chapter.title),
         body
     )

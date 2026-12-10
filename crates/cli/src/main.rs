@@ -334,7 +334,7 @@ fn convert(
     let crops = render_all(&doc, &document, &options)?;
 
     if matches!(format, Format::Epub | Format::Both) {
-        let mut book = build_epub(&document, &crops)?;
+        let mut book = build_epub(&document, &crops, &settings.language)?;
         book.style = score2ebook_core::epub::style_sheet(&settings.text);
         let epub_path = if format == Format::Both {
             out.with_extension("epub")
@@ -596,7 +596,11 @@ fn preview(
     score2ebook_core::project::fill_metadata(&mut document, &input_path);
 
     let crops = render_all(&pdf, &document, &options)?;
-    let book = build_epub(&document, &crops)?;
+    let language = extracted
+        .as_ref()
+        .map(|(_, _, project)| project.settings.language.clone())
+        .unwrap_or_else(|| score2ebook_core::project::Settings::load_default().language);
+    let book = build_epub(&document, &crops, &language)?;
     let ui = extracted
         .as_ref()
         .map(|(_, _, project)| project.ui.clone())

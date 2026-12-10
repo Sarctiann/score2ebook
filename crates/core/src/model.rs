@@ -192,6 +192,9 @@ pub enum FindingKind {
     AngleSpread,
     /// A scanned block that starts lowercase next to a taller glyph.
     MissingDropCap,
+    /// Text that cannot be read: a block mostly of private-use or unmapped
+    /// characters, or a scanned page whose OCR found almost nothing.
+    IllegibleText,
 }
 
 /// Why a page needs a human decision.

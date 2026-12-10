@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::model::{ColorMode, Document};
+use crate::model::{ColorMode, Document, Page};
 use crate::pipeline::Options;
 
 pub const PROJECT_VERSION: u32 = 1;
@@ -164,6 +164,9 @@ pub struct Settings {
     pub dpi: f32,
     pub screen_px_height: u32,
     pub color_mode: ColorMode,
+    /// BCP-47 tag written as the book's `dc:language` and as `xml:lang` on its
+    /// documents. A project setting because it is book metadata the user knows.
+    pub language: String,
     pub text: TextStyle,
 }
 
@@ -174,6 +177,7 @@ impl Default for Settings {
             dpi: 300.0,
             screen_px_height: 1872,
             color_mode: ColorMode::Grayscale,
+            language: "es".to_owned(),
             text: TextStyle::default(),
         }
     }
@@ -247,6 +251,64 @@ impl Project {
         let mut project: Project = serde_json::from_value(value)?;
         normalize_block_ids(&mut project.doc);
         Ok(project)
+    }
+}
+
+/// How many page snapshots one page keeps. A snapshot is a `Page` clone: text
+/// blocks and rectangles, small enough that 40 steps are a few hundred
+/// kilobytes per edited page, bounded so a long review pass cannot grow the
+/// process without end.
+pub const HISTORY_LIMIT: usize = 40;
+
+/// Undo and redo for one page, as whole-page snapshots.
+///
+/// A snapshot is taken before a mutation and swapped back on undo. Storing the
+/// page rather than a per-mutation command means every edit — drag, text,
+/// reorder, reclassify, review status — is covered by construction, and the
+/// restored page cannot drift from the model. History is session state: it is
+/// not written to the project, so reopening a `.S2E` starts with an empty one.
+#[derive(Debug, Clone, Default)]
+pub struct PageHistory {
+    undo: Vec<Page>,
+    redo: Vec<Page>,
+}
+
+impl PageHistory {
+    /// Records the page as it was before a change. Any redo branch is dropped:
+    /// after a new change, the future that redo led to no longer applies.
+    pub fn record(&mut self, before: Page) {
+        self.undo.push(before);
+        if self.undo.len() > HISTORY_LIMIT {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// Swaps the current page for the previous snapshot, keeping the current
+    /// one for redo. Returns false when there is nothing to undo.
+    pub fn undo(&mut self, current: &mut Page) -> bool {
+        let Some(previous) = self.undo.pop() else {
+            return false;
+        };
+        self.redo.push(std::mem::replace(current, previous));
+        true
+    }
+
+    /// Swaps the current page for the redo snapshot, keeping it for undo.
+    pub fn redo(&mut self, current: &mut Page) -> bool {
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
+        self.undo.push(std::mem::replace(current, next));
+        true
+    }
+
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
+    pub fn redo_len(&self) -> usize {
+        self.redo.len()
     }
 }
 

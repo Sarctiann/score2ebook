@@ -246,7 +246,7 @@ impl Preview {
         match self.book.chapters.get(number.saturating_sub(1)) {
             Some(chapter) if number > 0 => Response::ok(
                 "application/xhtml+xml; charset=utf-8",
-                chapter_xhtml(chapter).into_bytes(),
+                chapter_xhtml(chapter, &self.book.language).into_bytes(),
             ),
             _ => Response::text(404, "not found"),
         }

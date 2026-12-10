@@ -1,7 +1,7 @@
 //! Text: blocks, reading order, absorption into score regions and figure
 //! anchoring.
 
-use crate::model::{BlockKind, FlowRef, Rect, Region, RegionKind, TextBlock};
+use crate::model::{BlockKind, FlowRef, Page, Rect, Region, RegionKind, TextBlock};
 use crate::pdf::Word;
 
 /// Where a figure lands relative to the prose.
@@ -371,6 +371,24 @@ pub fn absorb(blocks: Vec<TextBlock>, regions: &[Region]) -> (Vec<TextBlock>, Ve
     (kept, dropped)
 }
 
+/// Recomputes which blocks the page's regions own and puts every block back in
+/// reading order. Blocks a region covers move to `absorbed`; the rest stay in
+/// `text`. Region edits call this so a new, moved, removed or reclassified
+/// region takes effect without re-detecting the page.
+pub fn reabsorb(page: &mut Page) {
+    let mut blocks = std::mem::take(&mut page.text);
+    blocks.extend(std::mem::take(&mut page.absorbed));
+    let order = order(&blocks, &page.columns);
+    let blocks: Vec<_> = order
+        .into_iter()
+        .map(|index| blocks[index].clone())
+        .collect();
+    let (kept, dropped) = absorb(blocks, &page.regions);
+    page.text = kept;
+    page.absorbed_blocks = dropped.len() as u32;
+    page.absorbed = dropped;
+}
+
 fn belongs_to_score(block: &TextBlock, regions: &[Region]) -> bool {
     let (cx, cy) = block.rect.centre();
 
@@ -592,6 +610,25 @@ pub fn resolve_flow(
     }
 
     flow
+}
+
+/// Drops flow references to blocks and regions that no longer exist, so an
+/// edit that removes an item cannot leave the saved flow pointing at it.
+pub fn prune_flow(page: &mut Page) {
+    let Some(flow) = page.flow.take() else {
+        return;
+    };
+    let blocks: std::collections::HashSet<u32> = page.text.iter().map(|block| block.id).collect();
+    let regions: std::collections::HashSet<u32> =
+        page.regions.iter().map(|region| region.id).collect();
+    page.flow = Some(
+        flow.into_iter()
+            .filter(|reference| match reference {
+                FlowRef::Text { block } => blocks.contains(block),
+                FlowRef::Region { region } => regions.contains(region),
+            })
+            .collect(),
+    );
 }
 
 /// A decorative initial is one tall letter sitting beside the first line. Left

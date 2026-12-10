@@ -215,9 +215,7 @@ fn glyph_around(components: &[Rect], word: Rect) -> Option<Rect> {
     components
         .iter()
         .copied()
-        .max_by(|a, b| {
-            intersection_area(*a, word).total_cmp(&intersection_area(*b, word))
-        })
+        .max_by(|a, b| intersection_area(*a, word).total_cmp(&intersection_area(*b, word)))
         .filter(|component| intersection_area(*component, word) > 0.0)
 }
 
@@ -288,12 +286,7 @@ pub fn repair_drop_caps(blocks: &mut [TextBlock], raster: &Raster) {
     }
 }
 
-fn drop_cap_glyph(
-    components: &[Rect],
-    block: &TextBlock,
-    first_y: f32,
-    h: f32,
-) -> Option<Rect> {
+fn drop_cap_glyph(components: &[Rect], block: &TextBlock, first_y: f32, h: f32) -> Option<Rect> {
     components.iter().copied().find(|component| {
         component.height() >= 12.0
             && component.y0 <= first_y + h
@@ -506,6 +499,36 @@ fn ink_components(raster: &Raster) -> Vec<Rect> {
     components
 }
 
+/// How much a page needs attention, for ordering the review queue.
+///
+/// 3 — content may be missing from the book: systems with no crop, an image
+/// page that produced nothing, a notation label outside every crop, text in the
+/// wrong order.
+/// 2 — a crop boundary may hide or clip text.
+/// 1 — something to look at, but the book still holds the content.
+pub fn severity(kind: FindingKind) -> u8 {
+    match kind {
+        FindingKind::ZeroRegions
+        | FindingKind::PageImageDropped
+        | FindingKind::NotationOutsideRegion
+        | FindingKind::ScrambledReadingOrder
+        | FindingKind::IllegibleText => 3,
+        FindingKind::TextInsideRegion
+        | FindingKind::RegionClipsBlock
+        | FindingKind::RegionAspectOutlier => 2,
+        FindingKind::PossibleFigure | FindingKind::AngleSpread | FindingKind::MissingDropCap => 1,
+    }
+}
+
+/// The severity of a page: its worst finding, or zero when it has none.
+pub fn page_severity(page: &Page) -> u8 {
+    page.findings
+        .iter()
+        .map(|finding| severity(finding.kind))
+        .max()
+        .unwrap_or(0)
+}
+
 /// What the page holds: one image, text only, or text plus score.
 pub fn layout(page: &Page) -> PageLayout {
     if page.text.is_empty() {
@@ -593,7 +616,115 @@ pub fn attach_invariants(pages: &mut [Page]) {
         }
 
         attach_visibility(page);
+        attach_illegible(page);
     }
+}
+
+/// Smallest share of unreadable characters that makes a block unreadable.
+const UNREADABLE_SHARE: f32 = 0.5;
+/// Shorter blocks are too small to judge: one glyph says nothing.
+const MIN_BLOCK_CHARS: usize = 3;
+/// A scanned page with less readable text than this is treated as OCR failure:
+/// one character per 50,000 pt², about ten on an A4 page.
+const MIN_SCANNED_TEXT_DENSITY: f32 = 1.0 / 50_000.0;
+
+/// Characters the book cannot carry as text: private-use glyphs (the music
+/// font's own encoding), the replacement character an OCR uses when it cannot
+/// map a glyph, the object replacement character, and stray control codes.
+fn unreadable(ch: char) -> bool {
+    matches!(ch, '\u{fffd}' | '\u{fffc}')
+        || ('\u{e000}'..='\u{f8ff}').contains(&ch)
+        || ('\u{f0000}'..='\u{ffffd}').contains(&ch)
+        || ('\u{100000}'..='\u{10fffd}').contains(&ch)
+        || (ch.is_control() && !ch.is_whitespace())
+}
+
+/// Flags text that cannot be read: a block mostly of unreadable characters, or
+/// a scanned page whose OCR found next to nothing. One finding per page.
+fn attach_illegible(page: &mut Page) {
+    if page
+        .findings
+        .iter()
+        .any(|finding| finding.kind == FindingKind::IllegibleText)
+    {
+        return;
+    }
+
+    let blocks: Vec<&TextBlock> = page.text.iter().chain(page.absorbed.iter()).collect();
+    let mut total = 0usize;
+    let mut bad = 0usize;
+    let mut bad_blocks = 0usize;
+    for block in &blocks {
+        let chars: Vec<char> = block
+            .text
+            .chars()
+            .filter(|ch| !ch.is_whitespace())
+            .collect();
+        let unreadable_chars = chars.iter().filter(|ch| unreadable(**ch)).count();
+        total += chars.len();
+        bad += unreadable_chars;
+        if chars.len() >= MIN_BLOCK_CHARS
+            && unreadable_chars as f32 / chars.len() as f32 >= UNREADABLE_SHARE
+        {
+            bad_blocks += 1;
+        }
+    }
+
+    if bad_blocks > 0 && total > 0 {
+        let share = bad as f32 / total as f32;
+        page.findings.push(Finding {
+            kind: FindingKind::IllegibleText,
+            detail: format!(
+                "{:.0}% of the text is private-use or unmapped ({} block{})",
+                share * 100.0,
+                bad_blocks,
+                if bad_blocks == 1 { "" } else { "s" }
+            ),
+        });
+        return;
+    }
+
+    // A scanned page that holds nothing but images has no text to read: a blank
+    // leaf is blank, a photo is a photo, and `PageImageDropped` already flags the
+    // image page that produced no crop at all.
+    let image_only = page.text.is_empty()
+        && page.absorbed.is_empty()
+        && (page.regions.is_empty() || is_one_image(page));
+    if page.kind != PageKind::Scanned || image_only {
+        return;
+    }
+    let area = page.size.0 * page.size.1;
+    let readable = total.saturating_sub(bad);
+    let density = if area > 0.0 {
+        readable as f32 / area
+    } else {
+        f32::INFINITY
+    };
+    if readable == 0 {
+        page.findings.push(Finding {
+            kind: FindingKind::IllegibleText,
+            detail: "no readable text on the page".to_owned(),
+        });
+    } else if density < MIN_SCANNED_TEXT_DENSITY {
+        page.findings.push(Finding {
+            kind: FindingKind::IllegibleText,
+            detail: format!(
+                "only {readable} readable character{} on the page",
+                if readable == 1 { "" } else { "s" }
+            ),
+        });
+    }
+}
+
+/// Whether the page holds one image and nothing else: the shape a scanned page
+/// gets when it is a photo or a shaded table rather than text.
+fn is_one_image(page: &Page) -> bool {
+    page.text.is_empty()
+        && page.absorbed.is_empty()
+        && page.regions.len() == 1
+        && page.regions[0].kind == crate::model::RegionKind::Figure
+        && page.regions[0].rect.width() >= page.size.0 * 0.9
+        && page.regions[0].rect.height() >= page.size.1 * 0.9
 }
 
 /// Failures that do not break a region invariant but leave content invisible:

@@ -105,7 +105,7 @@ fn repeated_headings_do_not_become_chapters() {
         chapters: vec![],
     };
 
-    let book = score2ebook_core::pipeline::build_epub(&doc, &[]).unwrap();
+    let book = score2ebook_core::pipeline::build_epub(&doc, &[], "es").unwrap();
     let titles: Vec<_> = book.chapters.iter().map(|c| c.title.as_str()).collect();
     assert_eq!(titles, vec!["chapter one", "chapter two"], "{titles:?}");
 
@@ -176,7 +176,7 @@ fn build_epub_splits_at_marks_and_keeps_front_matter() {
         ],
     };
 
-    let book = build_epub(&doc, &[]).unwrap();
+    let book = build_epub(&doc, &[], "es").unwrap();
     let titles: Vec<_> = book.chapters.iter().map(|c| c.title.as_str()).collect();
     assert_eq!(titles, vec!["Book", "Mark One", "Mark Two"]);
 
@@ -230,7 +230,7 @@ fn a_mark_on_page_zero_titles_the_first_chapter() {
         }],
     };
 
-    let book = build_epub(&doc, &[]).unwrap();
+    let book = build_epub(&doc, &[], "es").unwrap();
     assert_eq!(book.chapters.len(), 1);
     assert_eq!(book.chapters[0].title, "Mark");
 }
@@ -282,7 +282,7 @@ fn running_headers_never_reach_the_epub() {
         }],
     };
 
-    let book = build_epub(&doc, &[]).unwrap();
+    let book = build_epub(&doc, &[], "es").unwrap();
     assert_eq!(book.chapters[0].title, "One");
     let texts: Vec<_> = book
         .chapters
@@ -541,4 +541,86 @@ fn a_manual_angle_overrides_the_detected_one() {
         Image::Rgb(_) => false,
     });
     assert!(!level, "the manual angle must win over the automatic one");
+}
+
+/// Builds a one-page book with one region and returns the alt text of its image.
+fn region_alt(
+    kind: score2ebook_core::model::RegionKind,
+    caption: Option<&str>,
+    language: &str,
+) -> String {
+    use score2ebook_core::epub::ChapterItem;
+    use score2ebook_core::model::*;
+
+    let region = Region {
+        id: 1,
+        kind,
+        rect: Rect::new(40.0, 40.0, 300.0, 200.0),
+        system_ids: Vec::new(),
+        caption: caption.map(str::to_owned),
+        source: RegionSource::Auto,
+        angle_deg: None,
+    };
+    let page = Page {
+        index: 0,
+        size: (595.0, 842.0),
+        kind: PageKind::Vector,
+        columns: Vec::new(),
+        text: Vec::new(),
+        systems: Vec::new(),
+        regions: vec![region],
+        absorbed_blocks: 0,
+        absorbed: Vec::new(),
+        skew_deg: 0.0,
+        findings: Vec::new(),
+        review: ReviewStatus::Pending,
+        flow: None,
+    };
+    let doc = Document {
+        source: String::new(),
+        meta: Meta {
+            title: "Book".to_owned(),
+            author: None,
+        },
+        pages: vec![page],
+        chapters: Vec::new(),
+    };
+    let crop = (
+        0u32,
+        Image::Gray(Gray8 {
+            width: 2,
+            height: 2,
+            data: vec![0, 255, 255, 0],
+        }),
+    );
+    let book = build_epub(&doc, &[crop], language).unwrap();
+    book.chapters
+        .iter()
+        .flat_map(|chapter| &chapter.items)
+        .find_map(|item| match item {
+            ChapterItem::Image { alt, .. } => Some(alt.clone()),
+            _ => None,
+        })
+        .expect("the region should become an image")
+}
+
+#[test]
+fn a_figure_takes_its_caption_as_alt_text() {
+    assert_eq!(
+        region_alt(
+            score2ebook_core::model::RegionKind::Figure,
+            Some("Ejemplo 3-31"),
+            "es"
+        ),
+        "Ejemplo 3-31"
+    );
+}
+
+#[test]
+fn a_figure_without_a_caption_is_labelled_in_the_book_language() {
+    use score2ebook_core::model::RegionKind;
+    assert_eq!(region_alt(RegionKind::Figure, None, "es"), "Figura");
+    assert_eq!(region_alt(RegionKind::Figure, None, "en"), "Figure");
+    assert_eq!(region_alt(RegionKind::Score, None, "es"), "Sistema musical");
+    assert_eq!(region_alt(RegionKind::Score, None, "pt-BR"), "Music staff");
 }

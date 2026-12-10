@@ -36,6 +36,7 @@ fn book(chapters: Vec<Vec<ChapterItem>>) -> EpubBook {
     EpubBook {
         title: "Book".to_owned(),
         author: None,
+        language: "es".to_owned(),
         chapters: chapters
             .into_iter()
             .map(|items| Chapter {

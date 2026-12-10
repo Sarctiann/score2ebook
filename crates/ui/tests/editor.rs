@@ -1060,10 +1060,7 @@ fn pending_pages_and_writes_are_refused_while_detecting() {
     assert_eq!(meta["progress"]["done"], 0);
     assert_eq!(meta["pages"][0]["ready"], false);
     assert_eq!(editor.respond("GET", "/api/page/0", &[]).status, 409);
-    assert_eq!(
-        editor.respond("PUT", "/api/page/0/text", b"[]").status,
-        409
-    );
+    assert_eq!(editor.respond("PUT", "/api/page/0/text", b"[]").status, 409);
 
     let pdf = PdfDoc::open(&dir.path().join("book.pdf")).unwrap();
     let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
@@ -1074,4 +1071,239 @@ fn pending_pages_and_writes_are_refused_while_detecting() {
     assert_eq!(meta["progress"]["state"], "ready");
     assert_eq!(meta["pages"][0]["ready"], true);
     assert_eq!(editor.respond("GET", "/api/page/0", &[]).status, 200);
+}
+
+fn editor_for(kind: score2ebook_testkit::FixtureKind) -> (tempfile::TempDir, Editor) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(kind);
+    let pdf_path = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf_path).unwrap();
+    let pdf = PdfDoc::open(&pdf_path).unwrap();
+    let mut doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    score2ebook_core::project::fill_metadata(&mut doc, &pdf_path);
+    let editor = Editor::new(
+        pdf,
+        doc,
+        Default::default(),
+        Some(dir.path().join("book.json")),
+        Some(dir.path().join("book.epub")),
+    );
+    (dir, editor)
+}
+
+fn page_value(editor: &mut Editor, index: u32) -> serde_json::Value {
+    let response = editor.respond("GET", &format!("/api/page/{index}"), &[]);
+    assert_eq!(response.status, 200);
+    serde_json::from_slice(&response.body).unwrap()
+}
+
+fn post_edit(editor: &mut Editor, edit: serde_json::Value) -> (u16, serde_json::Value) {
+    let body = edit.to_string();
+    let response = editor.respond("POST", "/api/page/0/edit", body.as_bytes());
+    let status = response.status;
+    let value = serde_json::from_slice(&response.body).unwrap_or(serde_json::Value::Null);
+    (status, value)
+}
+
+#[test]
+fn the_edit_endpoint_splits_a_text_block_and_saves_both_halves() {
+    let (dir, mut editor) = editor_for(score2ebook_testkit::FixtureKind::WithChordsAndProse);
+    let page = page_value(&mut editor, 0);
+    let block = page["text"][0].clone();
+    let id = block["id"].as_u64().unwrap();
+    let at = (block["rect"]["y0"].as_f64().unwrap() + block["rect"]["y1"].as_f64().unwrap()) / 2.0;
+    let text = block["text"].as_str().unwrap().to_owned();
+
+    let (status, value) = post_edit(
+        &mut editor,
+        serde_json::json!({
+            "op": "split", "kind": "text", "id": id, "axis": "horizontal", "at": at
+        }),
+    );
+
+    assert_eq!(status, 200);
+    assert_eq!(
+        value["focus"],
+        serde_json::json!({ "kind": "text", "id": id })
+    );
+    assert_eq!(
+        value["text"].as_array().unwrap().len(),
+        page["text"].as_array().unwrap().len() + 1
+    );
+
+    let saved = score2ebook_core::project::Project::load(&dir.path().join("book.json")).unwrap();
+    let blocks = &saved.doc.pages[0].text;
+    let first = blocks.iter().find(|item| u64::from(item.id) == id).unwrap();
+    let second = blocks
+        .iter()
+        .find(|item| item.id != first.id && format!("{} {}", first.text, item.text) == text);
+    assert!(
+        second.is_some(),
+        "both halves should be saved and keep every word: {:?}",
+        blocks.iter().map(|item| &item.text).collect::<Vec<_>>()
+    );
+
+    // The bundle is the file the user reopens: it carries the edit too.
+    let bundle = dir.path().join("book.S2E");
+    let body = serde_json::json!({ "bundle": bundle }).to_string();
+    assert_eq!(
+        editor.respond("POST", "/api/save", body.as_bytes()).status,
+        200
+    );
+    let (_, reopened) = score2ebook_core::bundle::read_bundle(&bundle).unwrap();
+    assert_eq!(reopened.doc.pages[0].text.len(), blocks.len());
+    assert!(reopened.doc.pages[0]
+        .text
+        .iter()
+        .any(|item| format!("{} {}", first.text, item.text) == text));
+}
+
+#[test]
+fn the_edit_endpoint_merges_two_regions_and_serves_the_union_crop() {
+    let (_dir, mut editor) = editor();
+    let page = page_value(&mut editor, 0);
+    let id = page["regions"][0]["id"].as_u64().unwrap();
+    let rect = page["regions"][0]["rect"].clone();
+    let at = (rect["y0"].as_f64().unwrap() + rect["y1"].as_f64().unwrap()) / 2.0;
+
+    let (status, split) = post_edit(
+        &mut editor,
+        serde_json::json!({
+            "op": "split", "kind": "region", "id": id, "axis": "horizontal", "at": at
+        }),
+    );
+    assert_eq!(status, 200);
+    let ids: Vec<u64> = split["regions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|region| region["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 2);
+
+    let (status, merged) = post_edit(
+        &mut editor,
+        serde_json::json!({ "op": "merge", "kind": "region", "ids": ids }),
+    );
+
+    assert_eq!(status, 200);
+    let regions = merged["regions"].as_array().unwrap();
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0]["id"].as_u64().unwrap(), id);
+    assert_eq!(regions[0]["rect"], rect);
+    assert_eq!(
+        merged["focus"],
+        serde_json::json!({ "kind": "region", "id": id })
+    );
+    let crop = editor.respond("GET", &format!("/api/page/0/regions/{id}.png"), &[]);
+    assert_eq!(crop.status, 200);
+    assert_eq!(&crop.body[..8], b"\x89PNG\r\n\x1a\n");
+}
+
+#[test]
+fn turning_a_region_into_text_drops_its_crop_and_saves_the_release() {
+    let (dir, mut editor) = editor();
+    let page = page_value(&mut editor, 0);
+    let id = page["regions"][0]["id"].as_u64().unwrap();
+
+    let (status, value) = post_edit(
+        &mut editor,
+        serde_json::json!({ "op": "region", "id": id, "kind": null }),
+    );
+
+    assert_eq!(status, 200);
+    assert!(value["regions"].as_array().unwrap().is_empty());
+    assert!(value["absorbed"].as_array().unwrap().is_empty());
+    assert_eq!(
+        editor
+            .respond("GET", &format!("/api/page/0/regions/{id}.png"), &[])
+            .status,
+        404
+    );
+    let saved = score2ebook_core::project::Project::load(&dir.path().join("book.json")).unwrap();
+    assert!(saved.doc.pages[0].regions.is_empty());
+}
+
+#[test]
+fn the_edit_endpoint_turns_a_text_block_into_a_figure() {
+    let (_dir, mut editor) = editor_for(score2ebook_testkit::FixtureKind::WithChordsAndProse);
+    let page = page_value(&mut editor, 0);
+    let block = page["text"][0].clone();
+    let id = block["id"].as_u64().unwrap();
+
+    let (status, value) = post_edit(
+        &mut editor,
+        serde_json::json!({ "op": "figure", "block": id }),
+    );
+
+    assert_eq!(status, 200);
+    let region = value["regions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|region| region["kind"] == "figure")
+        .expect("the block should become a figure");
+    assert_eq!(region["rect"], block["rect"]);
+    assert_eq!(value["focus"]["kind"], "region");
+    assert_eq!(value["focus"]["id"], region["id"]);
+    assert!(
+        value["text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["id"] != block["id"]),
+        "the block leaves the text flow"
+    );
+}
+
+#[test]
+fn an_edit_on_an_unknown_item_is_rejected() {
+    let (_dir, mut editor) = editor();
+    for edit in [
+        serde_json::json!({ "op": "merge", "kind": "text", "ids": [1, 999] }),
+        serde_json::json!({ "op": "split", "kind": "region", "id": 999, "axis": "vertical", "at": 100.0 }),
+        serde_json::json!({ "op": "region", "id": 999, "kind": "figure" }),
+        serde_json::json!({ "op": "figure", "block": 999 }),
+    ] {
+        let (status, _) = post_edit(&mut editor, edit.clone());
+        assert_eq!(status, 400, "{edit}");
+    }
+    let (status, _) = post_edit(&mut editor, serde_json::json!({ "op": "nonsense" }));
+    assert_eq!(status, 400);
+}
+
+#[test]
+fn the_edit_endpoint_changes_a_block_kind_and_undo_restores_it() {
+    let (dir, mut editor) = editor_for(score2ebook_testkit::FixtureKind::WithChordsAndProse);
+    let page = page_value(&mut editor, 0);
+    let block = page["text"][0].clone();
+    let id = block["id"].as_u64().unwrap();
+
+    let (status, value) = post_edit(
+        &mut editor,
+        serde_json::json!({ "op": "set_kind", "block": id, "kind": "caption" }),
+    );
+
+    assert_eq!(status, 200);
+    assert_eq!(
+        value["focus"],
+        serde_json::json!({ "kind": "text", "id": id })
+    );
+    assert_eq!(value["text"][0]["kind"], "caption");
+    let saved = score2ebook_core::project::Project::load(&dir.path().join("book.json")).unwrap();
+    assert_eq!(
+        saved.doc.pages[0].text[0].kind,
+        score2ebook_core::model::BlockKind::Caption
+    );
+
+    let response = editor.respond("POST", "/api/page/0/undo", &[]);
+    assert_eq!(response.status, 200);
+    let undone: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(undone["text"][0]["kind"], block["kind"]);
+
+    let (status, _) = post_edit(
+        &mut editor,
+        serde_json::json!({ "op": "set_kind", "block": 999, "kind": "caption" }),
+    );
+    assert_eq!(status, 400);
 }
