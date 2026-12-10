@@ -19,18 +19,24 @@ What it does:
   tight enough to read on a 6" screen, with chord symbols, lyrics, dynamics,
   fingerings and note names kept inside it. The prose keeps reading order.
 - **Flags what it is unsure about.** Possible figures, crops that clip text,
-  missing drop caps: detection marks the page, and the editor turns those marks
-  into a review queue where each page is pending, visited or resolved.
-- **Lets you fix it at the source.** Drag and resize region boxes over the
-  original PDF page, mark a drawing or photograph as a figure (the text it
-  covers is absorbed), edit the recognised text in the inspector, reorder the
-  page flow. Export rebuilds from those decisions and never detects again.
+  missing drop caps, text the OCR or the font could not read: detection marks the
+  page, and the editor turns those marks into a review queue that names each
+  problem, puts the pages that may have lost content first, and clears one kind
+  of problem at a time.
+- **Lets you fix it at the source.** Drag and resize region boxes; flip a
+  region between score and figure or turn it back into text; mark a drawing as
+  a figure (the text it covers is absorbed); draw a box over text to group it
+  into one block or split a block at the box, with a deeper OCR pass on scans;
+  edit the recognised text; reorder the page flow — with undo and redo over
+  every one of those edits. Export rebuilds from those decisions and never
+  detects again.
 - **Previews the result.** 6", 7" and 10" viewports, portrait or landscape,
   fitted or at the device's real size, next to the source page they came from.
 
 The output is EPUB 3 (primary) and CBZ: 8-bit grayscale PNG at 1400 px target
-width, with colour opt-in (`srgb`, `kaleido3`). Nothing touches the network at
-runtime; OCR is local Tesseract.
+width, with colour opt-in (`srgb`, `kaleido3`). The package declares the book's
+language, and every crop carries alt text — its caption when it has one. Nothing
+touches the network at runtime; OCR is local Tesseract.
 
 The CLI, the editor and the project bundles are described below.
 
