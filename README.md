@@ -1,10 +1,38 @@
 # score2ebook
 
-Convert music-theory PDFs into reflowable EPUB 3 where body text stays text and
-every musical system becomes a grayscale image.
+Turns a music-theory PDF, vector or scanned, into a reflowable EPUB 3 that reads
+on a small screen instead of a page you pan and zoom.
 
-Built for a 6" Android e-ink reader (Bigme, Moon+ Reader), where a fixed-layout
-PDF means panning and zooming on every page.
+Built for a 6" e-ink reader and for the kind of book this project was written
+against: technical books where text and graphics compete for density on every
+page. A paragraph of prose beside a staff system, a chord chart between two
+paragraphs, a caption welded to a figure. That is where conversion normally
+breaks, so the page is read twice: **text stays text, and anything that hangs
+off a staff stays inside an image.**
+
+What it does:
+
+- **Reads the page.** Each page is classified as vector or scanned, split into
+  column bands, and its staves are grouped into systems, so prose can be
+  separated from the notation and figures around it.
+- **Crops each system.** Every musical system becomes its own grayscale image,
+  tight enough to read on a 6" screen, with chord symbols, lyrics, dynamics,
+  fingerings and note names kept inside it. The prose keeps reading order.
+- **Flags what it is unsure about.** Possible figures, crops that clip text,
+  missing drop caps: detection marks the page, and the editor turns those marks
+  into a review queue where each page is pending, visited or resolved.
+- **Lets you fix it at the source.** Drag and resize region boxes over the
+  original PDF page, mark a drawing or photograph as a figure (the text it
+  covers is absorbed), edit the recognised text in the inspector, reorder the
+  page flow. Export rebuilds from those decisions and never detects again.
+- **Previews the result.** 6", 7" and 10" viewports, portrait or landscape,
+  fitted or at the device's real size, next to the source page they came from.
+
+The output is EPUB 3 (primary) and CBZ: 8-bit grayscale PNG at 1400 px target
+width, with colour opt-in (`srgb`, `kaleido3`). Nothing touches the network at
+runtime; OCR is local Tesseract.
+
+The CLI, the editor and the project bundles are described below.
 
 ## Why
 
@@ -210,6 +238,26 @@ Both read and write the same project format, so a book converted with the CLI
 can be edited in `s2eUI` and vice versa. The first launch on a 500-page book
 waits for detection before the editor window appears.
 
+## Downloads
+
+Every release publishes, per platform:
+
+| Artefact | What it is |
+| --- | --- |
+| `s2e-macos-{arm64,x86_64}-app.zip` | the macOS app |
+| `s2e-linux-x86_64.tar.gz`, `.deb`, `.AppImage` | CLI, and the app in the package formats |
+| `s2e-windows-x86_64-app.zip` | the Windows app, portable |
+| `s2e-windows-x86_64.zip` | the Windows CLI |
+| `s2eUI_<version>_x64-setup.exe` | the Windows installer |
+
+The Windows builds are unsigned, so SmartScreen blocks the `.exe` download of a
+file it has not seen often. That is why the app is published as a zip, and why
+the portable build is the recommended download: unblock the archive before
+extracting it (right-click the `.zip` → **Properties** → **Unblock** → apply),
+extract the whole folder, and run `s2eUI.exe` from there, keeping `tesseract/`
+next to it. If Windows still says "Windows protected your PC", click **More
+info** then **Run anyway**. `START-HERE.txt` inside the zip repeats this.
+
 ## How it works
 
 1. Each page is classified as vector or scanned from its image coverage.
@@ -266,6 +314,8 @@ local Tesseract.
 - macOS builds are ad-hoc signed, not notarised. On first open, right-click the
   app and choose **Open**, or run
   `xattr -dr com.apple.quarantine /Applications/s2eUI.app`.
+- Windows builds are unsigned. SmartScreen warns on launch, and Smart App
+  Control, when enabled, refuses to run them at all. See [Downloads](#downloads).
 
 ## Prerequisites
 
