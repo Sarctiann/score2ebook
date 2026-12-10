@@ -5,17 +5,63 @@ mod start;
 
 use std::net::TcpListener;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
+
+/// Whether the editor page holds changes that are not in a bundle yet, and
+/// whether it is listening for the close request. The page mirrors its dirty
+/// dot here and arms the guard once its listener is registered, so a window
+/// close can be intercepted without ever trapping the user.
+struct NativeState {
+    dirty: AtomicBool,
+    armed: AtomicBool,
+}
+
+#[tauri::command]
+fn set_dirty(dirty: bool, state: tauri::State<NativeState>) {
+    state.dirty.store(dirty, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn arm_close_guard(state: tauri::State<NativeState>) {
+    state.armed.store(true, Ordering::Relaxed);
+}
+
+/// Closes the window from the page, bypassing the close guard after the user
+/// has saved or chosen to leave.
+#[tauri::command]
+fn close_now(window: tauri::Window, state: tauri::State<NativeState>) -> Result<(), String> {
+    state.dirty.store(false, Ordering::Relaxed);
+    window.destroy().map_err(|error| error.to_string())
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .manage(NativeState {
+            dirty: AtomicBool::new(false),
+            armed: AtomicBool::new(false),
+        })
         .invoke_handler(tauri::generate_handler![
             start::pick_bundle,
             start::pick_output,
             start::pick_source,
+            set_dirty,
+            arm_close_guard,
+            close_now,
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<NativeState>();
+                if state.armed.load(Ordering::Relaxed) && state.dirty.load(Ordering::Relaxed) {
+                    // The page always answers: it asks to save, then calls
+                    // `close_now`. Without an armed listener the close proceeds.
+                    api.prevent_close();
+                    let _ = window.emit("s2e-close-requested", ());
+                }
+            }
+        })
         .setup(|app| {
             if let Ok(resources) = app.path().resource_dir() {
                 let tool = resources.join("tesseract");

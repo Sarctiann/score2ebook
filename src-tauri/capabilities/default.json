@@ -17,6 +17,9 @@
     "core:window:allow-internal-toggle-maximize",
     "allow-pick-bundle",
     "allow-pick-output",
-    "allow-pick-source"
+    "allow-pick-source",
+    "allow-set-dirty",
+    "allow-arm-close-guard",
+    "allow-close-now"
   ]
 }
