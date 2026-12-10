@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # Prints the Markdown body for a GitHub release: the conventional commits since
-# the previous tag, grouped by kind. Usage: release-notes.sh <tag>
+# the previous version tag, grouped by kind.
+#
+# Usage: release-notes.sh [ref]
+#
+# `ref` is where the list ends and defaults to HEAD, so running it before a
+# release previews everything the next tag will publish. It must be a ref that
+# does not itself carry the last tag, or that tag is skipped: the release
+# workflow passes the tag it is publishing.
 #
 # Every matrix job writes the same notes, so the release body does not depend on
 # which platform finishes last.
 set -euo pipefail
 
-tag="${1:?usage: release-notes.sh <tag>}"
+end="${1:-HEAD}"
 
-# The tag the release is cut from; the root commit when this is the first one.
-prev="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
-range="${prev:+${prev}..}${tag}"
+# The previous version tag reachable from the parent of `end`; the whole history
+# when this is the first tag. Only `v<digits>` tags count as releases.
+prev="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${end}^" 2>/dev/null || true)"
+range="${prev:+${prev}..}${end}"
 
 slug() {
   local url
@@ -80,6 +88,8 @@ print_section "Tests" ${tests[@]+"${tests[@]}"}
 print_section "Internal" ${internal[@]+"${internal[@]}"}
 
 repository="$(slug)"
-if [ -n "$repository" ] && [ -n "$prev" ]; then
-  echo "**Full changelog:** https://github.com/${repository}/compare/${prev}...${tag}"
+# The compare link needs two refs GitHub knows; the no-argument preview ends at
+# HEAD, which is not one, so it prints the list alone.
+if [ -n "$repository" ] && [ -n "$prev" ] && [ "$#" -gt 0 ]; then
+  echo "**Full changelog:** https://github.com/${repository}/compare/${prev}...${end}"
 fi
