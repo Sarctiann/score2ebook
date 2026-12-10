@@ -21,6 +21,9 @@ fn fake() -> &'static (tempfile::TempDir, std::path::PathBuf) {
 }
 
 fn fake_tesseract() -> (tempfile::TempDir, std::path::PathBuf) {
+    // CI exports the real sidecar, and `resolve` prefers it over `configure`.
+    std::env::remove_var("S2E_TESSERACT");
+    std::env::remove_var("S2E_TESSDATA");
     let temp = tempfile::tempdir().unwrap();
     let tool = temp.path().join("tool");
     std::fs::create_dir_all(tool.join("bin")).unwrap();

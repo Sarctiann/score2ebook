@@ -14,6 +14,9 @@ use score2ebook_testkit::build_scanned_fixture;
 /// A fake tesseract: psm 6 returns two words, one above the other; every other
 /// pass returns the header only.
 fn fake_tesseract() -> tempfile::TempDir {
+    // CI exports the real sidecar, and `resolve` prefers it over `configure`.
+    std::env::remove_var("S2E_TESSERACT");
+    std::env::remove_var("S2E_TESSDATA");
     let temp = tempfile::tempdir().unwrap();
     let tool = temp.path().join("tool");
     std::fs::create_dir_all(tool.join("bin")).unwrap();
