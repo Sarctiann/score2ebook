@@ -87,6 +87,23 @@ jobs:
         run: >-
           bunx tauri build --config src-tauri/tauri.release.conf.json
           --bundles ${{ matrix.bundles }} --target ${{ matrix.target }}
+      - name: Sign or verify the macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app="$CARGO_TARGET_DIR/${{ matrix.target }}/release/bundle/macos/s2eUI.app"
+          # Without an identity tauri leaves only the linker signature, and
+          # macOS reports the bundle as damaged. Ad-hoc sign every executable
+          # and the bundle so the resource seal exists.
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            sidecar="$app/Contents/Resources/tesseract/bin/tesseract"
+            if [ -f "$sidecar" ]; then
+              codesign --force --sign - "$sidecar"
+            fi
+            codesign --force --sign - "$app/Contents/MacOS/s2e-app"
+            codesign --force --sign - "$app"
+          fi
+          codesign --verify --deep --strict --verbose=2 "$app"
       - name: Smoke-test the sidecar
         shell: bash
         run: |

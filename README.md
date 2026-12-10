@@ -263,6 +263,9 @@ local Tesseract.
 - No OMR, MusicXML, playback or transposition: the crops are pictures.
 - Windows ARM64 is not released: there is no prebuilt Tesseract for that
   target, so only x86_64 Windows is published.
+- macOS builds are ad-hoc signed, not notarised. On first open, right-click the
+  app and choose **Open**, or run
+  `xattr -dr com.apple.quarantine /Applications/s2eUI.app`.
 
 ## Prerequisites
 
