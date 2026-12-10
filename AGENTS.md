@@ -33,8 +33,9 @@ plan first, then the code.
 
 ## Documentation
 
-- There is no backlog file: work starts from the issues found in the app or the
-  book, and each fix is made directly.
+- `docs/TODO.md` is a temporary backlog, deleted when it empties. Never treat it
+  as memory or grow it: take one item, finish it end to end (sub-tasks
+  included), and delete the item in the same change.
 - Specifications belong in `docs/superpowers/specs/`. Anything describing how a
   component behaves, its invariants or its interfaces goes there.
 - Plans belong in `docs/superpowers/plans/`.
