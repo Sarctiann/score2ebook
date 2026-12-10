@@ -133,5 +133,6 @@ jobs:
       - uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
+          name: score2ebook ${{ github.ref_name }}
           body_path: release-notes.md
           files: dist/release/*

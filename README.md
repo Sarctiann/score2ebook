@@ -100,11 +100,26 @@ Every release publishes, per platform:
 
 | Artefact | What it is |
 | --- | --- |
-| `s2e-macos-{arm64,x86_64}-app.zip` | the macOS app |
-| `s2e-linux-x86_64.tar.gz`, `.deb`, `.AppImage` | CLI, and the app in the package formats |
-| `s2e-windows-x86_64-app.zip` | the Windows app, portable |
-| `s2e-windows-x86_64.zip` | the Windows CLI |
+| `s2e-macos-{arm64,x86_64}-<version>-app.zip` | the macOS app, with `START-HERE.txt` |
+| `s2e-macos-{arm64,x86_64}-<version>.tar.gz` | the macOS CLI |
+| `s2e-linux-x86_64-<version>.tar.gz` | the Linux CLI |
+| `s2eUI_<version>_amd64.deb`, `s2eUI_<version>_amd64.AppImage` | the Linux app |
+| `s2e-windows-x86_64-<version>-app.zip` | the Windows app, portable |
+| `s2e-windows-x86_64-<version>.zip` | the Windows CLI |
 | `s2eUI_<version>_x64-setup.exe` | the Windows installer |
+
+The macOS builds are signed ad-hoc, not notarised, so macOS blocks a downloaded
+copy before it starts: no window appears and the app looks hung, and neither
+double-clicking nor Control-click → **Open** helps on macOS 15 and later. Remove
+the quarantine attribute *before* the first launch:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/s2eUI.app
+```
+
+If the app was already opened once and hung, delete it, unzip the archive again
+and run the command before opening it. `START-HERE.txt` inside the zip repeats
+this. The CLI in the `.tar.gz` needs the same command on the extracted binary.
 
 The Windows builds are unsigned, so SmartScreen blocks the `.exe` download of a
 file it has not seen often. That is why the app is published as a zip, and why
@@ -383,9 +398,10 @@ local Tesseract.
 - No OMR, MusicXML, playback or transposition: the crops are pictures.
 - Windows ARM64 is not released: there is no prebuilt Tesseract for that
   target, so only x86_64 Windows is published.
-- macOS builds are ad-hoc signed, not notarised. On first open, right-click the
-  app and choose **Open**, or run
-  `xattr -dr com.apple.quarantine /Applications/s2eUI.app`.
+- macOS builds are ad-hoc signed, not notarised. A downloaded copy is blocked
+  before it starts, so remove the quarantine attribute before the first launch:
+  `xattr -dr com.apple.quarantine /Applications/s2eUI.app`. See
+  [Downloads](#downloads).
 - Windows builds are unsigned. SmartScreen warns on launch, and Smart App
   Control, when enabled, refuses to run them at all. See [Downloads](#downloads).
 

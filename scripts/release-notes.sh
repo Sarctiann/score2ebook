@@ -87,6 +87,23 @@ print_section "Documentation" ${docs[@]+"${docs[@]}"}
 print_section "Tests" ${tests[@]+"${tests[@]}"}
 print_section "Internal" ${internal[@]+"${internal[@]}"}
 
+# Every release ships an unnotarised macOS app, so the note has to be in the
+# release body: the archive is where the user lands first.
+echo "### macOS app"
+echo
+echo "The app is signed ad-hoc, not notarised, so macOS blocks a downloaded copy"
+echo "before it starts and it looks hung. Remove the quarantine attribute *before*"
+echo "the first launch:"
+echo
+echo '```bash'
+echo "xattr -dr com.apple.quarantine /Applications/s2eUI.app"
+echo '```'
+echo
+echo "Then open it normally. If it was already opened once and hung, delete it,"
+echo "unzip again and run the command before opening. \`START-HERE.txt\` inside the"
+echo "zip repeats this."
+echo
+
 repository="$(slug)"
 # The compare link needs two refs GitHub knows; the no-argument preview ends at
 # HEAD, which is not one, so it prints the list alone.
