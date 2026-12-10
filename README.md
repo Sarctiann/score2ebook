@@ -54,15 +54,17 @@ music.
 dynamics, rehearsal marks, fingerings and note names live inside the staff crop.
 Only surrounding prose (and the "Ejemplo 3-31" caption) stays as text.
 
-## Status
+<details>
+<summary><strong>Status</strong></summary>
 
 Born-digital books work end to end: page classification, column bands, staff
 and system detection, per-system crops, text in reading order, EPUB 3 and CBZ.
 A 537-page book converts in about a minute, including OCR on its scanned pages.
 Scanned books take the same path after a deskew and margin mask, with Tesseract
 Spanish supplying the text. Detection also records page-level findings (possible
-figures, crops that clip text, missing drop caps); the editor turns them into a
-review queue, and the page flow can be reordered by hand per page.
+figures, crops that clip text, missing drop caps, text neither the font nor the
+OCR could read); the editor turns them into a review queue and lets a page be
+corrected in place, with undo, and the page flow can be reordered by hand.
 
 ```bash
 cargo run --release -p s2e -- convert book.pdf \
@@ -90,7 +92,30 @@ cargo run --release -p s2e -- convert book.S2E --out book.epub
 `--pages` and `--project` do not apply to a bundle: the bundle already carries
 both.
 
-## Preview
+</details>
+
+## Downloads
+
+Every release publishes, per platform:
+
+| Artefact | What it is |
+| --- | --- |
+| `s2e-macos-{arm64,x86_64}-app.zip` | the macOS app |
+| `s2e-linux-x86_64.tar.gz`, `.deb`, `.AppImage` | CLI, and the app in the package formats |
+| `s2e-windows-x86_64-app.zip` | the Windows app, portable |
+| `s2e-windows-x86_64.zip` | the Windows CLI |
+| `s2eUI_<version>_x64-setup.exe` | the Windows installer |
+
+The Windows builds are unsigned, so SmartScreen blocks the `.exe` download of a
+file it has not seen often. That is why the app is published as a zip, and why
+the portable build is the recommended download: unblock the archive before
+extracting it (right-click the `.zip` → **Properties** → **Unblock** → apply),
+extract the whole folder, and run `s2eUI.exe` from there, keeping `tesseract/`
+next to it. If Windows still says "Windows protected your PC", click **More
+info** then **Run anyway**. `START-HERE.txt` inside the zip repeats this.
+
+<details>
+<summary><strong>Preview</strong></summary>
 
 `s2e preview` serves a local, read-only page with the PDF page on the left and
 the EPUB content it produced on the right, scrolled to that page. Device
@@ -113,19 +138,58 @@ choice is remembered across preview, edit and `s2eUI`. The moon button next to
 the font size themes only the result pane (dark paper with light text) and is
 remembered too.
 
-## Editor
+</details>
+
+<details>
+<summary><strong>Editor (tools, shortcuts and project files)</strong></summary>
 
 `s2e preview` and `s2e edit` share one layout: the PDF page fitted on the left
 and the EPUB result on the right, read-only for content, at 6"/7"/10" in
-portrait or landscape. Edit mode adds draggable and resizable region boxes, an
-**Add figure** mode that marks a drawing or photo as one image and absorbs the
-text it covers, text and absorbed-block overlays, a collapsible inspector with
-**Text**, **Review** and **Settings**, and Export; the right column never
-accepts box or text edits (in edit mode its blocks can be dragged to reorder the
-page flow). The header shows the pending-review count; clicking it opens Review.
-Every region, text, review-status and flow change is marked unsaved; the disk
-button writes the `.S2E` (the browser downloads it), and reopening the same
-bundle keeps the work. Export builds from those decisions.
+portrait or landscape. Edit mode adds draggable and resizable region boxes,
+**Select**, **Add score**, **Add figure** and **Recover text** tools in the
+header (`A`, `S`, `D`, `F`), text and absorbed-block overlays, undo and redo, a
+collapsible inspector with **Text**, **Review** and **Settings**, and Export;
+the right column never accepts box or text edits (in edit mode its blocks can be
+dragged to reorder the page flow). A new region grows from the press point in
+any direction, and the add tools stay active so several can be drawn in a row.
+
+The recover-text tool groups every block its box covers into one and splits the
+blocks the box cuts, re-reading what it touches (the PDF words on vector pages,
+a deeper OCR pass on scans). The selection panel turns a region into a figure or
+back into a score, turns a region back into text, makes a text block a figure
+that owns it, and changes a block's kind; a short click on a kind label in
+**Page flow** opens the same menu, while dragging it still reorders. Undo and
+redo cover every edit and review change. The header shows the pending-review
+count; clicking it opens Review. Every region, text, review-status and flow
+change is marked unsaved; the disk button writes the `.S2E` (the browser
+downloads it), and reopening the same bundle keeps the work. Export builds from
+those decisions.
+
+In the desktop app, closing the window with unsaved changes offers **Save and
+close**, **Close without saving** and **Cancel**; a clean session closes at
+once.
+
+### Keyboard
+
+Tools, pages and views work with the inspector closed. Command and Control are
+interchangeable except on the tab shortcuts, which are Control-only because
+`Cmd+Q` and `Cmd+W` belong to the system.
+
+| Key | Action |
+| --- | --- |
+| `A` / `S` / `D` / `F` | select · add a score region · add a figure · recover text |
+| `Delete` / `Backspace` | turn the selected region into text |
+| `U` / `R`, `Cmd/Ctrl+Z` / `Shift Cmd/Ctrl+Z`, `Ctrl+Y` | undo · redo |
+| `I` / `E` | toggle the inspector · toggle preview and edit |
+| `Esc` | close a menu or leave the field, then the inspector; with it closed, leave edit mode |
+| `Ctrl+Q` / `Ctrl+W` / `Ctrl+E` | Text · Review · Settings tab |
+| `←` / `→` | previous / next page |
+| `↑` / `↓` | forward / back ten pages |
+| `G` | focus the page number and select it |
+| `N` / `P` | next / previous page with pending findings |
+| `Cmd/Ctrl+Enter` | resolve the page and go to the next finding |
+| `Cmd/Ctrl+S` | save |
+| `Cmd/Ctrl+Shift+E` | export |
 
 ```bash
 cargo run --release -p s2e -- edit book.pdf --pages 100-110
@@ -152,7 +216,10 @@ badge hidden.
 Settings also carries the text style: line height plus one entry per role
 (heading, subheading, note, footnote, caption) with size, bold, italic, an
 optional divider and a colour. A separate divider block sets the rule width,
-thickness and colour. Everything is written into the EPUB stylesheet.
+thickness and colour. Everything is written into the EPUB stylesheet. **Document
+language** (BCP-47, default `es`) sets `dc:language` and the XHTML `xml:lang`;
+every crop carries alt text taken from its caption, with a language-aware
+fallback.
 
 **Apply settings** stays disabled until the form differs from the project, and
 **Save Settings** until it differs from the stored preferences. Applying updates
@@ -167,13 +234,18 @@ and figures link through their inspector rows: hovering the row, the PDF box or
 the result image lights the other two, and clicking an image in the result
 selects its box in the PDF. The result pane hides its scrollbar.
 
-**Review** lists only the pages detection flagged, with three states: pending
-(red), visited (yellow) and resolved (green). A row opens its page and closes
-the inspector; its check resolves the page in place. The split control between
-the panes resolves the current page and jumps to the next pending one (check),
-or jumps to the next pending one when the page needs no review (arrow); its ring
-carries the page state. Export never blocks on pending pages: it counts them and
-keeps going.
+**Review** lists only the pages detection flagged, worst first, with three
+states: pending (red), visited (yellow) and resolved (green). Each finding names
+its kind and detail next to a severity dot, and the queue can be filtered to one
+kind; **Resolve N** marks every pending page the filter shows resolved, one
+history entry per page. A row opens its page and closes the inspector; its check
+resolves the page in place. The split control between the panes resolves the
+current page and jumps to the next pending one (check), or jumps to the next
+pending one when the page needs no review (arrow); its ring carries the page
+state. While the current page has findings, a panel at the bottom of the left
+pane repeats them; it fades to a tenth of its opacity while the pointer is on or
+near it, so the page below stays readable and clickable. Export never blocks on
+pending pages: it counts them and keeps going.
 
 A page can also be reordered by hand. In the result pane, hold a text block, a
 system or a figure until the card lifts, then drop it between two others; in the
@@ -213,7 +285,10 @@ migrating a project JSON from an older version; the JSON is read, never written.
 
 The desktop version is `s2eUI`; see Distributables.
 
-## Distributables
+</details>
+
+<details>
+<summary><strong>Distributables (build from source)</strong></summary>
 
 Two artifacts share the same engine:
 
@@ -244,27 +319,10 @@ Both read and write the same project format, so a book converted with the CLI
 can be edited in `s2eUI` and vice versa. The first launch on a 500-page book
 waits for detection before the editor window appears.
 
-## Downloads
+</details>
 
-Every release publishes, per platform:
-
-| Artefact | What it is |
-| --- | --- |
-| `s2e-macos-{arm64,x86_64}-app.zip` | the macOS app |
-| `s2e-linux-x86_64.tar.gz`, `.deb`, `.AppImage` | CLI, and the app in the package formats |
-| `s2e-windows-x86_64-app.zip` | the Windows app, portable |
-| `s2e-windows-x86_64.zip` | the Windows CLI |
-| `s2eUI_<version>_x64-setup.exe` | the Windows installer |
-
-The Windows builds are unsigned, so SmartScreen blocks the `.exe` download of a
-file it has not seen often. That is why the app is published as a zip, and why
-the portable build is the recommended download: unblock the archive before
-extracting it (right-click the `.zip` → **Properties** → **Unblock** → apply),
-extract the whole folder, and run `s2eUI.exe` from there, keeping `tesseract/`
-next to it. If Windows still says "Windows protected your PC", click **More
-info** then **Run anyway**. `START-HERE.txt` inside the zip repeats this.
-
-## How it works
+<details>
+<summary><strong>How it works</strong></summary>
 
 1. Each page is classified as vector or scanned from its image coverage.
 2. Column bands come from an ink profile that ignores full-width rules and staves.
@@ -284,8 +342,9 @@ info** then **Run anyway**. `START-HERE.txt` inside the zip repeats this.
 7. Chapters start at large page-top lines that are all capitals or begin with
    `CAPÍTULO` / `PARTE`; short page-top running headers are dropped.
 8. Detection also records page-level findings (a possible figure, a system that
-   lost its regions, a crop that clips text, a missing drop cap) for the editor
-   review queue. Export counts unresolved pages and never blocks.
+   lost its regions, a crop that clips text, a missing drop cap, text neither
+   the font nor the OCR could read) for the editor review queue. Export counts
+   unresolved pages and never blocks.
 
 Scanned pages estimate their skew, render the deskewed page, mask the outer
 margins (spiral holes, page numbers), and run the same column/staff/region
@@ -295,17 +354,24 @@ staves whose lines wander by a pixel.
 Everything is deterministic geometry, no ML, and no network at runtime. OCR is
 local Tesseract.
 
-## Decisions already made
+</details>
+
+<details>
+<summary><strong>Decisions already made</strong></summary>
 
 - Rust, single Cargo workspace; MuPDF behind a wrapper in
   `crates/core/src/pdf.rs`.
 - Per-system crops, merging short systems that fit one screen.
 - Outputs: EPUB 3 (primary) and CBZ, grayscale PNG, 1400 px target width.
-- A JSON project file keeps the decisions, so re-export never re-detects.
+- A portable `.S2E` project (a ZIP with the source PDF) keeps the decisions, so
+  re-export never re-detects.
 - Detection is automatic; the editor records page findings for a manual review
   queue, and the page flow can be reordered by hand.
 
-## Limitations
+</details>
+
+<details>
+<summary><strong>Limitations</strong></summary>
 
 - OCR quality follows the scan: low-contrast pages and text inside halftone
   boxes lose words. The bundled model is `tessdata_fast`; `tessdata_best` can
@@ -323,7 +389,10 @@ local Tesseract.
 - Windows builds are unsigned. SmartScreen warns on launch, and Smart App
   Control, when enabled, refuses to run them at all. See [Downloads](#downloads).
 
-## Prerequisites
+</details>
+
+<details>
+<summary><strong>Prerequisites</strong></summary>
 
 - Rust (stable). MuPDF is built from source by the `mupdf` crate; the first build
   takes a few minutes.
@@ -335,7 +404,10 @@ local Tesseract.
   `S2E_TESSERACT` and `S2E_TESSDATA` pointing at the downloaded copy; the app
   finds a bundled copy automatically.
 
-## Tests
+</details>
+
+<details>
+<summary><strong>Tests</strong></summary>
 
 ```bash
 cargo test --workspace
@@ -354,7 +426,10 @@ SCORE2EBOOK_SCAN_CORPUS=/path/to/a/scanned-book.pdf \
 
 Test fixtures are synthetic PDFs generated by `crates/testkit`.
 
-## Versioning and releases
+</details>
+
+<details>
+<summary><strong>Versioning and releases (for maintainers)</strong></summary>
 
 The inspector footer shows the version the build was made at
 (`git describe --tags`), falling back to the Cargo version without a repository,
@@ -374,6 +449,15 @@ tagged, or a remote with commits you do not have. Then it syncs `Cargo.toml`,
 `src-tauri/Cargo.toml` and `tauri.conf.json`, refreshes `Cargo.lock`, commits
 `chore(release): vX.Y.Z`, tags and pushes with the tag.
 
+The release workflow builds every platform, runs the tests with epubcheck, and
+publishes the GitHub release with a body generated from the conventional commits
+since the previous tag (`scripts/release-notes.sh`; run it without arguments to
+preview the next release). A matrix job that fails on a code or test issue is
+repaired in place: fix it on `main`, move the same tag to the fix, push branch
+and tag, and re-run the workflow on the tag (`gh workflow run release.yml --ref
+vX`). The release is rebuilt and updated, and a build that never shipped does
+not get a junk patch version.
+
 Enable the guard once per clone:
 
 ```bash
@@ -383,6 +467,8 @@ git config core.hooksPath scripts/githooks
 From then on a push to `main` must carry the tag for the version in
 `Cargo.toml` in the same push. Bypass it deliberately with
 `S2E_SKIP_VERSION=1 git push`; `git push --no-verify` also skips it.
+
+</details>
 
 ## License
 
