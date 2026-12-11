@@ -1815,7 +1815,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "s2e"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1839,7 +1839,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-core"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "image",
@@ -1853,7 +1853,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-testkit"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "mupdf",
@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-ui"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "core-graphics",
@@ -2463,7 +2463,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "flate2",
