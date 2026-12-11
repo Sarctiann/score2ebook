@@ -161,6 +161,16 @@ impl Editor {
         self
     }
 
+    /// The current project, detached from the session.
+    pub fn project(&self) -> Result<Project> {
+        Ok(Project {
+            version: PROJECT_VERSION,
+            doc: self.doc.clone(),
+            settings: self.settings.clone(),
+            ui: self.ui.clone(),
+        })
+    }
+
     /// Saves the project through `store` instead of next to the source file.
     pub fn with_persistence(mut self, store: Box<dyn Persistence>) -> Self {
         self.persistence = Some(store);

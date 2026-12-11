@@ -6,3 +6,8 @@ docs/superpowers/
 .DS_Store
 *.score2ebook.json
 .playwright-mcp/
+
+site/
+fixtures-web/
+web-tests/pkg/
+web-tests/fixtures.json

@@ -1136,7 +1136,7 @@ async function selectPage(index) {
 
     const image = $("page-image");
     layoutPdfColumn();
-    image.src = `/pdf/${index}.png`;
+    image.src = await assetUrl(`/pdf/${index}.png`);
     if (image.complete) {
       fitPage();
       if (!state.meta.read_only) renderOverlays();
@@ -1151,7 +1151,13 @@ async function selectPage(index) {
   }
 }
 
-function renderPreview() {
+/// The web client turns a server path into a Blob URL because its data lives in
+/// a worker; the desktop app uses the path as-is.
+async function assetUrl(path) {
+  return window.s2eUrl ? window.s2eUrl(path) : path;
+}
+
+async function renderPreview() {
   const frame = $("epub");
   const notice = $("notice");
 
@@ -1164,7 +1170,7 @@ function renderPreview() {
       return;
     }
     notice.hidden = true;
-    frame.src = `/epub/ch/${entry.chapter}.xhtml#${entry.anchor}`;
+    frame.src = await assetUrl(`/epub/ch/${entry.chapter}.xhtml#${entry.anchor}`);
     applyViewport();
     return;
   }
@@ -1178,7 +1184,7 @@ function renderPreview() {
     return;
   }
   notice.hidden = true;
-  frame.src = `/api/page/${state.current}/preview?rev=${page.revision}`;
+  frame.src = await assetUrl(`/api/page/${state.current}/preview?rev=${page.revision}`);
   applyViewport();
 }
 
