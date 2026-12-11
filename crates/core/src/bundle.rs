@@ -1,8 +1,6 @@
 //! The `.S2E` project container: a ZIP with the source PDF and the project.
 
-use std::fs::File;
 use std::io::{Read, Write};
-use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -20,13 +18,12 @@ struct Manifest {
     version: u32,
 }
 
-/// Writes the bundle through a sibling temp file, so an interrupted save never
-/// leaves a half-written project.
-pub fn write_bundle(path: &Path, pdf: &[u8], project: &Project) -> Result<()> {
-    let tmp = path.with_extension("s2e.tmp");
+/// The bundle as bytes, for callers with no filesystem (the web client and any
+/// future transport). The path-based functions below are thin wrappers.
+pub fn write_bundle_bytes(pdf: &[u8], project: &Project) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
     {
-        let file = File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
-        let mut zip = ZipWriter::new(file);
+        let mut zip = ZipWriter::new(std::io::Cursor::new(&mut out));
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
@@ -46,16 +43,12 @@ pub fn write_bundle(path: &Path, pdf: &[u8], project: &Project) -> Result<()> {
         serde_json::to_writer_pretty(&mut zip, project)?;
         zip.finish()?;
     }
-    std::fs::rename(&tmp, path).with_context(|| format!("moving {} into place", path.display()))?;
-    Ok(())
+    Ok(out)
 }
 
-/// Reads the source PDF bytes and the project. Only the three known entries
-/// are touched, so no path comes from the archive.
-pub fn read_bundle(path: &Path) -> Result<(Vec<u8>, Project)> {
-    let file = File::open(path).with_context(|| format!("reading {}", path.display()))?;
-    let mut zip =
-        ZipArchive::new(file).with_context(|| format!("opening {} as a bundle", path.display()))?;
+/// Reads the source PDF bytes and the project from memory.
+pub fn read_bundle_bytes(bytes: &[u8]) -> Result<(Vec<u8>, Project)> {
+    let mut zip = ZipArchive::new(std::io::Cursor::new(bytes)).context("opening the bundle")?;
 
     let manifest: Manifest = {
         let mut entry = zip
@@ -91,3 +84,41 @@ pub fn read_bundle(path: &Path) -> Result<(Vec<u8>, Project)> {
 
     Ok((pdf, project))
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod filesystem {
+    use std::fs::File;
+    use std::io::Write;
+    use std::path::Path;
+
+    use anyhow::{Context, Result};
+
+    use super::{read_bundle_bytes, write_bundle_bytes};
+    use crate::project::Project;
+
+    /// Writes the bundle through a sibling temp file, so an interrupted save
+    /// never leaves a half-written project.
+    pub fn write_bundle(path: &Path, pdf: &[u8], project: &Project) -> Result<()> {
+        let bytes = write_bundle_bytes(pdf, project)?;
+        let tmp = path.with_extension("s2e.tmp");
+        {
+            let mut file =
+                File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+            file.write_all(&bytes)
+                .with_context(|| format!("writing {}", tmp.display()))?;
+        }
+        std::fs::rename(&tmp, path)
+            .with_context(|| format!("moving {} into place", path.display()))?;
+        Ok(())
+    }
+
+    /// Reads the bundle from disk.
+    pub fn read_bundle(path: &Path) -> Result<(Vec<u8>, Project)> {
+        let bytes =
+            std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        read_bundle_bytes(&bytes)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use filesystem::{read_bundle, write_bundle};

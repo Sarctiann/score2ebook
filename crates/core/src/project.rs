@@ -223,22 +223,16 @@ pub struct Project {
 }
 
 impl Project {
-    /// Writes pretty JSON through a sibling temp file, so a crash never leaves
-    /// a half-written project next to the PDF.
-    pub fn save(&self, path: &Path) -> Result<()> {
-        let json = serde_json::to_string_pretty(self)?;
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, json).with_context(|| format!("writing {}", tmp.display()))?;
-        std::fs::rename(&tmp, path)
-            .with_context(|| format!("moving {} into place", tmp.display()))?;
-        Ok(())
+    /// The project as JSON, for callers with no filesystem (the web client
+    /// stores it in IndexedDB).
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec_pretty(self)?)
     }
 
-    pub fn load(path: &Path) -> Result<Project> {
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    /// Parses a project, refusing a version this build cannot read.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Project> {
         let value: serde_json::Value =
-            serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+            serde_json::from_slice(bytes).context("parsing the project")?;
 
         let version = value
             .get("version")
@@ -251,6 +245,25 @@ impl Project {
         let mut project: Project = serde_json::from_value(value)?;
         normalize_block_ids(&mut project.doc);
         Ok(project)
+    }
+
+    /// Writes pretty JSON through a sibling temp file, so a crash never leaves
+    /// a half-written project next to the PDF.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let json = serde_json::to_string_pretty(self)?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, json).with_context(|| format!("writing {}", tmp.display()))?;
+        std::fs::rename(&tmp, path)
+            .with_context(|| format!("moving {} into place", tmp.display()))?;
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load(path: &Path) -> Result<Project> {
+        let bytes =
+            std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        Project::from_bytes(&bytes).with_context(|| format!("parsing {}", path.display()))
     }
 }
 
