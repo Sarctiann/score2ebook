@@ -109,6 +109,22 @@ fn save_downloads_a_bundle_without_a_project_path() {
 }
 
 #[test]
+fn save_downloads_a_bundle_from_kept_source_bytes_when_the_file_is_gone() {
+    let (dir, editor) = editor_without_paths();
+    let bytes = std::fs::read(dir.path().join("book.pdf")).unwrap();
+    let mut editor = editor.with_source_bytes(bytes);
+    std::fs::remove_file(dir.path().join("book.pdf")).unwrap();
+
+    let response = editor.respond("POST", "/api/save", br#"{"download":true}"#);
+    assert_eq!(response.status, 200);
+    let download = editor.respond("GET", "/download/project", &[]);
+    assert_eq!(download.status, 200);
+    let (pdf, project) = score2ebook_core::bundle::read_bundle_bytes(&download.body).unwrap();
+    assert_eq!(&pdf[..2], b"%P");
+    assert_eq!(project.doc.pages.len(), 1);
+}
+
+#[test]
 fn export_downloads_the_book_without_an_output_path() {
     let (_dir, mut editor) = editor_without_paths();
     let response = editor.respond("POST", "/api/export", br#"{"download":true}"#);

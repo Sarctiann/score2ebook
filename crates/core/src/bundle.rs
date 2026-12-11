@@ -1,5 +1,6 @@
 //! The `.S2E` project container: a ZIP with the source PDF and the project.
 
+use std::borrow::Cow;
 use std::io::{Read, Write};
 
 use anyhow::{bail, Context, Result};
@@ -44,6 +45,23 @@ pub fn write_bundle_bytes(pdf: &[u8], project: &Project) -> Result<Vec<u8>> {
         zip.finish()?;
     }
     Ok(out)
+}
+
+/// True when the bytes begin like a ZIP container, which is how a `.S2E`
+/// bundle (and an EPUB) starts. The name and extension do not matter: the
+/// desktop app accepts a bundle under any name, and a mis-named file must not
+/// reach the PDF engine as if it were a PDF.
+pub fn is_bundle(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK\x03\x04")
+}
+
+/// The source PDF inside `bytes`: extracted from a `.S2E` bundle, or `bytes`
+/// itself when it is not one.
+pub fn pdf_bytes(bytes: &[u8]) -> Result<Cow<'_, [u8]>> {
+    if !is_bundle(bytes) {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    Ok(Cow::Owned(read_bundle_bytes(bytes)?.0))
 }
 
 /// Reads the source PDF bytes and the project from memory.

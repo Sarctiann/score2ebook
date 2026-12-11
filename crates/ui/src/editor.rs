@@ -1462,11 +1462,7 @@ match self.render_to(&out_path) {
 
     /// The `.S2E` container for the current project, in memory.
     fn bundle_bytes(&self) -> Result<Vec<u8>> {
-        let source = self
-            .source_path()
-            .ok_or_else(|| anyhow::anyhow!("the session has no source PDF"))?;
-        let pdf = std::fs::read(&source)
-            .map_err(|error| anyhow::anyhow!("reading the source: {error}"))?;
+        let pdf = self.source_pdf_bytes()?;
         let project = Project {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
@@ -1509,11 +1505,31 @@ match self.render_to(&out_path) {
         score2ebook_core::bundle::write_bundle(bundle, &pdf, &project)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn source_path(&self) -> Option<PathBuf> {
         self.source_pdf.clone().or_else(|| {
             let path = Path::new(&self.doc.source);
             path.is_file().then(|| path.to_path_buf())
         })
+    }
+
+    /// The source PDF bytes: the copy the session keeps in memory when it has
+    /// one (the browser), otherwise the file on disk (the desktop app).
+    fn source_pdf_bytes(&self) -> Result<Vec<u8>> {
+        if !self.source_bytes.is_empty() {
+            return Ok(self.source_bytes.clone());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let source = self
+                .source_path()
+                .ok_or_else(|| anyhow::anyhow!("the session has no source PDF"))?;
+            std::fs::read(&source).map_err(|error| anyhow::anyhow!("reading the source: {error}"))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Err(anyhow::anyhow!("the session has no source PDF"))
+        }
     }
 
     fn save_preferences(&mut self) -> Response {

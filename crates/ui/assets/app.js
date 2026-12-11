@@ -1488,7 +1488,11 @@ function applyViewport() {
     badge.hidden = false;
     badge.textContent = "estimated";
     badge.classList.add("warn");
-    badge.title = "The display size is unknown; assuming 96 dpi";
+    badge.title = hasTauri()
+      ? "The display size is unknown; assuming 96 dpi"
+      : "The web version cannot measure your screen, so this size is only an " +
+        "estimate. Download the desktop app for a true-size preview: " +
+        "https://github.com/Sarctiann/score2ebook/releases";
   }
 }
 

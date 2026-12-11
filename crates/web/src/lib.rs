@@ -38,14 +38,19 @@ impl WebClient {
         }
     }
 
-    /// Opens a PDF from memory. Returns `{"pages": n, "needingOcr": [..]}`; the
-    /// pages listed there must be recognised before `detect`.
+    /// Opens a PDF or a `.S2E` bundle from memory. Returns
+    /// `{"pages": n, "needingOcr": [..]}`; the pages listed there must be
+    /// recognised before `detect`. A bundle restores its saved project, so it
+    /// returns `"restored": true` and needs neither OCR nor detection.
     pub fn open(
         &mut self,
         name: &str,
         bytes: &[u8],
         pages: Option<String>,
     ) -> Result<String, JsValue> {
+        if score2ebook_core::bundle::is_bundle(bytes) {
+            return self.open_bundle(name, bytes);
+        }
         let session = Session::open(name, bytes, pages)
             .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
         let scanned = session
@@ -124,7 +129,11 @@ impl WebClient {
 
     /// Opens a project saved by `project_json` without running detection again.
     pub fn restore(&mut self, name: &str, bytes: &[u8], project: &str) -> Result<(), JsValue> {
-        let editor = Session::restore(name, bytes, project, Box::new(self.drafts.clone()))
+        // The stored session keeps whatever the start page had: a PDF, or the
+        // `.S2E` bundle it came from. Either way the editor needs the PDF.
+        let pdf = score2ebook_core::bundle::pdf_bytes(bytes)
+            .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
+        let editor = Session::restore(name, &pdf, project, Box::new(self.drafts.clone()))
             .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
         self.editor = Some(editor);
         self.pending = None;
@@ -145,6 +154,35 @@ impl WebClient {
 }
 
 impl WebClient {
+    /// Restores a `.S2E` bundle: the source PDF inside it plus the project it
+    /// carries. Detection already ran when the bundle was written.
+    fn open_bundle(&mut self, name: &str, bytes: &[u8]) -> Result<String, JsValue> {
+        let (pdf, project) =
+            score2ebook_core::bundle::read_bundle_bytes(bytes).map_err(|error| {
+                JsValue::from_str(&format!(
+                    "this is not a PDF and not a score2ebook bundle: {error:#}"
+                ))
+            })?;
+        let project_json = serde_json::to_string(&project)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let editor = Session::restore(name, &pdf, &project_json, Box::new(self.drafts.clone()))
+            .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
+        let total = {
+            let pdf = score2ebook_core::pdf::PdfDoc::open_bytes(&pdf, name)
+                .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
+            pdf.page_count()
+                .map_err(|error| JsValue::from_str(&format!("{error:#}")))?
+        };
+        self.editor = Some(editor);
+        self.pending = None;
+        Ok(serde_json::json!({
+            "pages": total,
+            "needingOcr": [],
+            "restored": true,
+        })
+        .to_string())
+    }
+
     fn route(&mut self, method: &str, path: &str, body: &[u8]) -> Response {
         let clean = path.split(['?', '#']).next().unwrap_or(path);
         match (method, clean) {

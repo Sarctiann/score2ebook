@@ -1,6 +1,8 @@
 use std::io::Write;
 
-use score2ebook_core::bundle::{read_bundle, write_bundle};
+use score2ebook_core::bundle::{
+    is_bundle, pdf_bytes, read_bundle, write_bundle, write_bundle_bytes,
+};
 use score2ebook_core::model::{Document, Meta};
 use score2ebook_core::project::{Project, UiSettings, PROJECT_VERSION};
 
@@ -55,4 +57,33 @@ fn a_bundle_with_another_format_is_rejected() {
     zip.finish().unwrap();
 
     assert!(read_bundle(&path).is_err());
+}
+
+#[test]
+fn pdf_bytes_borrows_a_pdf_untouched() {
+    let bytes = b"%PDF-1.4 synthetic".to_vec();
+    let source = pdf_bytes(&bytes).unwrap();
+    assert!(matches!(source, std::borrow::Cow::Borrowed(_)));
+    assert_eq!(source.as_ref(), &bytes[..]);
+}
+
+#[test]
+fn pdf_bytes_extracts_the_pdf_from_a_bundle() {
+    let bundle = write_bundle_bytes(b"%PDF-1.4 synthetic", &project()).unwrap();
+    assert!(is_bundle(&bundle));
+    assert_eq!(pdf_bytes(&bundle).unwrap().as_ref(), b"%PDF-1.4 synthetic");
+}
+
+#[test]
+fn a_zip_that_is_not_a_bundle_is_not_a_pdf() {
+    let mut out = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut out));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("book.pdf", options).unwrap();
+        zip.write_all(b"%PDF-1.4 synthetic").unwrap();
+        zip.finish().unwrap();
+    }
+    assert!(is_bundle(&out));
+    assert!(pdf_bytes(&out).is_err());
 }

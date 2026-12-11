@@ -4,6 +4,28 @@ import { install } from "./bridge.js";
 // The pages ask for a path; the shell answers with a Blob URL built from the
 // worker's bytes, because the document never exists on the network.
 const urls = new Map();
+const names = new Map();
+
+// The page downloads by clicking a blob link whose name is empty, and the
+// browser then invents a UUID. The response carries the real name, so keep it
+// and put it on the link before the click runs.
+function filenameOf(response) {
+  const header = response.headers.get("Content-Disposition") || "";
+  const match = header.match(/filename="([^"]+)"/);
+  return match ? match[1] : "";
+}
+
+document.addEventListener(
+  "click",
+  (event) => {
+    const link = event.target instanceof Element ? event.target.closest("a") : null;
+    if (!link || link.download !== "" || !names.has(link.href)) {
+      return;
+    }
+    link.download = names.get(link.href);
+  },
+  true,
+);
 
 // A preview page is XHTML inside a Blob URL, so its own absolute paths would
 // resolve against the Blob and never load. Rewrite them to Blob URLs too.
@@ -35,8 +57,13 @@ window.s2eUrl = async (path) => {
   const previous = urls.get(path);
   if (previous) {
     URL.revokeObjectURL(previous);
+    names.delete(previous);
   }
   const url = URL.createObjectURL(blob);
+  const name = filenameOf(response);
+  if (name) {
+    names.set(url, name);
+  }
   urls.set(path, url);
   return url;
 };

@@ -30,7 +30,7 @@ async function openAndDetect(message) {
   const opened = JSON.parse(
     client.open(message.name, message.bytes, message.pages ?? undefined),
   );
-  const scanned = opened.needingOcr ?? [];
+  const scanned = opened.restored ? [] : opened.needingOcr ?? [];
   for (let index = 0; index < scanned.length; index += 1) {
     const page = scanned[index];
     self.postMessage({
@@ -54,10 +54,12 @@ async function openAndDetect(message) {
       throw new Error(`storing the words of page ${page}: ${error}`);
     }
   }
-  try {
-    client.detect();
-  } catch (error) {
-    throw new Error(`detecting after OCR of ${scanned.length} page(s): ${error}`);
+  if (!opened.restored) {
+    try {
+      client.detect();
+    } catch (error) {
+      throw new Error(`detecting after OCR of ${scanned.length} page(s): ${error}`);
+    }
   }
   source = { name: message.name, bytes: message.bytes };
   await putSession({
