@@ -4,6 +4,12 @@
 //! difference here means the shipped desktop app would produce different
 //! regions, so it must be a deliberate, reviewed decision — never a fix for a
 //! test. Regenerate only with `S2E_BLESS=1` after reviewing the diff.
+//!
+//! The snapshot is the macOS reference. Text boxes follow the system fonts
+//! MuPDF resolves, so Linux and Windows produce slightly different rects for
+//! the same fixtures; the exact guard stays on the reference platform.
+
+#![cfg(target_os = "macos")]
 
 use serde_json::{json, Value};
 use score2ebook_core::model::Document;
