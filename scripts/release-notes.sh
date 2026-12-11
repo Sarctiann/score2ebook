@@ -104,6 +104,20 @@ echo "unzip again and run the command before opening. \`START-HERE.txt\` inside 
 echo "zip repeats this."
 echo
 
+# Windows builds are unsigned too. The note has to be in the release body: the
+# installer is the first thing most users run, and the portable zip has to be
+# unblocked before extraction or every file inside keeps the mark of the web.
+echo "### Windows app"
+echo
+echo "The builds are unsigned, so SmartScreen warns the first time. For the"
+echo "installer, click **More info**, then **Run anyway**. For the portable zip,"
+echo "right-click the downloaded \`.zip\` *before extracting* → **Properties** →"
+echo "tick **Unblock** → **Apply**; otherwise Windows marks every extracted file"
+echo "as coming from the internet. \`START-HERE.txt\` inside the portable zip"
+echo "repeats this. The CLI zip needs the same unblock before extracting; its"
+echo "\`.exe\` may also trigger SmartScreen."
+echo
+
 repository="$(slug)"
 # The compare link needs two refs GitHub knows; the no-argument preview ends at
 # HEAD, which is not one, so it prints the list alone.
