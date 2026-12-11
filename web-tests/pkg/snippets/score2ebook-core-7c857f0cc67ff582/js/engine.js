@@ -224,6 +224,7 @@ export function s2e_drawings(handle, page) {
     },
   });
   loaded.run(device, mupdf.Matrix.identity);
+  device.close();
   device.destroy();
   return JSON.stringify(groups);
 }
@@ -240,6 +241,7 @@ export function s2e_images(handle, page) {
     },
   });
   loaded.run(device, mupdf.Matrix.identity);
+  device.close();
   device.destroy();
   return JSON.stringify(images);
 }
@@ -295,6 +297,7 @@ export function s2e_image_extent(handle, page) {
     },
   });
   loaded.run(device, mupdf.Matrix.identity);
+  device.close();
   device.destroy();
   return JSON.stringify({ max_width: maxWidth, max_height: maxHeight });
 }

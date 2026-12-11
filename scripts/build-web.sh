@@ -51,6 +51,40 @@ for name in ("start.html", "app.html"):
     path.write_text(text)
 PY
 
+echo "Vendoring Tesseract.js…"
+mkdir -p "$OUT/vendor/tesseract"
+cp "$ROOT"/node_modules/tesseract.js/dist/tesseract.esm.min.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js/dist/worker.min.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-simd-lstm.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-lstm.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-lstm.wasm "$OUT/vendor/tesseract/"
+if [ ! -f "$ROOT/web/vendor/spa.traineddata.gz" ]; then
+  echo "Downloading the Spanish traineddata…" >&2
+  mkdir -p "$ROOT/web/vendor"
+  curl -fsSL -o "$ROOT/web/vendor/spa.traineddata.gz" \
+    "https://tessdata.projectnaptha.com/4.0.0/spa.traineddata.gz"
+fi
+cp "$ROOT/web/vendor/spa.traineddata.gz" "$OUT/vendor/tesseract/"
+
+echo "Vendoring Tesseract.js…"
+mkdir -p "$OUT/vendor/tesseract"
+cp "$ROOT"/node_modules/tesseract.js/dist/tesseract.esm.min.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js/dist/worker.min.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js "$OUT/vendor/tesseract/"
+cp "$ROOT"/node_modules/tesseract.js-core/tesseract-core-lstm.wasm "$OUT/vendor/tesseract/"
+# The Spanish model is large; keep one copy under web/vendor and fetch it once.
+if [ ! -f "$ROOT/web/vendor/spa.traineddata.gz" ]; then
+  echo "Fetching spa.traineddata.gz…"
+  curl -fsSL -o "$ROOT/web/vendor/spa.traineddata.gz" \
+    "https://tessdata.projectnaptha.com/4.0.0/spa.traineddata.gz"
+fi
+cp "$ROOT/web/vendor/spa.traineddata.gz" "$OUT/vendor/tesseract/"
+
 echo "Vendoring MuPDF.js…"
 cp "$ROOT"/node_modules/mupdf/dist/mupdf.js "$OUT/vendor/mupdf/"
 cp "$ROOT"/node_modules/mupdf/dist/mupdf-wasm.js "$OUT/vendor/mupdf/"

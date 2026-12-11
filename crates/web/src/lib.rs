@@ -20,41 +20,102 @@ pub fn start() {
 #[wasm_bindgen]
 pub struct WebClient {
     session: Option<Session>,
+    editor: Option<score2ebook_ui::editor::Editor>,
+    pending: Option<Session>,
 }
 
 #[wasm_bindgen]
 impl WebClient {
     #[wasm_bindgen(constructor)]
     pub fn new() -> WebClient {
-        WebClient { session: None }
+        WebClient {
+            session: None,
+            editor: None,
+            pending: None,
+        }
     }
 
-    /// Opens a PDF from memory. Returns `{"pageCount": n}`.
-    pub fn open(&mut self, name: &str, bytes: &[u8], pages: Option<String>) -> Result<String, JsValue> {
-        let mut session = Session::open(name, bytes, pages)
+    /// Opens a PDF from memory. Returns `{"pages": n, "needingOcr": [..]}`; the
+    /// pages listed there must be recognised before `detect`.
+    pub fn open(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        pages: Option<String>,
+    ) -> Result<String, JsValue> {
+        let session = Session::open(name, bytes, pages)
             .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
-        let meta = session
-            .editor_mut()
+        let scanned = session
+            .scanned_pages()
+            .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
+        let total = {
+            let pdf = score2ebook_core::pdf::PdfDoc::open_bytes(bytes, name)
+                .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
+            pdf.page_count()
+                .map_err(|error| JsValue::from_str(&format!("{error:#}")))?
+        };
+        self.session = None;
+        self.editor = None;
+        self.pending = Some(session);
+        Ok(serde_json::json!({ "pages": total, "needingOcr": scanned }).to_string())
+    }
+
+    /// The raster to recognise for a scanned page: `[width, height, scale, data]`.
+    pub fn ocr_raster(&mut self, page: u32) -> Result<JsValue, JsValue> {
+        let session = self
+            .pending
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("no document is open"))?;
+        let (width, height, scale, data) = session
+            .ocr_raster(page)
+            .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
+        let array = js_sys::Array::new();
+        array.push(&JsValue::from_f64(width as f64));
+        array.push(&JsValue::from_f64(height as f64));
+        array.push(&JsValue::from_f64(scale as f64));
+        let bytes = Uint8Array::new_with_length(data.len() as u32);
+        bytes.copy_from(&data);
+        array.push(&bytes);
+        Ok(array.into())
+    }
+
+    /// Stores the words recognised for a page, in raster pixels.
+    pub fn put_words(&mut self, page: u32, scale: f32, tsv: &str) -> Result<(), JsValue> {
+        let session = self
+            .pending
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("no document is open"))?;
+        session
+            .put_words(page, scale, tsv)
+            .map_err(|error| JsValue::from_str(&format!("{error:#}")))
+    }
+
+    /// Runs detection and opens the editor.
+    pub fn detect(&mut self) -> Result<String, JsValue> {
+        let session = self
+            .pending
+            .take()
+            .ok_or_else(|| JsValue::from_str("no document is open"))?;
+        let editor = session
+            .detect()
+            .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
+        self.editor = Some(editor);
+        self.session = None;
+        let meta = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("no document is open"))?
             .respond("GET", "/api/meta", &[]);
-        if meta.status != 200 {
-            return Err(JsValue::from_str(&String::from_utf8_lossy(&meta.body)));
-        }
-        let value: serde_json::Value =
-            serde_json::from_slice(&meta.body).map_err(|error| JsValue::from_str(&error.to_string()))?;
-        self.session = Some(session);
-        Ok(serde_json::json!({
-            "pageCount": value.get("pages").and_then(|pages| pages.as_array()).map_or(0, |pages| pages.len()),
-        })
-        .to_string())
+        Ok(String::from_utf8_lossy(&meta.body).into_owned())
     }
 
     /// The project as JSON, so JavaScript can keep it for the editor page.
     pub fn project_json(&mut self) -> Result<String, JsValue> {
-        let Some(session) = &mut self.session else {
-            return Err(JsValue::from_str("no document is open"));
-        };
-        let project = session
-            .editor_mut()
+        let editor = self
+            .editor
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("no document is open"))?;
+        let project = editor
             .project()
             .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
         serde_json::to_string(&project).map_err(|error| JsValue::from_str(&error.to_string()))
@@ -62,9 +123,11 @@ impl WebClient {
 
     /// Opens a project saved by `project_json` without running detection again.
     pub fn restore(&mut self, name: &str, bytes: &[u8], project: &str) -> Result<(), JsValue> {
-        let session = Session::restore(name, bytes, project)
+        let editor = Session::restore(name, bytes, project)
             .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
-        self.session = Some(session);
+        self.editor = Some(editor);
+        self.session = None;
+        self.pending = None;
         Ok(())
     }
 
@@ -84,8 +147,8 @@ impl WebClient {
             ("POST", "/api/open-path") => {
                 Response::text(400, "opening a path is not available in the browser")
             }
-            _ => match &mut self.session {
-                Some(session) => session.editor_mut().respond(method, path, body),
+            _ => match &mut self.editor {
+                Some(editor) => editor.respond(method, path, body),
                 None => Response::text(409, "no document is open"),
             },
         }
@@ -94,7 +157,11 @@ impl WebClient {
 
 fn into_js(response: Response) -> Result<JsValue, JsValue> {
     let object = Object::new();
-    Reflect::set(&object, &"status".into(), &JsValue::from_f64(response.status as f64))?;
+    Reflect::set(
+        &object,
+        &"status".into(),
+        &JsValue::from_f64(response.status as f64),
+    )?;
     Reflect::set(
         &object,
         &"contentType".into(),

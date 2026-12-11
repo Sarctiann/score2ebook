@@ -1,6 +1,41 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export class WebClient {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Runs detection and opens the editor.
+     */
+    detect(): string;
+    /**
+     * The HTTP-shaped router the page talks to through the fetch bridge.
+     */
+    handle(method: string, path: string, body: Uint8Array): any;
+    constructor();
+    /**
+     * The raster to recognise for a scanned page: `[width, height, scale, data]`.
+     */
+    ocr_raster(page: number): any;
+    /**
+     * Opens a PDF from memory. Returns `{"pages": n, "needingOcr": [..]}`; the
+     * pages listed there must be recognised before `detect`.
+     */
+    open(name: string, bytes: Uint8Array, pages?: string | null): string;
+    /**
+     * The project as JSON, so JavaScript can keep it for the editor page.
+     */
+    project_json(): string;
+    /**
+     * Stores the words recognised for a page, in raster pixels.
+     */
+    put_words(page: number, scale: number, tsv: string): void;
+    /**
+     * Opens a project saved by `project_json` without running detection again.
+     */
+    restore(name: string, bytes: Uint8Array, project: string): void;
+}
+
 /**
  * Full detection for a PDF, in the same shape the golden file uses. Used by
  * the parity harness to compare wasm detection with the frozen native output.
@@ -8,22 +43,35 @@
 export function debug_detect(bytes: Uint8Array): string;
 
 /**
- * One page's primitives as JSON. Used by the parity harness to prove the wasm
- * engine shim sees the same page as the native backend.
+ * One page's primitives as JSON, for the engine parity harness.
  */
 export function debug_page_primitives(bytes: Uint8Array, page: number): string;
+
+export function start(): void;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_webclient_free: (a: number, b: number) => void;
     readonly debug_detect: (a: number, b: number) => [number, number, number, number];
     readonly debug_page_primitives: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly start: () => void;
+    readonly webclient_detect: (a: number) => [number, number, number, number];
+    readonly webclient_handle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
+    readonly webclient_new: () => number;
+    readonly webclient_ocr_raster: (a: number, b: number) => [number, number, number];
+    readonly webclient_open: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
+    readonly webclient_project_json: (a: number) => [number, number, number, number];
+    readonly webclient_put_words: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly webclient_restore: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_exn_store: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

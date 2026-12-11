@@ -169,15 +169,12 @@ pub fn detect_pages_streaming(
         let kind = classify(&probed);
 
         let (raster, words, size, band, skew_deg) = if kind == PageKind::Scanned {
-            let dpi = scan::image_dpi(pdf, index)?;
-            let probe_raster = page_raster(pdf, index, 100.0)?;
-            let skew_deg = scan::estimate_skew(&probe_raster);
-            let mut raster = scan::deskewed_raster(pdf, index, dpi, skew_deg)?;
-            scan::mask_margins(&mut raster);
+            let (raster, skew_deg) = scan::ocr_source(pdf, index)?;
             let size = (
                 raster.width as f32 / raster.scale,
                 raster.height as f32 / raster.scale,
             );
+            ocr::set_current_page(index as u32);
             let mut words = ocr::words(&raster, "spa")?;
             crate::review::repair_drop_cap_words(&mut words, &raster);
             (raster, words, size, 2, skew_deg)

@@ -5,6 +5,7 @@
 // messages that arrive with no handler.
 import init, { WebClient } from "../pkg/score2ebook_web.js";
 import { setSink } from "./events.js";
+import { recognize } from "./ocr.js";
 import { getSession, putSession } from "./store.js";
 
 let client = null;
@@ -16,11 +17,54 @@ function ready() {
       module_or_path: new URL("../pkg/score2ebook_web_bg.wasm", import.meta.url),
     }).then(() => {
       client = new WebClient();
-      setSink((done, total) => self.postMessage({ progress: { done, total } }));
+      setSink((done, total) => self.postMessage({ progress: { phase: "detect", done, total } }));
       return client;
     });
   }
   return booting;
+}
+
+// Scanning needs Tesseract, which is asynchronous; detection does not, so the
+// two run in sequence: open, recognise every scanned page, then detect.
+async function openAndDetect(message) {
+  const opened = JSON.parse(
+    client.open(message.name, message.bytes, message.pages ?? undefined),
+  );
+  const scanned = opened.needingOcr ?? [];
+  for (let index = 0; index < scanned.length; index += 1) {
+    const page = scanned[index];
+    self.postMessage({
+      progress: { phase: "ocr", done: index, total: scanned.length, page },
+    });
+    let raster;
+    try {
+      raster = client.ocr_raster(page);
+    } catch (error) {
+      throw new Error(`preparing page ${page}: ${error}`);
+    }
+    let tsv;
+    try {
+      tsv = await recognize(raster);
+    } catch (error) {
+      throw new Error(`recognising page ${page}: ${error}`);
+    }
+    try {
+      client.put_words(page, raster[2], tsv);
+    } catch (error) {
+      throw new Error(`storing the words of page ${page}: ${error}`);
+    }
+  }
+  try {
+    client.detect();
+  } catch (error) {
+    throw new Error(`detecting after OCR of ${scanned.length} page(s): ${error}`);
+  }
+  await putSession({
+    name: message.name,
+    bytes: message.bytes,
+    project: JSON.parse(client.project_json()),
+  });
+  return opened;
 }
 
 self.postMessage({ ready: true });
@@ -37,14 +81,7 @@ async function handle(message) {
   try {
     await ready();
     if (message.kind === "open") {
-      const opened = JSON.parse(
-        client.open(message.name, message.bytes, message.pages ?? undefined),
-      );
-      await putSession({
-        name: message.name,
-        bytes: message.bytes,
-        project: JSON.parse(client.project_json()),
-      });
+      const opened = await openAndDetect(message);
       self.postMessage({ id: message.id, ok: true, opened });
       return;
     }

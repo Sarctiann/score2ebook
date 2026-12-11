@@ -4,7 +4,29 @@ import { install } from "./bridge.js";
 // The pages ask for a path; the shell answers with a Blob URL built from the
 // worker's bytes, because the document never exists on the network.
 const urls = new Map();
+
+// A preview page is XHTML inside a Blob URL, so its own absolute paths would
+// resolve against the Blob and never load. Rewrite them to Blob URLs too.
+async function previewUrl(path) {
+  const response = await fetch(path);
+  if (!response.ok) {
+    throw new Error(`${path}: ${response.status}`);
+  }
+  let html = await response.text();
+  const assets = new Set(
+    [...html.matchAll(/(?:src|href)="(\/[^"\/][^"]*)"/g)].map((match) => match[1]),
+  );
+  for (const asset of assets) {
+    const url = await window.s2eUrl(asset);
+    html = html.split(`"${asset}"`).join(`"${url}"`);
+  }
+  return URL.createObjectURL(new Blob([html], { type: "application/xhtml+xml" }));
+}
+
 window.s2eUrl = async (path) => {
+  if (path.includes("/preview?")) {
+    return previewUrl(path);
+  }
   const response = await fetch(path);
   if (!response.ok) {
     throw new Error(`${path}: ${response.status}`);

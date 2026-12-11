@@ -163,6 +163,18 @@ pub fn deskewed_raster_color(pdf: &PdfDoc, page: usize, dpi: f32, skew_deg: f32)
 }
 
 /// Paints the outer margins white: spiral holes and page numbers live there.
+/// The raster the pipeline analyses and OCRs for a scanned page: deskewed at
+/// the image's own resolution with the margins masked. One implementation so
+/// the browser's OCR pre-pass sees exactly the pixels detection will.
+pub fn ocr_source(pdf: &PdfDoc, page: usize) -> Result<(Raster, f32)> {
+    let dpi = image_dpi(pdf, page)?;
+    let probe_raster = crate::raster::page_raster(pdf, page, 100.0)?;
+    let skew_deg = estimate_skew(&probe_raster);
+    let mut raster = deskewed_raster(pdf, page, dpi, skew_deg)?;
+    mask_margins(&mut raster);
+    Ok((raster, skew_deg))
+}
+
 pub fn mask_margins(raster: &mut Raster) {
     // The scans bind on the left. Keep the mask tight: at 5% it erased the
     // system brace, which sits a few points inside the margin.

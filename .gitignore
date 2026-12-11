@@ -11,3 +11,5 @@ site/
 fixtures-web/
 web-tests/pkg/
 web-tests/fixtures.json
+
+web/vendor/

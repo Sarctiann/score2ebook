@@ -1,16 +1,26 @@
 //! Tesseract OCR: the CLI speaks TSV, this module turns it into our words.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::ffi::OsStr;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use std::process::{Command, Stdio};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::Context;
 
 use crate::model::Rect;
-use crate::pdf::{Gray8, Word};
+use crate::pdf::Word;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::pdf::Gray8;
 use crate::raster::Raster;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::render::encode_png;
 
 /// Words below this confidence are noise from staves and ornaments.
@@ -20,14 +30,17 @@ const MIN_HEIGHT_PX: f32 = 8.0;
 
 /// The Tesseract binary and, when we ship it, its model directory.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg(not(target_arch = "wasm32"))]
 pub struct OcrTool {
     pub binary: PathBuf,
     pub tessdata: Option<PathBuf>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 static CONFIGURED: OnceLock<PathBuf> = OnceLock::new();
 
 /// Sets the sidecar directory once per process; later calls are ignored.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn configure(tool_dir: PathBuf) {
     let _ = CONFIGURED.set(tool_dir);
 }
@@ -35,6 +48,7 @@ pub fn configure(tool_dir: PathBuf) {
 /// CLI hook: tries `tesseract/` next to the executable, then the macOS
 /// `Contents/Resources/tesseract/` layout. Absence is fine: `resolve` falls
 /// back to `PATH`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn configure_next_to_exe() {
     let Ok(exe) = std::env::current_exe() else {
         return;
@@ -50,6 +64,7 @@ pub fn configure_next_to_exe() {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn next_to_exe_candidates(exe_dir: &Path) -> Vec<PathBuf> {
     vec![
         exe_dir.join("tesseract"),
@@ -57,6 +72,7 @@ pub fn next_to_exe_candidates(exe_dir: &Path) -> Vec<PathBuf> {
     ]
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn exe_name() -> &'static str {
     if cfg!(windows) {
         "tesseract.exe"
@@ -67,6 +83,7 @@ fn exe_name() -> &'static str {
 
 /// Resolves once, caching nothing: `tool()` recomputes from the current
 /// process state so tests and the app share one code path.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn tool() -> Result<OcrTool> {
     resolve(
         CONFIGURED.get().map(PathBuf::as_path),
@@ -80,6 +97,7 @@ pub fn tool() -> Result<OcrTool> {
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn resolve(
     configured: Option<&Path>,
     env_binary: Option<&Path>,
@@ -117,6 +135,7 @@ pub fn resolve(
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn find_on_path(path_var: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(path_var)
         .map(|dir| dir.join(exe_name()))
@@ -209,13 +228,21 @@ fn normalize_roman_label(label: &str) -> String {
     out
 }
 
+/// Parses Tesseract's TSV into words in raster points. Exposed so the browser,
+/// which runs Tesseract.js, shares one parser with the desktop app.
+pub fn words_from_tsv(tsv: &str, scale: f32) -> Vec<Word> {
+    parse_tsv_with(tsv, scale, MIN_CONFIDENCE)
+}
+
 /// Runs Tesseract over the raster and returns its words in raster points.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn words(raster: &Raster, lang: &str) -> Result<Vec<Word>> {
     words_with(raster, lang, None, MIN_CONFIDENCE)
 }
 
 /// Runs Tesseract with an explicit page segmentation mode and confidence
 /// floor. `psm` keeps Tesseract's automatic segmentation when `None`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn words_with(
     raster: &Raster,
     lang: &str,
@@ -242,6 +269,7 @@ pub fn words_with(
 
 /// Recognises one drop-cap letter from its raster box. Empty output (a
 /// punctuation mark, a staff ornament) returns `None`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn single_character(raster: &Raster, rect: Rect) -> Result<Option<char>> {
     let (x0, y0, x1, y1) = raster.pixel_bounds(rect);
     if x1 <= x0 || y1 <= y0 {
@@ -282,6 +310,7 @@ pub fn single_character(raster: &Raster, rect: Rect) -> Result<Option<char>> {
         .map(|ch| ch.to_uppercase().next().unwrap_or(ch)))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn run_tesseract(png: &[u8], args: &[&str]) -> Result<String> {
     let tool = tool()?;
     let mut command = Command::new(&tool.binary);
@@ -312,3 +341,70 @@ fn run_tesseract(png: &[u8], args: &[&str]) -> Result<String> {
 
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
+
+/// Which page the detector is working on. Native Tesseract reads the raster it
+/// is given; the browser reads the words recognised for this page.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_current_page(_page: u32) {}
+
+/// Stores the words the browser recognised for a page, already in raster
+/// points. The detector then finds them synchronously during detection.
+#[cfg(target_arch = "wasm32")]
+pub fn put_words(page: u32, words: Vec<Word>) {
+    wasm::CACHE.with(|cache| {
+        cache.borrow_mut().insert(page, words);
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn set_current_page(page: u32) {
+    wasm::CURRENT.with(|current| current.set(page));
+}
+
+#[cfg(target_arch = "wasm32")]
+mod wasm {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+
+    use anyhow::{anyhow, bail, Result};
+
+    use crate::model::Rect;
+    use crate::pdf::Word;
+    use crate::raster::Raster;
+
+    thread_local! {
+        pub(super) static CACHE: RefCell<HashMap<u32, Vec<Word>>> = RefCell::new(HashMap::new());
+        pub(super) static CURRENT: Cell<u32> = const { Cell::new(0) };
+    }
+
+    fn current() -> u32 {
+        CURRENT.with(|current| current.get())
+    }
+
+    pub fn words(_raster: &Raster, _lang: &str) -> Result<Vec<Word>> {
+        let page = current();
+        CACHE
+            .with(|cache| cache.borrow().get(&page).cloned())
+            .ok_or_else(|| {
+                anyhow!("OCR has not run for page {page}; the browser recognises scanned pages first")
+            })
+    }
+
+    /// A box-level recognition needs a second pass the browser cannot run
+    /// synchronously yet.
+    pub fn words_with(
+        _raster: &Raster,
+        _lang: &str,
+        _psm: Option<u8>,
+        _min_confidence: f32,
+    ) -> Result<Vec<Word>> {
+        bail!("recognising a box is not available in the browser yet")
+    }
+
+    pub fn single_character(_raster: &Raster, _rect: Rect) -> Result<Option<char>> {
+        Ok(None)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub use wasm::{single_character, words, words_with};
