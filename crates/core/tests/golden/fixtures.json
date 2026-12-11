@@ -1,0 +1,756 @@
+{
+  "ChapterPage": {
+    "chapters": [
+      {
+        "page": 0,
+        "title": "CAPÍTULO UNO"
+      }
+    ],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "CloselyStackedStaves": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              439.92,
+              462.44
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 2
+          }
+        ]
+      }
+    ]
+  },
+  "ColorPatch": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "ExampleCiting": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": "Ejemplo 3-31",
+            "rect": [
+              39.96,
+              276.28,
+              439.92,
+              392.6
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "FigurePanel": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "FullPagePhoto": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 1,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "GutterStaff": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              456.28,
+              557.12,
+              572.6
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 2
+          }
+        ]
+      }
+    ]
+  },
+  "Outline": {
+    "chapters": [
+      {
+        "page": 0,
+        "title": "Part I"
+      },
+      {
+        "page": 1,
+        "title": "Chapter One"
+      },
+      {
+        "page": 2,
+        "title": "Chapter Two"
+      }
+    ],
+    "pages": [
+      {
+        "absorbed_blocks": 1,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              0.0,
+              0.0,
+              595.0,
+              842.0
+            ],
+            "system_ids": []
+          }
+        ],
+        "systems": []
+      },
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 1,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      },
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 2,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "PhotoOnStaves": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              439.92,
+              492.32
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 2
+          }
+        ]
+      }
+    ]
+  },
+  "PianoSystem": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              442.08,
+              404.48
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 2
+          }
+        ]
+      }
+    ]
+  },
+  "Pickup": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              456.28,
+              182.16,
+              572.6
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "PickupAndStaff": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              442.08,
+              372.44
+            ],
+            "system_ids": [
+              0
+            ]
+          },
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              456.28,
+              182.16,
+              572.6
+            ],
+            "system_ids": [
+              1
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          },
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "ProseOnly": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "ProsePhoto": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "Rule": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "StaffWithSideNote": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              340.0,
+              372.44
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "StavesWithProseBetween": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              439.92,
+              361.53
+            ],
+            "system_ids": [
+              0
+            ]
+          },
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              395.5,
+              439.92,
+              491.78
+            ],
+            "system_ids": [
+              1
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          },
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "TwoColumn": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "TwoStaves": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              442.08,
+              492.32
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 2
+          }
+        ]
+      }
+    ]
+  },
+  "TwoStavesBarOutsideOverlap": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              439.92,
+              492.32
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 2
+          }
+        ]
+      }
+    ]
+  },
+  "TwoStavesJoinedByBar": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              439.92,
+              492.32
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": 0.0,
+            "staves": 2
+          }
+        ]
+      }
+    ]
+  },
+  "VectorDiagram": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 1,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
+  "WithAnalysisBelow": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 1,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              442.08,
+              398.53
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "WithCaption": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 1,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": "Ejemplo 3-31",
+            "rect": [
+              39.96,
+              292.53,
+              439.92,
+              392.6
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "WithChords": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 1,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              276.28,
+              439.92,
+              392.6
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "WithChordsAndProse": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 1,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              276.28,
+              442.08,
+              392.6
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
+  "WithLyrics": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 1,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              439.92,
+              372.44
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  }
+}

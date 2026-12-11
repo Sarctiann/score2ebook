@@ -81,6 +81,39 @@ pub enum FixtureKind {
     PhotoOnStaves,
 }
 
+impl FixtureKind {
+    /// Every fixture that needs no external tool. The scanned builders are
+    /// excluded: their output depends on Tesseract and its traineddata.
+    pub const ALL: &'static [FixtureKind] = &[
+        FixtureKind::ProseOnly,
+        FixtureKind::StaffWithSideNote,
+        FixtureKind::WithAnalysisBelow,
+        FixtureKind::TwoStaves,
+        FixtureKind::CloselyStackedStaves,
+        FixtureKind::TwoStavesJoinedByBar,
+        FixtureKind::TwoStavesBarOutsideOverlap,
+        FixtureKind::ColorPatch,
+        FixtureKind::Rule,
+        FixtureKind::TwoColumn,
+        FixtureKind::Pickup,
+        FixtureKind::PianoSystem,
+        FixtureKind::GutterStaff,
+        FixtureKind::WithChords,
+        FixtureKind::WithLyrics,
+        FixtureKind::WithChordsAndProse,
+        FixtureKind::WithCaption,
+        FixtureKind::ExampleCiting,
+        FixtureKind::StavesWithProseBetween,
+        FixtureKind::PickupAndStaff,
+        FixtureKind::ChapterPage,
+        FixtureKind::FullPagePhoto,
+        FixtureKind::VectorDiagram,
+        FixtureKind::FigurePanel,
+        FixtureKind::ProsePhoto,
+        FixtureKind::PhotoOnStaves,
+    ];
+}
+
 /// Writes the fixture to a temporary file that is deleted when dropped.
 pub fn build_fixture(kind: FixtureKind) -> NamedTempFile {
     build(kind).expect("synthetic fixture should build")
