@@ -108,6 +108,10 @@ fn save_downloads_a_bundle_without_a_project_path() {
     assert!(download.filename.as_deref().unwrap().ends_with(".S2E"));
 }
 
+// Removing an open file is only possible on Unix; on Windows the editor's
+// PdfDoc still holds the file, so the byte-only fallback is covered there by
+// `web-tests/bundle-check.mjs` running in the browser.
+#[cfg(unix)]
 #[test]
 fn save_downloads_a_bundle_from_kept_source_bytes_when_the_file_is_gone() {
     let (dir, editor) = editor_without_paths();
