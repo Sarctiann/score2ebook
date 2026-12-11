@@ -3,7 +3,7 @@
 //
 // A worker drops messages that arrive before its module finished loading, so
 // calls wait for its `ready` message before being posted.
-const REQUEST_PATHS = [/^\/api\//, /^\/pdf\//, /^\/epub\//];
+const REQUEST_PATHS = [/^\/api\//, /^\/pdf\//, /^\/epub\//, /^\/download\//];
 
 export function install(worker) {
   const pending = new Map();
@@ -66,7 +66,7 @@ export function install(worker) {
       if (!reply.ok) {
         return new Response(reply.error, { status: 400 });
       }
-      return new Response(JSON.stringify({ url: "/editor" }), {
+      return new Response(JSON.stringify({ url: "/edit" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });

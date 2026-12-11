@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use anyhow::{bail, Result};
@@ -43,6 +44,37 @@ use crate::response::Response;
 use crate::progress::{Detection, State};
 
 /// HTTP page image width quality; the browser scales it down.
+/// Elapsed time for the status line. The browser has no monotonic clock in
+/// `std`, so it reads the JavaScript one.
+struct Timer {
+    #[cfg(not(target_arch = "wasm32"))]
+    started: Instant,
+    #[cfg(target_arch = "wasm32")]
+    started: f64,
+}
+
+impl Timer {
+    fn start() -> Self {
+        Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            started: Instant::now(),
+            #[cfg(target_arch = "wasm32")]
+            started: js_sys::Date::now(),
+        }
+    }
+
+    fn elapsed_ms(&self) -> u64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.started.elapsed().as_millis() as u64
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            (js_sys::Date::now() - self.started) as u64
+        }
+    }
+}
+
 const PAGE_DPI: f32 = 120.0;
 const MIN_REGION_PT: f32 = 4.0;
 const MAX_REGIONS: usize = 200;
@@ -1187,7 +1219,7 @@ impl Editor {
             } else {
                 "epub"
             };
-            let started = Instant::now();
+            let started = Timer::start();
             if let Err(error) = self.save_project().and_then(|()| self.write_bundle()) {
                 return Response::text(500, format!("saving the project: {error:#}"));
             }
@@ -1214,7 +1246,7 @@ impl Editor {
                 "output": name.clone(),
                 "download": "/download/output",
                 "name": name,
-                "elapsed_ms": started.elapsed().as_millis(),
+                "elapsed_ms": started.elapsed_ms(),
                 "unresolved": self.unresolved(),
             }));
         }
@@ -1249,7 +1281,7 @@ match self.render_to(&out_path) {
         }
         Response::json(json!({
             "output": out_path.display().to_string(),
-            "elapsed_ms": started.elapsed().as_millis(),
+            "elapsed_ms": started.elapsed_ms(),
             "unresolved": self.unresolved(),
         }))
     }

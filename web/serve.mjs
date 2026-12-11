@@ -22,7 +22,9 @@ function resolve(pathname) {
   if (pathname === "/" || pathname === "/start") {
     return join(root, "assets", "start.html");
   }
-  if (pathname === "/editor") {
+  // `app.js` treats `/edit` as the editable view and any other path as the
+  // preview, so the editor lives there in the browser.
+  if (pathname === "/edit" || pathname === "/editor") {
     return join(root, "assets", "app.html");
   }
   const candidate = normalize(join(root, pathname));

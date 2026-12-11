@@ -3182,9 +3182,9 @@ async function exportBook() {
   }
 }
 
-function downloadFile(url) {
+async function downloadFile(url) {
   const link = document.createElement("a");
-  link.href = url;
+  link.href = await assetUrl(url);
   link.download = "";
   document.body.append(link);
   link.click();
