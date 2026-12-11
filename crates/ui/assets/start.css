@@ -5,8 +5,13 @@
   --text: #222222;
   --muted: #666666;
   --border: #cccccc;
-  --accent: #333333;
-  --accent-text: #ffffff;
+  --surface-alt: #f2f2f2;
+  /* The primary action wears the app icon's blue (#37699c), like an active
+     control in the editor: deep fill in the light theme, and the deep tone with
+     a lifted border in the dark one. */
+  --active-bg: #37699c;
+  --active-ink: #ffffff;
+  --active-border: #2f5b8a;
   --danger: #a00000;
 }
 
@@ -17,8 +22,10 @@
     --text: #ededed;
     --muted: #b0b0b0;
     --border: #4f4f4f;
-    --accent: #ededed;
-    --accent-text: #111111;
+    --surface-alt: #363636;
+    --active-bg: #2f5b8a;
+    --active-ink: #ffffff;
+    --active-border: #7aa7d8;
     --danger: #ff8a7a;
   }
 }
@@ -110,9 +117,9 @@ button:hover:not(:disabled) { border-color: var(--muted); }
 button:disabled { opacity: .5; cursor: default; }
 
 button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-text);
+  border-color: var(--active-border);
+  background: var(--active-bg);
+  color: var(--active-ink);
   font-weight: 600;
 }
 
@@ -142,17 +149,17 @@ button.primary {
   color: inherit; font: inherit; cursor: pointer;
 }
 .recent-open:hover, .recent-open:focus-visible {
-  background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .12);
+  background: var(--surface-alt); border-color: var(--border);
 }
 .recent-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-age { color: #9b968d; font-size: 12px; white-space: nowrap; }
+.recent-age { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .recent-dir {
-  grid-column: 1 / -1; color: #9b968d; font-size: 12px;
+  grid-column: 1 / -1; color: var(--muted); font-size: 12px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .recent-open.missing { opacity: .5; }
 .recent-remove {
   flex: none; width: 30px; border: 1px solid transparent; border-radius: 8px;
-  background: transparent; color: #9b968d; font: inherit; cursor: pointer;
+  background: transparent; color: var(--muted); font: inherit; cursor: pointer;
 }
-.recent-remove:hover { color: #fff; border-color: rgba(255, 255, 255, .12); }
+.recent-remove:hover { color: var(--text); border-color: var(--border); }

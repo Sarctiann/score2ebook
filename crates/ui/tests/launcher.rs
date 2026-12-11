@@ -36,6 +36,29 @@ fn the_start_page_lists_recent_documents() {
     assert!(String::from_utf8_lossy(&js.body).contains("/api/recent"));
 }
 
+#[test]
+fn the_start_page_primary_action_wears_the_accent_blue() {
+    let mut launcher = Launcher::new(true);
+    let css = launcher.respond("GET", "/assets/start.css", &[]);
+    assert_eq!(css.status, 200);
+    let css = String::from_utf8_lossy(&css.body).into_owned();
+
+    let rule = css
+        .split("button.primary {")
+        .nth(1)
+        .expect("the primary button rule")
+        .split('}')
+        .next()
+        .unwrap();
+    assert!(rule.contains("var(--active-bg)"));
+    assert!(rule.contains("var(--active-ink)"));
+    assert!(rule.contains("var(--active-border)"));
+    // Both themes define the trio: the light fill and the lifted dark border.
+    assert!(css.contains("--active-bg: #37699c"));
+    assert!(css.contains("--active-bg: #2f5b8a"));
+    assert!(css.contains("--active-border: #7aa7d8"));
+}
+
 fn fixture_bytes() -> Vec<u8> {
     let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::WithChords);
     std::fs::read(fixture.path()).unwrap()
