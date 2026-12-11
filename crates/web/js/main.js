@@ -41,6 +41,22 @@ window.s2eUrl = async (path) => {
   return url;
 };
 
+// The worker reports how far OCR and detection are; the start screen has one
+// status line, so it doubles as the progress bar.
+window.addEventListener("s2e-progress", (event) => {
+  const status = document.getElementById("status");
+  if (!status) {
+    return;
+  }
+  const { phase, done, total } = event.detail ?? {};
+  if (phase === "ocr") {
+    status.textContent =
+      total > 0 ? `recognising scanned pages… ${Math.min(done + 1, total)}/${total}` : "recognising scanned pages…";
+  } else if (phase === "detect") {
+    status.textContent = "detecting…";
+  }
+});
+
 if (window.Worker) {
   const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   worker.onerror = (event) => console.error("[worker error]", event.message || event);

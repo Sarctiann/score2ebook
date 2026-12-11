@@ -4,6 +4,7 @@
 #![cfg(target_arch = "wasm32")]
 
 pub mod session;
+pub mod store;
 
 use js_sys::{Object, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -11,6 +12,7 @@ use wasm_bindgen::prelude::*;
 use score2ebook_ui::response::Response;
 
 use crate::session::Session;
+use crate::store::DraftStore;
 
 #[wasm_bindgen(start)]
 pub fn start() {
@@ -19,9 +21,10 @@ pub fn start() {
 
 #[wasm_bindgen]
 pub struct WebClient {
-    session: Option<Session>,
     editor: Option<score2ebook_ui::editor::Editor>,
     pending: Option<Session>,
+    /// Edits serialised since the last drain; the worker writes them out.
+    drafts: DraftStore,
 }
 
 #[wasm_bindgen]
@@ -29,9 +32,9 @@ impl WebClient {
     #[wasm_bindgen(constructor)]
     pub fn new() -> WebClient {
         WebClient {
-            session: None,
             editor: None,
             pending: None,
+            drafts: DraftStore::default(),
         }
     }
 
@@ -54,7 +57,6 @@ impl WebClient {
             pdf.page_count()
                 .map_err(|error| JsValue::from_str(&format!("{error:#}")))?
         };
-        self.session = None;
         self.editor = None;
         self.pending = Some(session);
         Ok(serde_json::json!({ "pages": total, "needingOcr": scanned }).to_string())
@@ -97,10 +99,9 @@ impl WebClient {
             .take()
             .ok_or_else(|| JsValue::from_str("no document is open"))?;
         let editor = session
-            .detect()
+            .detect(Box::new(self.drafts.clone()))
             .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
         self.editor = Some(editor);
-        self.session = None;
         let meta = self
             .editor
             .as_mut()
@@ -123,12 +124,17 @@ impl WebClient {
 
     /// Opens a project saved by `project_json` without running detection again.
     pub fn restore(&mut self, name: &str, bytes: &[u8], project: &str) -> Result<(), JsValue> {
-        let editor = Session::restore(name, bytes, project)
+        let editor = Session::restore(name, bytes, project, Box::new(self.drafts.clone()))
             .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
         self.editor = Some(editor);
-        self.session = None;
         self.pending = None;
         Ok(())
+    }
+
+    /// The newest project the editor saved, if anything changed since the last
+    /// call. The worker persists it to IndexedDB.
+    pub fn take_draft(&mut self) -> Option<String> {
+        self.drafts.take()
     }
 
     /// The HTTP-shaped router the page talks to through the fetch bridge.

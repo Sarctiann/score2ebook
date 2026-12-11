@@ -59,12 +59,29 @@ async function openAndDetect(message) {
   } catch (error) {
     throw new Error(`detecting after OCR of ${scanned.length} page(s): ${error}`);
   }
+  source = { name: message.name, bytes: message.bytes };
   await putSession({
     name: message.name,
     bytes: message.bytes,
     project: JSON.parse(client.project_json()),
   });
   return opened;
+}
+
+// Autosave: the editor serialises a project per edit; this drains the slot and
+// writes it to IndexedDB. The source bytes come from the last open.
+let source = null;
+
+async function flushDraft() {
+  const json = client.take_draft?.();
+  if (!json || !source) {
+    return;
+  }
+  await putSession({
+    name: source.name,
+    bytes: source.bytes,
+    project: JSON.parse(json),
+  });
 }
 
 self.postMessage({ ready: true });
@@ -90,6 +107,7 @@ async function handle(message) {
       let restored = false;
       if (stored) {
         client.restore(stored.name, stored.bytes, JSON.stringify(stored.project));
+        source = { name: stored.name, bytes: stored.bytes };
         restored = true;
       }
       self.postMessage({ id: message.id, ok: true, restored });
@@ -100,6 +118,7 @@ async function handle(message) {
       message.path,
       message.body ?? new Uint8Array(),
     );
+    await flushDraft();
     self.postMessage({ id: message.id, ok: true, ...response }, [response.body.buffer]);
   } catch (error) {
     self.postMessage({ id: message.id, ok: false, error: String(error) });

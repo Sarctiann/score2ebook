@@ -9,7 +9,7 @@ use score2ebook_core::model::PageKind;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::project::{fill_metadata, Settings};
 use score2ebook_core::selection::PageSelection;
-use score2ebook_ui::editor::Editor;
+use score2ebook_ui::editor::{Editor, Persistence};
 use score2ebook_ui::progress::Detection;
 
 pub struct Session {
@@ -78,7 +78,7 @@ impl Session {
     }
 
     /// Runs detection with the recognised pages in place, then opens the editor.
-    pub fn detect(self) -> Result<Editor> {
+    pub fn detect(self, store: Box<dyn Persistence>) -> Result<Editor> {
         let detector = PdfDoc::open_bytes(&self.bytes, &self.name)?;
         let detection = Detection::run_inline(
             detector,
@@ -98,16 +98,23 @@ impl Session {
         let pdf = PdfDoc::open_bytes(&self.bytes, &self.name)?;
         Ok(Editor::new(pdf, doc, Settings::default(), None, None)
             .with_selection(self.selection)
-            .with_source_bytes(self.bytes))
+            .with_source_bytes(self.bytes)
+            .with_persistence(store))
     }
 
     /// Rebuilds the editor from a saved project: no detection, no waiting.
-    pub fn restore(name: &str, bytes: &[u8], project: &str) -> Result<Editor> {
+    pub fn restore(
+        name: &str,
+        bytes: &[u8],
+        project: &str,
+        store: Box<dyn Persistence>,
+    ) -> Result<Editor> {
         let parsed: score2ebook_core::project::Project = serde_json::from_str(project)
             .context("reading the saved project")?;
         let pdf = PdfDoc::open_bytes(bytes, name)?;
         Ok(Editor::new(pdf, parsed.doc, parsed.settings, None, None)
             .with_source_bytes(bytes.to_vec())
-            .with_ui(parsed.ui))
+            .with_ui(parsed.ui)
+            .with_persistence(store))
     }
 }
