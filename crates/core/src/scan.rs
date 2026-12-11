@@ -2,7 +2,6 @@
 
 use anyhow::Result;
 
-use crate::model::Rect;
 use crate::pdf::{PdfDoc, Rgb8};
 use crate::raster::{Raster, SCAN_INK_THRESHOLD};
 use crate::render::{compose, rotate, scale_matrix, translate};
@@ -38,7 +37,7 @@ pub fn estimate_skew(raster: &Raster) -> f32 {
     let max = raster.height as f32 + max_shift;
     let bins_len = (max - min).ceil().max(1.0) as usize;
 
-    let (coarse, best_score, worst_score, _) = sweep(
+    let (coarse, best_score, worst_score) = sweep(
         &points,
         -COARSE_RANGE,
         COARSE_RANGE,
@@ -50,58 +49,7 @@ pub fn estimate_skew(raster: &Raster) -> f32 {
         return 0.0;
     }
 
-    let (fine, _, _, _) = sweep(
-        &points,
-        coarse - FINE_RANGE,
-        coarse + FINE_RANGE,
-        FINE_STEP,
-        min,
-        bins_len,
-    );
-    -fine
-}
-
-/// Angle of a figure's frame, measured from the ink inside `rect`. The frame's
-/// long borders (or the staff inside) give a strong projection peak; a region
-/// with no long horizontal structure returns 0.
-pub fn frame_angle(raster: &Raster, rect: Rect) -> f32 {
-    let (x0, y0, x1, y1) = raster.pixel_bounds(rect);
-    if x1 <= x0 || y1 <= y0 {
-        return 0.0;
-    }
-
-    let mut points: Vec<(f32, f32)> = Vec::new();
-    for y in (y0..y1).step_by(2) {
-        for x in (x0..x1).step_by(2) {
-            if raster.is_ink(x, y) {
-                points.push((x as f32, y as f32));
-            }
-        }
-    }
-    if points.len() < MIN_SAMPLES {
-        return 0.0;
-    }
-
-    let width = (x1 - x0) as f32;
-    let max_shift = width * COARSE_RANGE.to_radians().tan() + 2.0;
-    let min = -max_shift;
-    let max = (y1 - y0) as f32 + max_shift;
-    let bins_len = (max - min).ceil().max(1.0) as usize;
-
-    let (coarse, best_score, worst_score, peak) = sweep(
-        &points,
-        -COARSE_RANGE,
-        COARSE_RANGE,
-        COARSE_STEP,
-        min,
-        bins_len,
-    );
-    // A frame line must own a fifth of the sampled ink; erratic edges do not.
-    if best_score <= worst_score * 1.1 || (peak as usize) * 5 < points.len() {
-        return 0.0;
-    }
-
-    let (fine, _, _, _) = sweep(
+    let (fine, _, _) = sweep(
         &points,
         coarse - FINE_RANGE,
         coarse + FINE_RANGE,
@@ -113,7 +61,7 @@ pub fn frame_angle(raster: &Raster, rect: Rect) -> f32 {
 }
 
 /// Variance of the projection over an angle range, onto fixed bins. Returns
-/// `(best angle, best score, worst score, biggest bin at the best angle)`.
+/// `(best angle, best score, worst score)`.
 fn sweep(
     points: &[(f32, f32)],
     from: f32,
@@ -121,11 +69,10 @@ fn sweep(
     step: f32,
     min: f32,
     bins_len: usize,
-) -> (f32, f32, f32, u32) {
+) -> (f32, f32, f32) {
     let mut best_angle = from;
     let mut best_score = f32::MIN;
     let mut worst_score = f32::MAX;
-    let mut peak = 0u32;
 
     let mut angle = from;
     while angle <= to + f32::EPSILON {
@@ -146,17 +93,15 @@ fn sweep(
         let mean = sum / count;
         let score = (sum_sq / count - mean * mean) as f32;
 
-        let high = bins.iter().copied().max().unwrap_or(0);
         if score > best_score {
             best_score = score;
             best_angle = angle;
-            peak = high;
         }
         worst_score = worst_score.min(score);
         angle += step;
     }
 
-    (best_angle, best_score, worst_score, peak)
+    (best_angle, best_score, worst_score)
 }
 
 /// Size of the axis-aligned box that contains a `size` page rotated by

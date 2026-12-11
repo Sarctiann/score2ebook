@@ -416,18 +416,17 @@ pub fn render_all(pdf: &PdfDoc, doc: &Document, opts: &Options) -> Result<Vec<(u
     Ok(crops)
 }
 
-/// Crops every region of one page, in region order. The review app uses this
-/// for its per-region inspector; `render_all` uses it for the whole book.
 /// Residual angle of every region on a scanned page, measured on the deskewed
-/// canvas: the staff's fit for systems, the frame's edges for figures.
-fn scan_angles(page: &ModelPage, raster: &crate::raster::Raster) -> Vec<f32> {
+/// canvas: the staff's fit for systems. A figure has no staff of its own, so it
+/// keeps whatever angle the user set.
+fn scan_angles(page: &ModelPage) -> Vec<f32> {
     page.regions
         .iter()
-        .map(|region| region_angle(page, region, raster))
+        .map(|region| region_angle(page, region))
         .collect()
 }
 
-fn region_angle(page: &ModelPage, region: &Region, raster: &crate::raster::Raster) -> f32 {
+fn region_angle(page: &ModelPage, region: &Region) -> f32 {
     let mut sum = 0.0;
     let mut count = 0usize;
     for id in &region.system_ids {
@@ -436,16 +435,17 @@ fn region_angle(page: &ModelPage, region: &Region, raster: &crate::raster::Raste
             count += 1;
         }
     }
-    if count > 0 {
-        // A system's own staff fit is the only trusted angle for scans; the
-        // projection over a band also locks onto labels and text, which would
-        // tilt straight systems. Figures below still use their frame.
-        sum / count as f32
-    } else {
-        scan::frame_angle(raster, region.rect)
+    if count == 0 {
+        return 0.0;
     }
+    // A system's own staff fit is the only trusted angle for scans; the
+    // projection over a band also locks onto labels and text, which would
+    // tilt straight systems.
+    sum / count as f32
 }
 
+/// Crops every region of one page, in region order. The review app uses this
+/// for its per-region inspector; `render_all` uses it for the whole book.
 pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Result<Vec<Image>> {
     if page.regions.is_empty() {
         return Ok(Vec::new());
@@ -465,14 +465,12 @@ pub fn render_page_crops(pdf: &PdfDoc, page: &ModelPage, opts: &Options) -> Resu
     // the residual angle of each region.
     let (pixels, page_scale, native_dpi, region_angles) = if scanned {
         let dpi = scan::image_dpi(pdf, page.index as usize)?;
+        let angles = scan_angles(page);
         if color {
             let rgb = scan::deskewed_raster_color(pdf, page.index as usize, dpi, page.skew_deg)?;
-            let gray = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
-            let angles = scan_angles(page, &gray);
             (Pixels::Rgb(rgb), dpi / 72.0, dpi, angles)
         } else {
             let raster = scan::deskewed_raster(pdf, page.index as usize, dpi, page.skew_deg)?;
-            let angles = scan_angles(page, &raster);
             (
                 Pixels::Gray(Gray8 {
                     width: raster.width,
@@ -813,5 +811,19 @@ mod tests {
         let mut pages = vec![page()];
         image_fallbacks(&mut pages, &[0.2], 1);
         assert!(pages[0].regions.is_empty());
+    }
+
+    #[test]
+    fn a_figure_with_no_system_is_never_given_an_angle() {
+        let region = Region {
+            id: 1,
+            kind: RegionKind::Figure,
+            rect: Rect::new(0.0, 100.0, 600.0, 500.0),
+            system_ids: Vec::new(),
+            caption: None,
+            source: crate::model::RegionSource::Manual,
+            angle_deg: None,
+        };
+        assert_eq!(region_angle(&page(), &region), 0.0);
     }
 }

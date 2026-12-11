@@ -1,8 +1,7 @@
-use score2ebook_core::model::Rect;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::raster::{page_raster, Raster, SCAN_INK_THRESHOLD, VECTOR_INK_THRESHOLD};
 use score2ebook_core::scan::{
-    deskewed_raster, estimate_skew, frame_angle, image_dpi, mask_margins, rotated_size,
+    deskewed_raster, estimate_skew, image_dpi, mask_margins, rotated_size,
 };
 
 fn slanted(degrees: f32) -> Raster {
@@ -185,36 +184,4 @@ fn vertical_rules_do_not_invent_an_angle() {
     }
     let estimate = estimate_skew(&raster);
     assert!(estimate.abs() < 0.15, "{estimate}");
-}
-
-#[test]
-fn a_tilted_frame_reports_its_angle() {
-    let mut raster = slanted_wide(0.0);
-    raster.data.fill(255);
-    for x in 0..600 {
-        for base in [100.0f32, 500.0] {
-            let y = base + x as f32 * 2.0f32.to_radians().tan();
-            for dy in 0..2 {
-                let y = y.round() as i32 + dy;
-                if (0..800).contains(&y) {
-                    raster.data[(y as u32 * 600 + x) as usize] = 0;
-                }
-            }
-        }
-    }
-    let angle = frame_angle(&raster, Rect::new(0.0, 60.0, 600.0, 560.0));
-    assert!((angle + 2.0).abs() < 0.2, "{angle}");
-}
-
-#[test]
-fn a_region_with_no_long_runs_has_no_frame_angle() {
-    let mut raster = slanted_wide(0.0);
-    raster.data.fill(255);
-    for x in (0..600).step_by(40) {
-        for y in 100..500 {
-            raster.data[(y * 600 + x) as usize] = 0;
-        }
-    }
-    let angle = frame_angle(&raster, Rect::new(0.0, 60.0, 600.0, 560.0));
-    assert_eq!(angle, 0.0);
 }

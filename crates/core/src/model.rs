@@ -152,7 +152,8 @@ pub struct Region {
     pub system_ids: Vec<u32>,
     pub caption: Option<String>,
     pub source: RegionSource,
-    /// Manual crop rotation in degrees; `None` keeps the automatic angle.
+    /// Manual crop rotation in degrees. `None` keeps the detected angle of the
+    /// systems the region covers, which is 0 for a figure.
     #[serde(default)]
     pub angle_deg: Option<f32>,
 }
