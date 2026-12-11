@@ -1,8 +1,11 @@
 //! EPUB 3 writer. Minimal, e-ink oriented: serif, generous line height, images
 //! at full width.
 
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(unused_imports)]
 use std::fs::File;
 use std::io::Write;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 use anyhow::Result;
@@ -91,9 +94,17 @@ impl EpubBook {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
-    let file = File::create(out)?;
-    let mut zip = ZipWriter::new(file);
+    let bytes = epub_bytes(book)?;
+    std::fs::write(out, bytes)?;
+    Ok(())
+}
+
+/// The whole book as an EPUB file in memory.
+pub fn epub_bytes(book: &EpubBook) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut zip = ZipWriter::new(std::io::Cursor::new(&mut out));
 
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -127,7 +138,7 @@ pub fn write_epub(book: &EpubBook, out: &Path) -> Result<()> {
     }
 
     zip.finish()?;
-    Ok(())
+    Ok(out)
 }
 
 /// The EPUB stylesheet for one text style. Sizes stay relative so the reader's

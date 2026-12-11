@@ -152,29 +152,32 @@ export function s2e_words(handle, page) {
   return JSON.stringify(words.map((word) => ({ text: word.text, rect: word.rect })));
 }
 
-function pathBounds(path, ctm, stroke) {
-  if (path.getBounds) {
-    try {
-      const empty = stroke ?? new mupdf.StrokeState({});
-      const bounds = path.getBounds(empty, ctm);
-      if (bounds && bounds.length === 4) {
-        return bounds.slice();
-      }
-    } catch {
-      // Fall through to walking the path.
-    }
-  }
+function pathBounds(path, ctm) {
+  // Mirror mupdf-rs's DrawingPathWalker: every point is transformed by the
+  // device ctm and the path rect is their union. `Path.getBounds` applies the
+  // transform differently, so it is only a fallback.
+  const tx = (x, y) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]];
   let rect = null;
+  let last = [0, 0];
+  const include = (point) => {
+    rect = unionRect(rect, [point[0], point[1], point[0], point[1]]);
+  };
   path.walk({
     moveTo(x, y) {
-      rect = unionRect(rect, [x, y, x, y]);
+      last = tx(x, y);
+      include(last);
     },
     lineTo(x, y) {
-      rect = unionRect(rect, [x, y, x, y]);
+      last = tx(x, y);
+      include(last);
     },
     curveTo(x1, y1, x2, y2, x3, y3) {
-      rect = unionRect(rect, [x1, y1, x3, y3]);
+      include(tx(x1, y1));
+      include(tx(x2, y2));
+      last = tx(x3, y3);
+      include(last);
     },
+    closePath() {},
   });
   return rect ?? [0, 0, 0, 0];
 }
@@ -207,7 +210,7 @@ export function s2e_drawings(handle, page) {
     },
     strokePath(path, stroke, ctm) {
       const candidate = {
-        rect: pathBounds(path, ctm, stroke),
+        rect: pathBounds(path, ctm),
         items: pathItems(path),
         filled: false,
         stroked: true,
@@ -299,7 +302,7 @@ export function s2e_image_extent(handle, page) {
 export function s2e_render(handle, page, matrix, gray) {
   const loaded = pageOf(handle, page);
   const colorspace = gray ? mupdf.ColorSpace.DeviceGray : mupdf.ColorSpace.DeviceRGB;
-  const pixmap = loaded.toPixmap(matrix, colorspace, false, false);
+  const pixmap = loaded.toPixmap([...matrix], colorspace, false, false);
   const width = pixmap.getWidth();
   const height = pixmap.getHeight();
   const stride = pixmap.getStride();

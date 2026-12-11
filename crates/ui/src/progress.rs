@@ -9,6 +9,7 @@ use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages_streaming, Options};
 use score2ebook_core::selection::PageSelection;
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,8 +90,28 @@ impl Detection {
         self.final_doc.lock().unwrap().take()
     }
 
+    /// Runs detection on the calling thread. The browser client has no
+    /// threads; it keeps the same observable state.
+    pub fn run_inline(
+        pdf: PdfDoc,
+        options: Options,
+        selection: Option<PageSelection>,
+    ) -> Arc<Self> {
+        let total = pdf.page_count().unwrap_or_default();
+        let detection = Self::new(total);
+        let result = detect_pages_streaming(&pdf, &options, selection.as_ref(), &mut |page| {
+            detection.page(page.clone());
+        });
+        match result {
+            Ok(doc) => detection.finish(doc),
+            Err(error) => detection.fail(format!("{error:#}")),
+        }
+        detection
+    }
+
     /// Starts the worker; it opens its own document because MuPDF state is not
     /// shared across threads.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn start(
         path: PathBuf,
         options: Options,

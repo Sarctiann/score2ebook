@@ -2,14 +2,21 @@
 
 pub mod display;
 pub mod editor;
-pub mod http;
-pub mod launcher;
 pub mod progress;
-pub mod session;
+pub mod response;
 pub mod version;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod http;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod launcher;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod session;
+
 use std::collections::HashMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
+#[cfg(not(target_arch = "wasm32"))]
 use std::net::{SocketAddr, TcpListener};
 
 use anyhow::Result;
@@ -20,7 +27,7 @@ use score2ebook_core::project::UiSettings;
 use score2ebook_core::render::Image;
 use serde_json::json;
 
-use crate::http::Response;
+use crate::response::Response;
 
 /// Where one PDF page lands in the generated EPUB.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -298,11 +305,12 @@ impl Preview {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn serve(mut self, addr: SocketAddr) -> Result<()> {
         let listener = TcpListener::bind(addr)?;
         println!("preview: http://{}/", listener.local_addr()?);
         std::io::stdout().flush()?;
-        http::serve(listener, |method, path, body| {
+        crate::http::serve(listener, |method, path, body| {
             self.handle(method, path, body)
         })
     }

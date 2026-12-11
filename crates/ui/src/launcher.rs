@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde_json::json;
 
-use crate::http::{self, Response};
+use crate::http;
+use crate::response::Response;
 use crate::session::{Session, SessionRequest, SettingsOverrides};
 
 pub struct Launcher {

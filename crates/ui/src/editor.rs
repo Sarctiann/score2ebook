@@ -2,16 +2,21 @@
 //! export. The transport lives in `http`.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
-use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::Context;
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(unused_imports)]
 use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::edit::Edit;
-use score2ebook_core::epub::{escape, style_sheet, write_epub};
+use score2ebook_core::epub::{escape, style_sheet};
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(unused_imports)]
+use score2ebook_core::epub::write_epub;
 use score2ebook_core::model::{
     BlockKind, Document, FindingKind, FlowRef, Page as ModelPage, PageKind, Rect, Region,
     RegionKind, RegionSource, ReviewStatus,
@@ -28,8 +33,13 @@ use score2ebook_core::selection::PageSelection;
 use score2ebook_core::textflow::{prune_flow, reabsorb, resolve_flow, FlowItem};
 use serde_json::json;
 
-use crate::http::{self, Response};
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Write;
+#[cfg(not(target_arch = "wasm32"))]
+use std::net::{SocketAddr, TcpListener};
+
 use crate::presets_json;
+use crate::response::Response;
 use crate::progress::{Detection, State};
 
 /// HTTP page image width quality; the browser scales it down.
@@ -80,10 +90,22 @@ pub struct Editor {
     pending: HashSet<u32>,
     /// Undo/redo per page. Session state: never written to the project.
     histories: HashMap<u32, PageHistory>,
+    /// Where the project is saved. `None` keeps the desktop file behaviour.
+    persistence: Option<Box<dyn Persistence>>,
+    /// The source PDF, kept in memory by the browser client so re-detection and
+    /// bundles need no filesystem.
+    source_bytes: Vec<u8>,
+}
+
+/// Where a project and its preferences are stored. The desktop app writes
+/// files; the browser client keeps them in IndexedDB.
+pub trait Persistence: Send + Sync {
+    fn save_project(&self, project: &Project) -> Result<()>;
+    fn save_settings(&self, settings: &Settings);
 }
 
 struct Download {
-    path: PathBuf,
+    bytes: Vec<u8>,
     mime: &'static str,
     name: String,
 }
@@ -97,10 +119,16 @@ impl Editor {
         out_path: Option<PathBuf>,
     ) -> Self {
         score2ebook_core::project::normalize_block_ids(&mut doc);
+        #[cfg(not(target_arch = "wasm32"))]
         let settings_path = score2ebook_core::project::settings_path();
+        #[cfg(target_arch = "wasm32")]
+        let settings_path: Option<PathBuf> = None;
+        #[cfg(not(target_arch = "wasm32"))]
         let saved = settings_path
             .as_deref()
             .map_or_else(Settings::default, score2ebook_core::project::load_settings);
+        #[cfg(target_arch = "wasm32")]
+        let saved = Settings::default();
         Self {
             pdf,
             doc,
@@ -121,7 +149,22 @@ impl Editor {
             detection: None,
             pending: HashSet::new(),
             histories: HashMap::new(),
+            persistence: None,
+            source_bytes: Vec::new(),
         }
+    }
+
+    /// Keeps the source PDF in memory. The browser client uses this; the
+    /// desktop app reads the file instead.
+    pub fn with_source_bytes(mut self, bytes: Vec<u8>) -> Self {
+        self.source_bytes = bytes;
+        self
+    }
+
+    /// Saves the project through `store` instead of next to the source file.
+    pub fn with_persistence(mut self, store: Box<dyn Persistence>) -> Self {
+        self.persistence = Some(store);
+        self
     }
 
     pub fn with_selection(mut self, selection: Option<PageSelection>) -> Self {
@@ -1092,12 +1135,37 @@ impl Editor {
         self.page_images.clear();
         self.histories.clear();
         self.pending = self.doc.pages.iter().map(|page| page.index).collect();
-        self.detection = Some(Detection::start(
-            path,
-            options,
-            self.selection.clone(),
-            total,
-        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.detection = Some(Detection::start(
+                path,
+                options,
+                self.selection.clone(),
+                total,
+            ));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (path, total);
+            if self.source_bytes.is_empty() {
+                return Response::text(
+                    400,
+                    "re-detection needs the source PDF, which this session did not keep",
+                );
+            }
+            match PdfDoc::open_bytes(&self.source_bytes, "session.pdf") {
+                Ok(pdf) => {
+                    self.detection = Some(Detection::run_inline(
+                        pdf,
+                        options,
+                        self.selection.clone(),
+                    ));
+                }
+                Err(error) => {
+                    return Response::text(500, format!("opening the source: {error:#}"));
+                }
+            }
+        }
         Response::json(self.meta())
     }
 
@@ -1109,17 +1177,16 @@ impl Editor {
             } else {
                 "epub"
             };
-            let out_path =
-                self.download_dir()
-                    .join(format!("{}.{}", self.download_stem(), extension));
             let started = Instant::now();
             if let Err(error) = self.save_project().and_then(|()| self.write_bundle()) {
                 return Response::text(500, format!("saving the project: {error:#}"));
             }
-            if let Err(error) = self.render_to(&out_path) {
-                return Response::text(500, format!("export failed: {error:#}"));
-            }
-            let name = file_name(&out_path);
+            let rendered = self.render_bytes(extension == "cbz");
+            let bytes = match rendered {
+                Ok(bytes) => bytes,
+                Err(error) => return Response::text(500, format!("export failed: {error:#}")),
+            };
+            let name = format!("{}.{}", self.download_stem(), extension);
             let mime = if extension == "cbz" {
                 "application/vnd.comicbook+zip"
             } else {
@@ -1128,13 +1195,13 @@ impl Editor {
             self.downloads.insert(
                 "output".to_owned(),
                 Download {
-                    path: out_path.clone(),
+                    bytes: bytes.clone(),
                     mime,
                     name: name.clone(),
                 },
             );
             return Response::json(json!({
-                "output": out_path.display().to_string(),
+                "output": name.clone(),
                 "download": "/download/output",
                 "name": name,
                 "elapsed_ms": started.elapsed().as_millis(),
@@ -1142,48 +1209,65 @@ impl Editor {
             }));
         }
 
-        match path_from_body(body, "output") {
-            Ok(Some(path)) => self.out_path = Some(path),
-            Ok(None) => {}
-            Err(error) => return Response::text(400, error),
-        }
-        let Some(out_path) = self.out_path.clone() else {
-            return Response::text(400, "choose an output path");
-        };
-        let started = Instant::now();
-        if let Err(error) = self.save_project().and_then(|()| self.write_bundle()) {
-            return Response::text(500, format!("saving the project: {error:#}"));
-        }
-        match self.render_to(&out_path) {
-            Ok(()) => {
-                if let Err(error) = self.save_project() {
-                    return Response::text(500, format!("saving the project: {error:#}"));
-                }
-                Response::json(json!({
-                    "output": out_path.display().to_string(),
-                    "elapsed_ms": started.elapsed().as_millis(),
-                    "unresolved": self.unresolved(),
-                }))
-            }
-            Err(error) => Response::text(500, format!("export failed: {error:#}")),
-        }
+        #[cfg(target_arch = "wasm32")]
+        return Response::text(400, "choose the download option instead of a path");
+        #[cfg(not(target_arch = "wasm32"))]
+        self.export_to_path(body)
     }
 
-    fn render_to(&self, out_path: &Path) -> Result<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn export_to_path(&mut self, body: &[u8]) -> Response {
+#[cfg(not(target_arch = "wasm32"))]
+match path_from_body(body, "output") {
+    Ok(Some(path)) => self.out_path = Some(path),
+    Ok(None) => {}
+    Err(error) => return Response::text(400, error),
+}
+#[cfg(not(target_arch = "wasm32"))]
+let Some(out_path) = self.out_path.clone() else {
+    return Response::text(400, "choose an output path");
+};
+let started = Instant::now();
+if let Err(error) = self.save_project().and_then(|()| self.write_bundle()) {
+    return Response::text(500, format!("saving the project: {error:#}"));
+}
+#[cfg(not(target_arch = "wasm32"))]
+match self.render_to(&out_path) {
+    Ok(()) => {
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        Response::json(json!({
+            "output": out_path.display().to_string(),
+            "elapsed_ms": started.elapsed().as_millis(),
+            "unresolved": self.unresolved(),
+        }))
+    }
+    Err(error) => Response::text(500, format!("export failed: {error:#}")),
+}
+    }
+
+    fn render_bytes(&self, is_cbz: bool) -> Result<Vec<u8>> {
         let options = self.settings.to_options();
         let crops = render_all(&self.pdf, &self.doc, &options)?;
-        let is_cbz = out_path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("cbz"));
 
         if is_cbz {
             let images = cbz_pages(&self.doc, &crops)?;
-            write_cbz(&images, out_path)?;
+            score2ebook_core::cbz::cbz_bytes(&images)
         } else {
             let mut book = build_epub(&self.doc, &crops, &self.settings.language)?;
             book.style = style_sheet(&self.settings.text);
-            write_epub(&book, out_path)?;
+            score2ebook_core::epub::epub_bytes(&book)
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn render_to(&self, out_path: &Path) -> Result<()> {
+        let is_cbz = out_path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("cbz"));
+        let bytes = self.render_bytes(is_cbz)?;
+        std::fs::write(out_path, bytes)?;
         Ok(())
     }
 
@@ -1199,12 +1283,7 @@ impl Editor {
         let Some(download) = self.downloads.get(kind) else {
             return Response::text(404, "nothing to download yet");
         };
-        match std::fs::read(&download.path) {
-            Ok(bytes) => Response::attachment(download.mime, download.name.clone(), bytes),
-            Err(error) => {
-                Response::text(500, format!("reading {}: {error}", download.path.display()))
-            }
-        }
+        Response::attachment(download.mime, download.name.clone(), download.bytes.clone())
     }
 
     fn download_dir(&self) -> PathBuf {
@@ -1233,11 +1312,12 @@ impl Editor {
             .to_owned()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn serve(mut self, addr: SocketAddr) -> Result<()> {
         let listener = TcpListener::bind(addr)?;
         println!("edit: http://{}/", listener.local_addr()?);
         std::io::stdout().flush()?;
-        http::serve(listener, |method, path, body| {
+        crate::http::serve(listener, |method, path, body| {
             self.respond(method, path, body)
         })
     }
@@ -1272,6 +1352,11 @@ impl Editor {
             Ok(path) => path,
             Err(error) => return Response::text(400, error),
         };
+        #[cfg(target_arch = "wasm32")]
+        if bundle.is_some() {
+            return Response::text(400, "saving to a path is not available in the browser");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(bundle) = bundle {
             let source = self.source_path();
             if let Err(error) = self.write_bundle_to(&bundle) {
@@ -1285,14 +1370,14 @@ impl Editor {
         }
 
         if flag_from_body(body, "download") {
-            let (path, name) = match self.save_download() {
+            let (bytes, name) = match self.save_download() {
                 Ok(download) => download,
                 Err(error) => return Response::text(500, format!("saving the project: {error:#}")),
             };
             self.downloads.insert(
                 "project".to_owned(),
                 Download {
-                    path,
+                    bytes,
                     mime: "application/zip",
                     name: name.clone(),
                 },
@@ -1327,28 +1412,46 @@ impl Editor {
 
     /// Builds the portable project the browser downloads: the bundle itself
     /// when the session came from one, or a fresh bundle around the source PDF.
-    fn save_download(&self) -> Result<(PathBuf, String)> {
-        if let Some(bundle) = &self.bundle_path {
-            self.save_project()?;
-            self.write_bundle()?;
-            return Ok((bundle.clone(), file_name(bundle)));
-        }
+    fn save_download(&self) -> Result<(Vec<u8>, String)> {
+        let bytes = self.bundle_bytes()?;
+        let name = format!("{}.S2E", self.download_stem());
+        Ok((bytes, name))
+    }
 
-        let path = self
-            .download_dir()
-            .join(format!("{}.S2E", self.download_stem()));
-        self.write_bundle_to(&path)?;
-        let name = file_name(&path);
-        Ok((path, name))
+    /// The `.S2E` container for the current project, in memory.
+    fn bundle_bytes(&self) -> Result<Vec<u8>> {
+        let source = self
+            .source_path()
+            .ok_or_else(|| anyhow::anyhow!("the session has no source PDF"))?;
+        let pdf = std::fs::read(&source)
+            .map_err(|error| anyhow::anyhow!("reading the source: {error}"))?;
+        let project = Project {
+            version: PROJECT_VERSION,
+            doc: self.doc.clone(),
+            settings: self.settings.clone(),
+            ui: self.ui.clone(),
+        };
+        if let Some(store) = &self.persistence {
+            store.save_project(&project)?;
+        }
+        score2ebook_core::bundle::write_bundle_bytes(&pdf, &project)
     }
 
     fn write_bundle(&self) -> Result<()> {
-        match &self.bundle_path {
-            Some(bundle) => self.write_bundle_to(bundle),
-            None => Ok(()),
+        #[cfg(target_arch = "wasm32")]
+        {
+            Ok(())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            match &self.bundle_path {
+                Some(bundle) => self.write_bundle_to(bundle),
+                None => Ok(()),
+            }
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn write_bundle_to(&self, bundle: &Path) -> Result<()> {
         let source = self
             .source_path()
@@ -1388,16 +1491,27 @@ impl Editor {
     }
 
     fn save_project(&self) -> Result<()> {
-        let Some(path) = &self.project_path else {
-            return Ok(());
-        };
-        Project {
+        let project = Project {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.ui.clone(),
+        };
+        if let Some(store) = &self.persistence {
+            return store.save_project(&project);
         }
-        .save(path)
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = &self.project_path else {
+                return Ok(());
+            };
+            return project.save(path);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = project;
+            Ok(())
+        }
     }
 }
 

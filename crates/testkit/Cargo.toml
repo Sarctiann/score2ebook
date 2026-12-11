@@ -8,3 +8,6 @@ license.workspace = true
 anyhow = "1"
 mupdf = { version = "0.8", default-features = false, features = ["base14-fonts", "system-fonts"] }
 tempfile = "3"
+
+[dev-dependencies]
+serde_json = "1"

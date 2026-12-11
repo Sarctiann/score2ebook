@@ -1,7 +1,10 @@
 //! CBZ writer: the same crops, in reading order.
 
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(unused_imports)]
 use std::fs::File;
 use std::io::Write;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 use anyhow::Result;
@@ -10,9 +13,17 @@ use zip::{CompressionMethod, ZipWriter};
 
 /// Writes `images` (already in reading order) as `0001.png`, `0002.png`, …
 /// followed by `ComicInfo.xml`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn write_cbz(images: &[(String, Vec<u8>)], out: &Path) -> Result<()> {
-    let file = File::create(out)?;
-    let mut zip = ZipWriter::new(file);
+    let bytes = cbz_bytes(images)?;
+    std::fs::write(out, bytes)?;
+    Ok(())
+}
+
+/// The whole comic archive in memory.
+pub fn cbz_bytes(images: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut zip = ZipWriter::new(std::io::Cursor::new(&mut out));
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
@@ -25,7 +36,7 @@ pub fn write_cbz(images: &[(String, Vec<u8>)], out: &Path) -> Result<()> {
     zip.write_all(comic_info(images.len()).as_bytes())?;
 
     zip.finish()?;
-    Ok(())
+    Ok(out)
 }
 
 fn comic_info(page_count: usize) -> String {
