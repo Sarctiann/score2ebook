@@ -1269,7 +1269,7 @@ match path_from_body(body, "output") {
 let Some(out_path) = self.out_path.clone() else {
     return Response::text(400, "choose an output path");
 };
-let started = Instant::now();
+let started = Timer::start();
 if let Err(error) = self.save_project().and_then(|()| self.write_bundle()) {
     return Response::text(500, format!("saving the project: {error:#}"));
 }
