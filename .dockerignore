@@ -1,0 +1,16 @@
+.git
+.github
+.gitignore
+node_modules
+site
+target
+dist
+web-dist
+web-tests
+fixtures-web
+corpus
+src-tauri
+docs
+.playwright-mcp
+.superpowers
+*.md

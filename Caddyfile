@@ -1,0 +1,22 @@
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT:8080} {
+	root * /srv
+	encode zstd gzip
+
+	# The editor lives at /edit, exactly as in `web/serve.mjs`; the app decides
+	# between the review and the source pane by pathname, so no trailing slash.
+	@editor path /edit /editor
+	rewrite @editor /assets/app.html
+
+	header {
+		Cache-Control "no-cache"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+
+	file_server
+}

@@ -337,6 +337,50 @@ waits for detection before the editor window appears.
 </details>
 
 <details>
+<summary><strong>Web client (hosting)</strong></summary>
+
+The browser client is static files: the whole conversion runs in the tab and
+the server only serves `site/`. It is deployed at
+<https://score2ebook.up.railway.app/>. Build it once with the same
+toolchain the desktop app uses:
+
+```bash
+bun install
+./scripts/build-web.sh     # wasm32 target + wasm-bindgen 0.2.129
+bun web/serve.mjs 5173     # http://localhost:5173/
+```
+
+For Railway, the reasons for a Docker image are the build tools, not the
+runtime: Railpack and Nixpacks do not install the `wasm32-unknown-unknown`
+target or the matching `wasm-bindgen` CLI. `Dockerfile` builds the site on
+Rust stable and Bun, then copies it into a Caddy image; `Caddyfile` rewrites
+`/edit` to the editor page, compresses wasm and enforces revalidation
+(`no-cache` + ETag).
+
+```bash
+docker build -t s2e-web .
+docker run --rm -p 8080:8080 s2e-web     # http://localhost:8080/
+```
+
+`.railway/railway.ts` is the Railway IaC definition: it declares the `web`
+service with the Dockerfile build, healthcheck `/`, one US-East replica and
+unmanaged variables. The service needs no variables, volumes or database; it
+listens on `$PORT` (8080 by default). Deploy with the Railway CLI after
+linking the repository:
+
+```bash
+railway login
+railway link          # pick the project and create a service
+railway config apply  # reconcile the IaC definition
+railway up            # builds the image and deploys
+```
+
+A service created in the dashboard stays staged until **Apply** is pressed;
+`railway up` returns `404 Not Found` until that change set is applied.
+
+</details>
+
+<details>
 <summary><strong>How it works</strong></summary>
 
 1. Each page is classified as vector or scanned from its image coverage.

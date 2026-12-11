@@ -51,6 +51,10 @@ for name in ("start.html", "app.html"):
     path.write_text(text)
 PY
 
+# Static hosts (and Caddy's file_server) look for index.html at the root; the
+# start page lives at /assets/start.html because /edit needs its own page.
+cp "$OUT/assets/start.html" "$OUT/index.html"
+
 echo "Vendoring Tesseract.js…"
 mkdir -p "$OUT/vendor/tesseract"
 cp "$ROOT"/node_modules/tesseract.js/dist/tesseract.esm.min.js "$OUT/vendor/tesseract/"
