@@ -41,6 +41,33 @@ fn the_shell_and_stylesheet_are_served() {
 }
 
 #[test]
+fn icon_buttons_are_square() {
+    let (_fixture, mut preview) = preview();
+    let css = String::from_utf8_lossy(&preview.respond("/assets/app.css").body).into_owned();
+    let rule = css
+        .split(".icon-button {")
+        .nth(1)
+        .expect("the icon button rule")
+        .split('}')
+        .next()
+        .unwrap();
+    // A square button is what lets the whole toolbar fit on one line.
+    assert!(rule.contains("width: var(--control-height)"));
+    assert!(rule.contains("height: var(--control-height)"));
+    assert!(rule.contains("padding: 0"));
+
+    // The size presets are text buttons and are square too.
+    let sizes = css
+        .split("#sizes button {")
+        .nth(1)
+        .expect("the size preset rule")
+        .split('}')
+        .next()
+        .unwrap();
+    assert!(sizes.contains("width: var(--control-height)"));
+}
+
+#[test]
 fn chapters_and_images_are_served_with_their_source_bytes() {
     let (_fixture, mut preview) = preview();
     let chapter = preview.respond("/epub/ch/1.xhtml");
@@ -173,4 +200,18 @@ fn the_shell_carries_a_confirm_dialog() {
 
     let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
     assert!(js.contains("function appConfirm"));
+}
+
+#[test]
+fn the_save_button_saves_and_offers_save_as() {
+    let (_fixture, mut preview) = preview();
+    let shell = String::from_utf8_lossy(&preview.respond("/").body).into_owned();
+    assert!(shell.contains("Shift-click or Ctrl+Shift+S"));
+
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    // A plain save writes back to the known bundle; only a save-as, or the
+    // first save of a session with no file, asks for a path.
+    assert!(js.contains("async function saveProject(saveAs = false)"));
+    assert!(js.contains("if (!saveAs && known)"));
+    assert!(js.contains("saveProject(event.shiftKey)"));
 }

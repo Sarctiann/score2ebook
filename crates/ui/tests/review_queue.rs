@@ -94,13 +94,27 @@ fn saved(dir: &tempfile::TempDir) -> score2ebook_core::project::Project {
 }
 
 #[test]
-fn the_queue_orders_pages_by_severity_then_number() {
-    let (_dir, mut editor) = editor();
+fn the_queue_follows_reading_order() {
+    let (dir, mut editor) = editor();
     let pages: Vec<u64> = review(&mut editor)
         .iter()
         .map(|entry| entry["page"].as_u64().unwrap())
         .collect();
-    assert_eq!(pages, vec![2, 1, 0], "worst first, then by page");
+    assert_eq!(pages, vec![0, 1, 2], "page order, whatever the severity");
+
+    // Resolving a page keeps it where the book has it, so the row above and
+    // below a page always stay its neighbours.
+    let response = editor.respond("POST", "/api/review/resolve", br#"{"kind":"possible_figure"}"#);
+    assert_eq!(response.status, 200);
+    let after: Vec<u64> = serde_json::from_slice::<serde_json::Value>(&response.body)
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["page"].as_u64().unwrap())
+        .collect();
+    assert_eq!(after, vec![0, 1, 2]);
+    let _ = dir;
 }
 
 #[test]

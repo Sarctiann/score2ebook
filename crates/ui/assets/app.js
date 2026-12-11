@@ -327,9 +327,11 @@ async function boot() {
 
     // Saving and exporting are global; they work from the inspector too.
     if (event.metaKey || event.ctrlKey) {
+      // Ctrl+S stays "save" so the standard shortcut never changes meaning;
+      // with Shift it saves a copy.
       if (key === "s") {
         event.preventDefault();
-        if (editing()) saveProject();
+        if (editing()) saveProject(event.shiftKey);
         return;
       }
       if (key === "e" && event.shiftKey) {
@@ -586,7 +588,7 @@ function bindEditor() {
   $("mode-figure").onclick = () => setMode("figure");
   $("mode-text").onclick = () => setMode("text");
   $("delete").onclick = () => deleteSelected();
-  $("save-project").onclick = () => saveProject();
+  $("save-project").onclick = (event) => saveProject(event.shiftKey);
   $("export").onclick = () => exportBook();
   $("save-settings").onclick = () => saveSettings();
   $("save-defaults").onclick = () => saveSettings(true);
@@ -737,15 +739,10 @@ function findingLabel(kind) {
   return FINDING_LABELS[kind] || String(kind).replace(/_/g, " ");
 }
 
-/// Worst first, then page order; resolved pages sink to the bottom. The server
-/// sends the same order, so a resolved page only moves once its status changes.
+/// Reading order, the same order the server sends: the row above and below a
+/// page are the pages around it in the book.
 function sortReview() {
-  state.review.sort(
-    (a, b) =>
-      Number(a.status === "resolved") - Number(b.status === "resolved") ||
-      (b.severity || 0) - (a.severity || 0) ||
-      a.page - b.page
-  );
+  state.review.sort((a, b) => a.page - b.page);
 }
 
 function reviewKindCounts() {
@@ -785,6 +782,7 @@ async function loadReview() {
 function updateReviewUi() {
   sortReview();
   renderReview();
+  revealCurrentReview();
   const pending = unresolvedReviews().length;
 
   const badge = $("review-badge");
@@ -794,6 +792,14 @@ function updateReviewUi() {
   badge.setAttribute("aria-label", badge.title);
 
   updateSplitAction();
+}
+
+/// Keeps the row of the page in the viewer on screen, so the row the split
+/// control is about is always the one in sight.
+function revealCurrentReview() {
+  if (state.insTab !== "review") return;
+  const row = document.querySelector("#review .review-row.current");
+  if (row) row.scrollIntoView({ block: "nearest" });
 }
 
 function reviewEmpty(text) {
@@ -861,6 +867,7 @@ function findingDot(severity) {
 function reviewRow(entry) {
   const row = document.createElement("div");
   row.className = `review-row ${entry.status}`;
+  row.classList.toggle("current", entry.page === state.current);
   row.setAttribute("role", "button");
   row.tabIndex = 0;
   row.title = "Open this page";
@@ -1137,6 +1144,7 @@ async function selectPage(index) {
 
     renderPreview();
     updateSplitAction();
+    updateReviewUi();
     setStatus("");
   } catch (error) {
     setStatus(error.message, "error");
@@ -3071,9 +3079,26 @@ async function chooseOutputPath() {
   return invoke("pick_output", { default: defaultOutputPath() });
 }
 
-async function saveProject() {
+async function saveProject(saveAs = false) {
   const busy = setBusyStatus("saving…");
   try {
+    // A session that already has a bundle writes back to it. Only a save-as,
+    // or the first save of a session with no file yet, asks for a path.
+    const known = state.meta.bundle || state.meta.project;
+    if (!saveAs && known) {
+      const data = await api("POST", "/api/save", {});
+      clearDirty();
+      clearBusyStatus(busy);
+      if (state.meta.bundle) {
+        state.meta.bundle = data.path;
+      } else {
+        state.meta.project = data.path;
+      }
+      $("project-path").textContent = data.path;
+      setStatus(`saved to ${data.path}`, "success");
+      return;
+    }
+
     if (!hasTauri()) {
       const data = await api("POST", "/api/save", { download: true });
       clearDirty();

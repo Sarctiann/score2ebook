@@ -461,9 +461,6 @@ impl Editor {
         Response::json(value)
     }
 
-    /// The queue, worst first: a page that may have lost content outranks a
-    /// crop boundary, which outranks a doubt; pages of equal severity keep
-    /// their reading order. Resolved pages sink to the bottom.
     /// Recovers the text inside a user-drawn box as one page edit: the new
     /// blocks are inserted, absorption applies, the saved flow is left alone
     /// so `resolve_flow` places them without moving anything else, and one
@@ -522,6 +519,10 @@ impl Editor {
         Response::json(value)
     }
 
+    /// The queue in reading order. Page order is what keeps the queue honest:
+    /// the rows above and below a page are the pages before and after it in the
+    /// book, and "next" never jumps backwards. Severity stays on each finding,
+    /// and the filter is how the user goes after one kind at a time.
     fn review_list(&self) -> serde_json::Value {
         let mut pages: Vec<&ModelPage> = self
             .doc
@@ -529,13 +530,7 @@ impl Editor {
             .iter()
             .filter(|page| !page.findings.is_empty())
             .collect();
-        pages.sort_by_key(|page| {
-            (
-                page.review == ReviewStatus::Resolved,
-                std::cmp::Reverse(page_severity(page)),
-                page.index,
-            )
-        });
+        pages.sort_by_key(|page| page.index);
 
         serde_json::Value::Array(
             pages

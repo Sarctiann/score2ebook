@@ -11,6 +11,13 @@
   --preview-bg: #4a4a4a;
   --accent: #333333;
   --accent-text: #ffffff;
+  /* An active control wears the app icon's blue (#37699c): a pressed button
+     should read as "selected", not as "disabled". In the dark theme the fill
+     drops to the deep tone and the border lifts, because a darker rim on a
+     dark app disappears. */
+  --active-bg: #37699c;
+  --active-ink: #ffffff;
+  --active-border: #2f5b8a;
   --notice-bg: #ffffff;
   --page-bg: #ffffff;
   --shadow: rgba(0, 0, 0, 0.25);
@@ -22,7 +29,7 @@
   --review-visited: #b26a00;
   --review-resolved: #2e7d32;
   --attention-border: #8a1c1c;
-  --control-height: 26px;
+  --control-height: 24px;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -36,6 +43,9 @@
   --canvas: #111111;
   --accent: #ededed;
   --accent-text: #111111;
+  --active-bg: #2f5b8a;
+  --active-ink: #ffffff;
+  --active-border: #7aa7d8;
   --notice-bg: #2a2a2a;
   --page-bg: #ffffff;
   --shadow: rgba(0, 0, 0, 0.7);
@@ -73,8 +83,8 @@ button:hover { background: var(--surface-alt); }
 button:disabled { opacity: .45; cursor: default; }
 button:disabled:hover { background: var(--surface); }
 button.active {
-  background: var(--accent); color: var(--accent-text);
-  border-color: var(--accent);
+  background: var(--active-bg); color: var(--active-ink);
+  border-color: var(--active-border);
 }
 button.danger { color: var(--danger); border-color: var(--danger); }
 a.button {
@@ -83,7 +93,14 @@ a.button {
   background: var(--surface); color: var(--text); text-decoration: none; font: inherit;
 }
 a.button:hover { background: var(--surface-alt); }
-.icon-button { display: inline-flex; align-items: center; justify-content: center; }
+.icon-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--control-height); height: var(--control-height);
+  padding: 0; flex: none;
+}
+/* An anchor needs the padding override spelled out: `a.button` is more
+   specific than `.icon-button`. */
+a.button.icon-button { padding: 0; }
 .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon.music { stroke-width: 1.2; }
 .group { display: flex; align-items: center; gap: 4px; }
@@ -92,6 +109,8 @@ header > .group {
   border-radius: 8px; background: var(--bg);
 }
 #page-input { width: 74px; }
+/* The size presets are square like any other icon-sized control. */
+#sizes button { width: var(--control-height); padding: 0; }
 #font-family { max-width: 86px; }
 #font-size { width: 58px; }
 #save-project { position: relative; }
@@ -221,6 +240,9 @@ body.adding #page-image { cursor: crosshair; }
 .review-row.pending { border-left-color: var(--review-pending); }
 .review-row.visited { border-left-color: var(--review-visited); }
 .review-row.resolved { border-left-color: var(--review-resolved); }
+/* The page in the viewer: the row the split control acts on. The state keeps
+   the stripe, so only the background says "you are here". */
+.review-row.current { background: var(--surface-alt); outline: 1px solid var(--border); outline-offset: -1px; }
 .review-count { color: var(--muted); font-size: 11px; }
 .review-status {
   margin-left: auto; padding: 1px 6px; border: 0; border-radius: 10px;
@@ -276,7 +298,7 @@ body.adding #page-image { cursor: crosshair; }
   padding: 4px 8px; border-radius: 4px; font: inherit; cursor: pointer;
 }
 .kind-menu button:hover { background: var(--surface-alt); }
-.kind-menu button.active { background: var(--accent); color: var(--accent-text); }
+.kind-menu button.active { background: var(--active-bg); color: var(--active-ink); }
 
 #tooltip {
   position: fixed; z-index: 60; max-width: 280px; padding: 4px 8px;

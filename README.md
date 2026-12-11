@@ -203,7 +203,7 @@ interchangeable except on the tab shortcuts, which are Control-only because
 | `G` | focus the page number and select it |
 | `N` / `P` | next / previous page with pending findings |
 | `Cmd/Ctrl+Enter` | resolve the page and go to the next finding |
-| `Cmd/Ctrl+S` | save |
+| `Cmd/Ctrl+S` | save; `Shift` makes it save a copy into a new bundle |
 | `Cmd/Ctrl+Shift+E` | export |
 
 ```bash
@@ -249,7 +249,7 @@ and figures link through their inspector rows: hovering the row, the PDF box or
 the result image lights the other two, and clicking an image in the result
 selects its box in the PDF. The result pane hides its scrollbar.
 
-**Review** lists only the pages detection flagged, worst first, with three
+**Review** lists only the pages detection flagged, in page order, with three
 states: pending (red), visited (yellow) and resolved (green). Each finding names
 its kind and detail next to a severity dot, and the queue can be filtered to one
 kind; **Resolve N** marks every pending page the filter shows resolved, one
