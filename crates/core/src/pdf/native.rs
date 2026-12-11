@@ -1,4 +1,4 @@
-//! MuPDF wrapper. The only place in the workspace that knows about `mupdf`.
+//! Native backend over the `mupdf` crate.
 //!
 //! mupdf 0.8 reports page bounds and text boxes in top-left space already
 //! (verified with the `ProseOnly` fixture: a line 60 pt below the top edge comes
@@ -16,22 +16,7 @@ use mupdf::{
 };
 
 use crate::model::Rect;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ImageRect {
-    pub rect: Rect,
-    pub width_px: u32,
-    pub height_px: u32,
-}
-
-/// One vector path painted on the page: its box and how it was drawn.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DrawingGroup {
-    pub rect: Rect,
-    pub items: usize,
-    pub filled: bool,
-    pub stroked: bool,
-}
+use crate::pdf::{DrawingGroup, Gray8, ImageRect, Rgb8, Word};
 
 pub struct PdfDoc {
     doc: PdfDocument,
@@ -42,27 +27,6 @@ pub struct Page {
     origin: (f32, f32),
     width: f32,
     height: f32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Word {
-    pub text: String,
-    pub rect: Rect,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Gray8 {
-    pub width: u32,
-    pub height: u32,
-    pub data: Vec<u8>,
-}
-
-/// Three bytes per pixel, row-major, no padding.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rgb8 {
-    pub width: u32,
-    pub height: u32,
-    pub data: Vec<u8>,
 }
 
 #[cfg(not(windows))]
