@@ -27,6 +27,7 @@ use score2ebook_core::pipeline::{
     build_epub, cbz_pages, figure_alt, render_all, render_page_crops,
 };
 use score2ebook_core::project::{PageHistory, Project, Settings, UiSettings, PROJECT_VERSION};
+use score2ebook_core::recent::ViewStore;
 use score2ebook_core::render::Image;
 use score2ebook_core::review::{page_severity, severity};
 use score2ebook_core::scan;
@@ -106,6 +107,11 @@ pub struct Editor {
     bundle_path: Option<PathBuf>,
     source_pdf: Option<PathBuf>,
     ui: UiSettings,
+    /// The page the session opens on, from the recent state.
+    session_page: Option<u32>,
+    /// Where view changes are written; absent in the browser, which uses its
+    /// IndexedDB draft through `persistence`.
+    view_store: Option<ViewStore>,
     /// The preferences on disk, which "Save Settings" compares against.
     saved: Settings,
     selection: Option<PageSelection>,
@@ -171,6 +177,8 @@ impl Editor {
             bundle_path: None,
             source_pdf: None,
             ui: UiSettings::default(),
+            session_page: None,
+            view_store: None,
             saved,
             selection: None,
             revisions: HashMap::new(),
@@ -199,7 +207,7 @@ impl Editor {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
             settings: self.settings.clone(),
-            ui: self.ui.clone(),
+            ui: self.project_ui(),
         })
     }
 
@@ -230,6 +238,32 @@ impl Editor {
     pub fn with_ui(mut self, ui: UiSettings) -> Self {
         self.ui = ui;
         self
+    }
+
+    /// The page the session opens on, from the recent state.
+    pub fn with_session_page(mut self, page: Option<u32>) -> Self {
+        self.session_page = page;
+        self
+    }
+
+    /// Where view changes are written. Native sessions use the recent config;
+    /// the browser leaves it empty.
+    pub fn with_view_store(mut self, store: Option<ViewStore>) -> Self {
+        self.view_store = store;
+        self
+    }
+
+    /// What a saved project carries as its UI. Native projects no longer store
+    /// view preferences; the browser draft still does.
+    fn project_ui(&self) -> UiSettings {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.ui.clone()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            UiSettings::default()
+        }
     }
 
     /// Follows a background detection: every current page starts pending.
@@ -296,7 +330,13 @@ impl Editor {
 
     pub fn respond(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
         self.drain_detection();
-        if method != "GET" && self.detecting() {
+        let path = request_path
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(request_path);
+        // A view change never touches the document, so it is safe while the
+        // detector is still publishing pages.
+        if method != "GET" && self.detecting() && path != "/api/ui" {
             return Response::text(409, "detection is still running");
         }
         if method == "GET" {
@@ -307,10 +347,6 @@ impl Editor {
                 return Response::json(crate::display::lookup(query));
             }
         }
-        let path = request_path
-            .split(['?', '#'])
-            .next()
-            .unwrap_or(request_path);
 
         match (method, path) {
             ("GET", "/") | ("GET", "/edit") => Response::ok(
@@ -412,6 +448,11 @@ impl Editor {
             })
         });
 
+        let mut ui = serde_json::to_value(&self.ui).unwrap_or_else(|_| json!({}));
+        if let Some(page) = self.session_page {
+            ui["current_page"] = json!(page);
+        }
+
         json!({
             "version": env!("S2E_VERSION"),
             "progress": progress,
@@ -421,7 +462,7 @@ impl Editor {
             "presets": presets_json(),
             "settings": self.settings,
             "saved_settings": self.saved,
-            "ui": self.ui,
+            "ui": ui,
             "bundle": self.bundle_path.as_ref().map(|path| path.display().to_string()),
             "source": self.doc.source.clone(),
             "project": self.project_path.as_ref().map(|path| path.display().to_string()),
@@ -1060,10 +1101,18 @@ impl Editor {
     }
 
     fn set_ui(&mut self, body: &[u8]) -> Response {
-        let ui: UiSettings = match serde_json::from_slice(body) {
+        let value: serde_json::Value = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => return Response::text(400, format!("invalid ui settings: {error}")),
+        };
+        let ui: UiSettings = match serde_json::from_value(value.clone()) {
             Ok(ui) => ui,
             Err(error) => return Response::text(400, format!("invalid ui settings: {error}")),
         };
+        let page = value
+            .get("current_page")
+            .and_then(serde_json::Value::as_u64)
+            .map(|page| page as u32);
         if !matches!(
             ui.orientation.as_deref(),
             None | Some("portrait") | Some("landscape")
@@ -1075,6 +1124,9 @@ impl Editor {
             None | Some("light") | Some("dark")
         ) {
             return Response::text(400, "reading theme must be light or dark");
+        }
+        if !matches!(ui.mode.as_deref(), None | Some("edit") | Some("preview")) {
+            return Response::text(400, "mode must be edit or preview");
         }
         if let Some(size) = ui.font_size {
             if !(12..=32).contains(&size) {
@@ -1090,8 +1142,27 @@ impl Editor {
             }
         }
         self.ui = ui;
-        if let Err(error) = self.save_project() {
-            return Response::text(500, format!("saving the project: {error:#}"));
+        if let Some(page) = page {
+            self.session_page = Some(page);
+        }
+        if let Some(store) = &self.view_store {
+            if let Err(error) = store.save(&self.ui, self.session_page) {
+                return Response::text(500, format!("saving the view state: {error:#}"));
+            }
+        }
+        // The browser keeps the UI in its IndexedDB draft; the native project
+        // never receives a view change.
+        if let Some(store) = &self.persistence {
+            match self.project() {
+                Ok(project) => {
+                    if let Err(error) = store.save_project(&project) {
+                        return Response::text(500, format!("saving the project: {error:#}"));
+                    }
+                }
+                Err(error) => {
+                    return Response::text(500, format!("saving the project: {error:#}"))
+                }
+            }
         }
         Response::json(json!({ "ui": self.ui }))
     }
@@ -1467,7 +1538,7 @@ match self.render_to(&out_path) {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
             settings: self.settings.clone(),
-            ui: self.ui.clone(),
+            ui: self.project_ui(),
         };
         if let Some(store) = &self.persistence {
             store.save_project(&project)?;
@@ -1500,7 +1571,7 @@ match self.render_to(&out_path) {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
             settings: self.settings.clone(),
-            ui: self.ui.clone(),
+            ui: self.project_ui(),
         };
         score2ebook_core::bundle::write_bundle(bundle, &pdf, &project)
     }
@@ -1553,7 +1624,7 @@ match self.render_to(&out_path) {
             version: PROJECT_VERSION,
             doc: self.doc.clone(),
             settings: self.settings.clone(),
-            ui: self.ui.clone(),
+            ui: self.project_ui(),
         };
         if let Some(store) = &self.persistence {
             return store.save_project(&project);

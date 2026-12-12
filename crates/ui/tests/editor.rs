@@ -32,6 +32,21 @@ fn editor_without_paths() -> (tempfile::TempDir, Editor) {
     (dir, editor)
 }
 
+fn editor_with_view_store() -> (tempfile::TempDir, std::path::PathBuf, Editor) {
+    let (dir, editor) = editor();
+    let source = dir.path().join("book.pdf");
+    let recent = dir.path().join("recent.json");
+    let key = score2ebook_core::recent::canonical_key(&source);
+    let mut state = score2ebook_core::recent::RecentState::default();
+    state.remember(&source);
+    state.save_at(&recent).unwrap();
+    let editor = editor.with_view_store(Some(score2ebook_core::recent::ViewStore::new(
+        recent.clone(),
+        Some(key),
+    )));
+    (dir, recent, editor)
+}
+
 #[test]
 fn meta_reports_missing_paths_and_the_source() {
     let (_dir, mut editor) = editor_without_paths();
@@ -675,21 +690,39 @@ fn the_project_can_be_saved_on_demand() {
 }
 
 #[test]
-fn ui_options_are_stored_in_the_project_and_reported() {
-    use score2ebook_core::project::Project;
+fn view_changes_are_stored_globally_and_never_in_the_project() {
+    use score2ebook_core::project::{Project, UiSettings};
 
-    let (dir, mut editor) = editor();
-    let body = br#"{"preset":"7","orientation":"landscape","fit":true,"font_family":"sans-serif","font_size":20,"reading_theme":"dark"}"#;
+    let (dir, recent, mut editor) = editor_with_view_store();
+    let body = br#"{"preset":"7","orientation":"landscape","fit":true,"font_family":"sans-serif","font_size":20,"reading_theme":"dark","mode":"preview","current_page":0}"#;
     assert_eq!(editor.respond("PUT", "/api/ui", body).status, 200);
 
     let meta: serde_json::Value =
         serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
     assert_eq!(meta["ui"]["preset"], "7");
-    assert_eq!(meta["ui"]["reading_theme"], "dark");
+    assert_eq!(meta["ui"]["mode"], "preview");
+    assert_eq!(meta["ui"]["current_page"], 0);
 
+    let state = score2ebook_core::recent::load_at(&recent);
+    assert_eq!(state.ui.preset.as_deref(), Some("7"));
+    assert_eq!(state.ui.mode.as_deref(), Some("preview"));
+    assert_eq!(state.last_page(&dir.path().join("book.pdf")), Some(0));
+
+    assert!(!dir.path().join("book.json").exists());
+    assert_eq!(editor.respond("POST", "/api/save", &[]).status, 200);
     let project = Project::load(&dir.path().join("book.json")).unwrap();
-    assert_eq!(project.ui.preset.as_deref(), Some("7"));
-    assert_eq!(project.ui.font_size, Some(20));
+    assert_eq!(project.ui, UiSettings::default());
+}
+
+#[test]
+fn an_invalid_view_mode_is_rejected() {
+    let (_dir, _recent, mut editor) = editor_with_view_store();
+    assert_eq!(
+        editor
+            .respond("PUT", "/api/ui", br#"{"mode":"slideshow"}"#)
+            .status,
+        400
+    );
 }
 
 #[test]
@@ -700,6 +733,7 @@ fn invalid_ui_options_are_rejected() {
         br#"{"reading_theme":"sepia"}"#.as_slice(),
         br#"{"font_size":80}"#.as_slice(),
         br#"{"preset":"gigantic"}"#.as_slice(),
+        br#"{"mode":"slideshow"}"#.as_slice(),
     ] {
         assert_eq!(editor.respond("PUT", "/api/ui", body).status, 400);
     }
