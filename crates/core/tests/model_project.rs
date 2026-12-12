@@ -372,3 +372,18 @@ fn a_settings_file_without_a_language_gets_the_spanish_default() {
     let settings: Settings = serde_json::from_str(r#"{"target_width_px":1400}"#).unwrap();
     assert_eq!(settings.language, "es");
 }
+
+#[test]
+fn ui_mode_round_trips_and_empty_detection_works() {
+    use score2ebook_core::project::UiSettings;
+
+    let ui = UiSettings {
+        mode: Some("preview".to_owned()),
+        ..Default::default()
+    };
+    let json = serde_json::to_string(&ui).unwrap();
+    let back: UiSettings = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.mode.as_deref(), Some("preview"));
+    assert!(!back.is_empty());
+    assert!(UiSettings::default().is_empty());
+}

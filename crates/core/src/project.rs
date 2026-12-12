@@ -210,6 +210,22 @@ pub struct UiSettings {
     pub font_family: Option<String>,
     pub font_size: Option<u32>,
     pub reading_theme: Option<String>,
+    /// `"edit"` or `"preview"`; the last mode the user worked in.
+    pub mode: Option<String>,
+}
+
+impl UiSettings {
+    /// True when no preference has ever been stored, so an older project's UI
+    /// can be adopted as a one-time migration.
+    pub fn is_empty(&self) -> bool {
+        self.preset.is_none()
+            && self.orientation.is_none()
+            && self.fit.is_none()
+            && self.font_family.is_none()
+            && self.font_size.is_none()
+            && self.reading_theme.is_none()
+            && self.mode.is_none()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
