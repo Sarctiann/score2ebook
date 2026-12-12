@@ -9,6 +9,7 @@ const state = {
   preset: null,
   orientation: "portrait",
   viewportFit: false,
+  editMode: true,
   display: null,
   displayKey: null,
   insTab: "text",
@@ -20,7 +21,31 @@ const state = {
   history: { undo: 0, redo: 0 },
 };
 
-let uiSaveTimer = null;
+let uiSaveRunning = false;
+let uiSavePending = false;
+
+/// The browser build has no desktop config file; its page state lives here.
+function hasWebViewStorage() {
+  return Boolean(window.s2eWebStorage);
+}
+
+function readWebView() {
+  if (!hasWebViewStorage()) return null;
+  try {
+    return JSON.parse(localStorage.getItem("s2e-view-state")) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeWebView(value) {
+  if (!hasWebViewStorage()) return;
+  try {
+    localStorage.setItem("s2e-view-state", JSON.stringify(value));
+  } catch {
+    // Private mode or a full quota: the in-memory session keeps working.
+  }
+}
 
 const EYE_ICON =
   '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -232,6 +257,11 @@ async function boot() {
   const creditsVersion = $("credits-version");
   if (creditsVersion) creditsVersion.textContent = state.meta.version || "v?";
   const ui = state.meta.ui || {};
+  const storedView = readWebView();
+  const view = { ...ui, ...(storedView?.ui || {}) };
+  if (storedView && state.meta.source && Number.isInteger(storedView.pages?.[state.meta.source])) {
+    view.current_page = storedView.pages[state.meta.source];
+  }
   const previewAtRoot = location.pathname !== "/edit";
   if (state.meta.editor) {
     for (const link of [$("view-link"), $("sidebar-view-link")]) {
@@ -243,21 +273,23 @@ async function boot() {
     }
     $("save-project").hidden = false;
     $("export").hidden = false;
-    applyMode(!previewAtRoot, false);
+    const initialEdit =
+      view.mode === "preview" ? false : view.mode === "edit" ? true : !previewAtRoot;
+    applyMode(initialEdit, false, false);
   } else {
     document.body.classList.toggle("read-only", Boolean(state.meta.read_only));
     setSettingsDisabled(Boolean(state.meta.read_only));
   }
   window.addEventListener("popstate", () => {
-    if (state.meta?.editor) applyMode(location.pathname !== "/", false);
+    if (state.meta?.editor) applyMode(location.pathname !== "/", false, false);
   });
-  state.preset = state.meta.presets.some((preset) => preset.id === ui.preset)
-    ? ui.preset
+  state.preset = state.meta.presets.some((preset) => preset.id === view.preset)
+    ? view.preset
     : state.meta.presets[0].id;
-  state.viewportFit = typeof ui.fit === "boolean" ? ui.fit : true;
-  state.orientation = ui.orientation === "landscape" ? "landscape" : "portrait";
+  state.viewportFit = typeof view.fit === "boolean" ? view.fit : true;
+  state.orientation = view.orientation === "landscape" ? "landscape" : "portrait";
   buildPresets();
-  applyProjectUi(ui);
+  applyProjectUi(view);
   await refreshDisplay();
   watchResolution();
   setInterval(checkDisplay, 1000);
@@ -491,8 +523,12 @@ async function boot() {
   await loadReview();
   if (state.meta.pages.length) {
     const requested = Number(new URLSearchParams(location.search).get("page"));
+    const requestedPage =
+      Number.isInteger(requested) && requested > 0 ? requested - 1 : null;
+    const savedPage = Number.isInteger(view.current_page) ? view.current_page : null;
     const wanted =
-      state.meta.pages.find((page) => page.page === requested - 1)?.page ??
+      state.meta.pages.find((page) => page.page === requestedPage)?.page ??
+      state.meta.pages.find((page) => page.page === savedPage)?.page ??
       state.meta.pages[0].page;
     await selectPage(wanted);
   }
@@ -544,12 +580,11 @@ async function pollDetection() {
     state.detectionPolling = false;
     state.meta = meta;
     if (meta.progress?.state === "ready") {
-      document.body.classList.remove("read-only");
-      setSettingsDisabled(false);
       if (meta.editor && !state.editorBound) {
         bindEditor();
         state.editorBound = true;
       }
+      applyMode(Boolean(state.editMode), false, false);
       await loadReview();
       await selectPage(state.current ?? 0);
     }
@@ -681,8 +716,9 @@ function editing() {
   return Boolean(state.meta?.editor) && !state.meta?.read_only;
 }
 
-function applyMode(edit, push) {
+function applyMode(edit, push, persist = true) {
   if (!state.meta?.editor) return;
+  state.editMode = edit;
   state.meta.read_only = !edit;
   state.modePath = edit ? "/" : "/edit";
   const label = edit ? "Preview" : "Edit";
@@ -715,6 +751,7 @@ function applyMode(edit, push) {
     history.pushState(null, "", `${edit ? "/edit" : "/"}?${params.toString()}`);
   }
   syncModeLinks();
+  if (persist) queueUiSave();
 }
 
 function unresolvedReviews() {
@@ -1146,6 +1183,7 @@ async function selectPage(index) {
     updateSplitAction();
     updateReviewUi();
     setStatus("");
+    queueUiSave();
   } catch (error) {
     setStatus(error.message, "error");
   }
@@ -1269,23 +1307,48 @@ function applyProjectUi(ui) {
   applyViewport();
 }
 
+function uiPayload() {
+  return {
+    preset: state.preset,
+    orientation: state.orientation,
+    fit: state.viewportFit,
+    font_family: $("font-family").value,
+    font_size: Number($("font-size").value),
+    reading_theme: readReadingTheme(),
+    mode: state.editMode ? "edit" : "preview",
+    current_page: state.current,
+  };
+}
+
 function queueUiSave() {
   if (!state.meta?.editor) return;
-  clearTimeout(uiSaveTimer);
-  uiSaveTimer = setTimeout(saveUiSettings, 400);
+  uiSavePending = true;
+  if (uiSaveRunning) return;
+  uiSaveRunning = true;
+  (async () => {
+    while (uiSavePending) {
+      uiSavePending = false;
+      await saveUiSettings();
+    }
+    uiSaveRunning = false;
+  })();
 }
 
 async function saveUiSettings() {
+  const payload = uiPayload();
+  // The browser build has no config file: keep its own view state locally.
+  if (hasWebViewStorage()) {
+    const stored = readWebView() || { ui: {}, pages: {} };
+    const { current_page, ...ui } = payload;
+    stored.ui = { ...(stored.ui || {}), ...ui };
+    if (state.meta?.source && Number.isInteger(current_page)) {
+      stored.pages = stored.pages || {};
+      stored.pages[state.meta.source] = current_page;
+    }
+    writeWebView(stored);
+  }
   try {
-    await api("PUT", "/api/ui", {
-      preset: state.preset,
-      orientation: state.orientation,
-      fit: state.viewportFit,
-      font_family: $("font-family").value,
-      font_size: Number($("font-size").value),
-      reading_theme: readReadingTheme(),
-    });
-    markDirty();
+    await api("PUT", "/api/ui", payload);
   } catch (error) {
     setStatus(error.message, "error");
   }

@@ -1,6 +1,10 @@
 // Entry point for both pages: starts the worker and routes fetch to it.
 import { install } from "./bridge.js";
 
+// The browser build has no desktop config file; the page keeps its own view
+// state in localStorage.
+window.s2eWebStorage = true;
+
 // The pages ask for a path; the shell answers with a Blob URL built from the
 // worker's bytes, because the document never exists on the network.
 const urls = new Map();
