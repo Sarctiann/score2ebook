@@ -26,6 +26,7 @@ fn project() -> Project {
             font_family: Some("sans-serif".to_owned()),
             font_size: Some(20),
             reading_theme: Some("dark".to_owned()),
+            mode: Some("preview".to_owned()),
         },
     }
 }

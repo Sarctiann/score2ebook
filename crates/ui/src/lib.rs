@@ -122,6 +122,15 @@ pub fn meta_json(doc: &Document, book: &EpubBook) -> serde_json::Value {
 }
 
 pub fn meta_json_with_ui(doc: &Document, book: &EpubBook, ui: &UiSettings) -> serde_json::Value {
+    meta_json_with_ui_page(doc, book, ui, None)
+}
+
+pub fn meta_json_with_ui_page(
+    doc: &Document,
+    book: &EpubBook,
+    ui: &UiSettings,
+    page: Option<u32>,
+) -> serde_json::Value {
     let pages: Vec<_> = page_locations(doc, book)
         .into_iter()
         .map(|location| {
@@ -137,6 +146,11 @@ pub fn meta_json_with_ui(doc: &Document, book: &EpubBook, ui: &UiSettings) -> se
             })
         })
         .collect();
+
+    let mut ui = serde_json::to_value(ui).unwrap_or_else(|_| json!({}));
+    if let Some(page) = page {
+        ui["current_page"] = json!(page);
+    }
 
     json!({
         "version": env!("S2E_VERSION"),
@@ -173,6 +187,7 @@ pub struct Preview {
     book: EpubBook,
     dpi: f32,
     ui: UiSettings,
+    page: Option<u32>,
     pages: HashMap<u32, Vec<u8>>,
 }
 
@@ -184,12 +199,18 @@ impl Preview {
             book,
             dpi,
             ui: UiSettings::default(),
+            page: None,
             pages: HashMap::new(),
         }
     }
 
     pub fn with_ui(mut self, ui: UiSettings) -> Self {
         self.ui = ui;
+        self
+    }
+
+    pub fn with_page(mut self, page: Option<u32>) -> Self {
+        self.page = page;
         self
     }
 
@@ -229,7 +250,12 @@ impl Preview {
                 "image/png",
                 include_bytes!("../assets/favicon.png").to_vec(),
             ),
-            "/api/meta" => Response::json(meta_json_with_ui(&self.doc, &self.book, &self.ui)),
+            "/api/meta" => Response::json(meta_json_with_ui_page(
+                &self.doc,
+                &self.book,
+                &self.ui,
+                self.page,
+            )),
             "/epub/style.css" => Response::ok(
                 "text/css; charset=utf-8",
                 self.book.style.clone().into_bytes(),

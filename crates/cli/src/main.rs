@@ -473,6 +473,12 @@ fn edit(
     };
 
     let output = Some(out.unwrap_or_else(|| pdf_path.with_extension("epub")));
+    let mut recent = score2ebook_core::recent::load();
+    recent.remember(&pdf_path);
+    if let Some(parent) = pdf_path.parent() {
+        recent.remember_dir(parent);
+    }
+    let _ = recent.save();
     let request = SessionRequest {
         source: pdf_path,
         pages,
@@ -485,7 +491,8 @@ fn edit(
             color_mode: color_mode.map(Into::into),
         },
     };
-    let session = Session::open(request)?;
+    let session =
+        Session::open_with_recent(request, score2ebook_core::recent::state_path())?;
     session.serve(addr)
 }
 
@@ -601,11 +608,17 @@ fn preview(
         .map(|(_, _, project)| project.settings.language.clone())
         .unwrap_or_else(|| score2ebook_core::project::Settings::load_default().language);
     let book = build_epub(&document, &crops, &language)?;
-    let ui = extracted
-        .as_ref()
-        .map(|(_, _, project)| project.ui.clone())
-        .unwrap_or_default();
-    let preview = score2ebook_ui::Preview::new(pdf, document, book, dpi).with_ui(ui);
+    let recent = score2ebook_core::recent::load();
+    let mut ui = recent.ui.clone();
+    if ui.is_empty() {
+        if let Some((_, _, project)) = &extracted {
+            ui = project.ui.clone();
+        }
+    }
+    let page = recent.last_page(&input_path);
+    let preview = score2ebook_ui::Preview::new(pdf, document, book, dpi)
+        .with_ui(ui)
+        .with_page(page);
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     preview.serve(addr)
 }

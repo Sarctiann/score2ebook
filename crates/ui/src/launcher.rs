@@ -72,25 +72,25 @@ impl Launcher {
             return Response::text(400, "choose a PDF or a .S2E bundle");
         };
         let pages = query_param(request_path, "pages").filter(|pages| !pages.is_empty());
-        let response = self.start(
+        // Remember before opening: the session reads the saved page from this
+        // entry, and `remember` keeps it.
+        let mut state = score2ebook_core::recent::load();
+        state.remember(&source);
+        if let Some(parent) = source.parent() {
+            state.remember_dir(parent);
+        }
+        let _ = state.save();
+        self.start(
             SessionRequest {
-                source: source.clone(),
+                source,
                 pages,
                 project: None,
                 output: None,
                 overrides: SettingsOverrides::default(),
             },
             None,
-        );
-        if response.status == 200 {
-            let mut state = score2ebook_core::recent::load();
-            state.remember(&source);
-            if let Some(parent) = source.parent() {
-                state.remember_dir(parent);
-            }
-            let _ = state.save();
-        }
-        response
+            true,
+        )
     }
 
     fn recent_list(&self) -> Response {
@@ -156,21 +156,31 @@ impl Launcher {
                 overrides: SettingsOverrides::default(),
             },
             Some(temp),
+            false,
         )
     }
 
-    fn start(&self, request: SessionRequest, work: Option<tempfile::TempDir>) -> Response {
+    fn start(&self, request: SessionRequest, work: Option<tempfile::TempDir>, track: bool) -> Response {
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             // Keep the uploaded file and its working copy alive for the session.
             let _work = work;
-            let session = match Session::open(request) {
-                Ok(session) => session,
-                Err(error) => {
-                    let _ = sender.send(Err(format!("{error:#}")));
-                    return;
+            if track {
+                let mut state = score2ebook_core::recent::load();
+                state.remember(&request.source);
+                if let Some(parent) = request.source.parent() {
+                    state.remember_dir(parent);
                 }
-            };
+                let _ = state.save();
+            }
+            let session =
+                match Session::open_with_recent(request, score2ebook_core::recent::state_path()) {
+                    Ok(session) => session,
+                    Err(error) => {
+                        let _ = sender.send(Err(format!("{error:#}")));
+                        return;
+                    }
+                };
             let listener = match TcpListener::bind(("127.0.0.1", 0)) {
                 Ok(listener) => listener,
                 Err(error) => {
