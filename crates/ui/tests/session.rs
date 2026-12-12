@@ -191,6 +191,120 @@ fn a_json_project_is_rejected() {
 }
 
 #[test]
+fn view_state_survives_reopening_but_unsaved_text_does_not() {
+    let dir = fixture_dir();
+    let recent = dir.path().join("recent.json");
+    let pdf = copy_pages(dir.path(), "book.pdf", 2);
+    let bundle = dir.path().join("book.S2E");
+    write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &detected(&pdf)).unwrap();
+
+    let mut state = score2ebook_core::recent::RecentState::default();
+    state.remember(&bundle);
+    state.save_at(&recent).unwrap();
+
+    let request = |source: &Path| SessionRequest {
+        source: source.to_path_buf(),
+        pages: None,
+        project: None,
+        output: None,
+        overrides: Default::default(),
+    };
+
+    let mut session = Session::open_with_recent(request(&bundle), Some(recent.clone())).unwrap();
+    let page: serde_json::Value =
+        serde_json::from_slice(&session.editor_mut().respond("GET", "/api/page/1", &[]).body)
+            .unwrap();
+    let original = page["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+
+    let body = br#"{"preset":"10","orientation":"landscape","fit":false,"mode":"preview","current_page":1}"#;
+    assert_eq!(
+        session.editor_mut().respond("PUT", "/api/ui", body).status,
+        200
+    );
+
+    let mut edited = original.clone();
+    edited[0] = "texto sin guardar".to_owned();
+    assert_eq!(
+        session
+            .editor_mut()
+            .respond(
+                "PUT",
+                "/api/page/1/text",
+                serde_json::to_string(&edited).unwrap().as_bytes(),
+            )
+            .status,
+        200
+    );
+
+    drop(session);
+
+    let mut session = Session::open_with_recent(request(&bundle), Some(recent)).unwrap();
+    let meta = meta(&mut session);
+    assert_eq!(meta["ui"]["preset"], "10");
+    assert_eq!(meta["ui"]["orientation"], "landscape");
+    assert_eq!(meta["ui"]["fit"], false);
+    assert_eq!(meta["ui"]["mode"], "preview");
+    assert_eq!(meta["ui"]["current_page"], 1);
+
+    let page: serde_json::Value =
+        serde_json::from_slice(&session.editor_mut().respond("GET", "/api/page/1", &[]).body)
+            .unwrap();
+    let reopened = page["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(reopened, original);
+}
+
+#[test]
+fn an_old_bundle_ui_is_adopted_once_when_the_global_state_is_empty() {
+    let dir = fixture_dir();
+    let recent = dir.path().join("recent.json");
+    let pdf = copy_pages(dir.path(), "book.pdf", 2);
+    let bundle = dir.path().join("book.S2E");
+    let mut project = detected(&pdf);
+    project.ui.preset = Some("10".to_owned());
+    project.ui.mode = Some("preview".to_owned());
+    write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();
+
+    let mut state = score2ebook_core::recent::RecentState::default();
+    state.remember(&bundle);
+    state.save_at(&recent).unwrap();
+
+    let request = |source: &Path| SessionRequest {
+        source: source.to_path_buf(),
+        pages: None,
+        project: None,
+        output: None,
+        overrides: Default::default(),
+    };
+
+    let mut session = Session::open_with_recent(request(&bundle), Some(recent.clone())).unwrap();
+    let meta_value = meta(&mut session);
+    assert_eq!(meta_value["ui"]["preset"], "10");
+    assert_eq!(meta_value["ui"]["mode"], "preview");
+
+    let body = br#"{"preset":"6","mode":"edit"}"#;
+    assert_eq!(
+        session.editor_mut().respond("PUT", "/api/ui", body).status,
+        200
+    );
+    drop(session);
+
+    let mut session = Session::open_with_recent(request(&bundle), Some(recent)).unwrap();
+    let meta_value = meta(&mut session);
+    assert_eq!(meta_value["ui"]["preset"], "6");
+    assert_eq!(meta_value["ui"]["mode"], "edit");
+}
+
+#[test]
 fn a_bundle_session_serves_and_rewrites_the_stored_project() {
     let dir = fixture_dir();
     let pdf = copy_fixture(dir.path(), "book.pdf");

@@ -11,7 +11,10 @@ use score2ebook_core::bundle::read_bundle;
 use score2ebook_core::model::ColorMode;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::skeleton_document;
-use score2ebook_core::project::{fill_metadata, Project, Settings, PROJECT_VERSION};
+use score2ebook_core::project::{
+    fill_metadata, Project, Settings, UiSettings, PROJECT_VERSION,
+};
+use score2ebook_core::recent::{self, ViewStore};
 use score2ebook_core::selection::PageSelection;
 use serde::Serialize;
 
@@ -92,8 +95,45 @@ pub struct Session {
     _downloads: tempfile::TempDir,
 }
 
+/// The view preferences and page a session restores from the recent state.
+struct ViewState {
+    ui: UiSettings,
+    page: Option<u32>,
+    store: Option<ViewStore>,
+}
+
+impl ViewState {
+    /// Reads the global UI and the document's page from the config, when the
+    /// caller supplies a path. Tests and library callers pass `None`.
+    fn load(source: &Path, recent_path: Option<PathBuf>) -> Self {
+        let Some(path) = recent_path else {
+            return Self {
+                ui: UiSettings::default(),
+                page: None,
+                store: None,
+            };
+        };
+        let key = recent::canonical_key(source);
+        let state = recent::load_at(&path);
+        Self {
+            ui: state.ui.clone(),
+            page: state.last_page(source),
+            store: Some(ViewStore::new(path, Some(key))),
+        }
+    }
+}
+
 impl Session {
     pub fn open(request: SessionRequest) -> Result<Self> {
+        Self::open_with_recent(request, None)
+    }
+
+    /// Opens a session and restores its view state from `recent.json`. The CLI,
+    /// the start screen and the desktop shell pass `recent::state_path()`.
+    pub fn open_with_recent(
+        request: SessionRequest,
+        recent_path: Option<PathBuf>,
+    ) -> Result<Self> {
         let output = normalize_output(request.output)?;
         let source = request.source.clone();
         let kind = source_kind(&source)?;
@@ -114,6 +154,7 @@ impl Session {
                 .transpose()?,
         };
 
+        let view = ViewState::load(&source, recent_path);
         let downloads = tempfile::TempDir::new().context("creating a downloads directory")?;
         match kind {
             SourceKind::Pdf => open_pdf(
@@ -123,8 +164,9 @@ impl Session {
                 selection,
                 &request.overrides,
                 downloads,
+                view,
             ),
-            SourceKind::Bundle => open_bundle(&source, output, &request.overrides, downloads),
+            SourceKind::Bundle => open_bundle(&source, output, &request.overrides, downloads, view),
         }
     }
 
@@ -153,7 +195,9 @@ fn open_pdf(
     selection: Option<PageSelection>,
     overrides: &SettingsOverrides,
     downloads: tempfile::TempDir,
+    view: ViewState,
 ) -> Result<Session> {
+    let ViewState { ui, page, store } = view;
     let bundle = match project {
         Some(path) => {
             if !path
@@ -184,14 +228,18 @@ fn open_pdf(
 
     let pdf = PdfDoc::open(source)?;
     let detecting = reused.is_none();
-    let (mut document, ui) = match reused {
+    let (mut document, project_ui) = match reused {
         Some(project) => (project.doc, project.ui),
         None => (
             skeleton_document(&pdf, selection.as_ref())?,
-            Default::default(),
+            UiSettings::default(),
         ),
     };
     fill_metadata(&mut document, source);
+    let mut ui = ui;
+    if ui.is_empty() {
+        ui = project_ui;
+    }
 
     let detection = detecting.then(|| {
         let total = document.pages.len();
@@ -206,6 +254,8 @@ fn open_pdf(
     let editor = Editor::new(pdf, document, settings, None, output)
         .with_selection(selection)
         .with_ui(ui)
+        .with_session_page(page)
+        .with_view_store(store)
         .with_download_dir(downloads.path().to_path_buf());
     let editor = editor.with_detection_opt(detection);
     let editor = match bundle {
@@ -224,7 +274,9 @@ fn open_bundle(
     output: Option<PathBuf>,
     overrides: &SettingsOverrides,
     downloads: tempfile::TempDir,
+    view: ViewState,
 ) -> Result<Session> {
+    let ViewState { ui, page, store } = view;
     let (bytes, project) = read_bundle(source)?;
     let temp = tempfile::TempDir::new().context("creating the bundle working directory")?;
     let pdf_path = temp.path().join("source.pdf");
@@ -237,13 +289,16 @@ fn open_bundle(
     let selection = PageSelection::from_indices(
         &document.pages.iter().map(|page| page.index).collect::<Vec<_>>(),
     );
-    let ui = project.ui.clone();
+    let mut ui = ui;
+    if ui.is_empty() {
+        ui = project.ui.clone();
+    }
     let project_path = temp.path().join("project.json");
     Project {
         version: PROJECT_VERSION,
         doc: document.clone(),
         settings: settings.clone(),
-        ui: ui.clone(),
+        ui: UiSettings::default(),
     }
     .save(&project_path)?;
 
@@ -251,6 +306,8 @@ fn open_bundle(
     let editor = Editor::new(pdf, document, settings, Some(project_path), output)
         .with_selection(Some(selection))
         .with_ui(ui)
+        .with_session_page(page)
+        .with_view_store(store)
         .with_download_dir(downloads.path().to_path_buf())
         .with_bundle(source.to_path_buf(), pdf_path);
     Ok(Session {
