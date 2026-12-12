@@ -151,7 +151,10 @@ It prints the URL and waits; the browser is not opened for you. Both preview
 and edit have a theme switch: **Auto** follows the system by default, and the
 choice is remembered across preview, edit and `s2eUI`. The moon button next to
 the font size themes only the result pane (dark paper with light text) and is
-remembered too.
+remembered too. The last page and the view preferences (position, 6"/7"/10",
+portrait/landscape, fit, preview/edit mode, reading font and reading theme) are
+remembered across sessions; the desktop keeps them in `recent.json` next to
+`settings.json`, and the web client in its own `localStorage`.
 
 </details>
 
@@ -178,7 +181,9 @@ redo cover every edit and review change. The header shows the pending-review
 count; clicking it opens Review. Every region, text, review-status and flow
 change is marked unsaved; the disk button writes the `.S2E` (the browser
 downloads it), and reopening the same bundle keeps the work. Export builds from
-those decisions.
+those decisions. View changes are not project edits: the page, size,
+orientation, fit, preview/edit mode and reading theme are saved immediately and
+never mark the project unsaved.
 
 In the desktop app, closing the window with unsaved changes offers **Save and
 close**, **Close without saving** and **Cancel**; a clean session closes at
@@ -278,11 +283,12 @@ project. Settings (target width, crop dpi, screen height) live in the project;
 `Re-detect` discards manual edits and review state with a warning.
 
 A project can also be one portable file: `book.S2E` is a ZIP with
-`manifest.json`, the source `source.pdf` and `project.json`, including the
-preview and UI choices. `s2e edit`, `s2e preview`, `s2e convert` and `s2eUI`
-accept it wherever they accept a PDF. Edits keep autosaving the extracted
-working copy; the disk button (with a dot when there are unsaved bundle changes)
-rewrites the ZIP, and Export writes it too.
+`manifest.json`, the source `source.pdf` and `project.json`. The native project
+carries detection and document decisions; view preferences live in the app
+config (`recent.json`), not in the bundle. `s2e edit`, `s2e preview`,
+`s2e convert` and `s2eUI` accept it wherever they accept a PDF. Edits keep
+autosaving the extracted working copy; the disk button (with a dot when there
+are unsaved bundle changes) rewrites the ZIP, and Export writes it too.
 
 Project files are always `.S2E`; `--project` must end in `.s2e` and no JSON
 sidecar is ever written. `s2e edit book.pdf --project book.S2E` opens an
@@ -341,8 +347,9 @@ waits for detection before the editor window appears.
 
 The browser client is static files: the whole conversion runs in the tab and
 the server only serves `site/`. It is deployed at
-<https://score2ebook.up.railway.app/>. Build it once with the same
-toolchain the desktop app uses:
+<https://score2ebook.up.railway.app/>. It keeps its own view preferences and
+last page in the browser's `localStorage`; it never reads the desktop config.
+Build it once with the same toolchain the desktop app uses:
 
 ```bash
 bun install
