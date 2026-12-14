@@ -16,10 +16,34 @@ Opening options:
 - `--output <EPUB|CBZ>` sets the default export path.
 - `--dpi`, `--target-width`, `--screen-height`, and `--color-mode` override render
   settings.
+- Interactive modes (`jsonl` and `repl`) always serve the shared editor on
+  `127.0.0.1` and register it while the process is alive. The editor URL is
+  printed to stderr (`editor: http://127.0.0.1:<port>/edit`).
+- `--port <u16>` fixes the interactive server port (default ephemeral `0`).
+- `--open` opens the interactive session's editor URL in the default browser
+  immediately; if opening fails a warning goes to stderr and the session keeps
+  running.
 
 `--method` and `--path` must be supplied together. `--body` is valid only in
-one-shot mode. One-shot mode prints one compact response and exits with status 1
-when the router returns a non-2xx status.
+one-shot mode; one-shot mode also rejects `--open` and `--port`. One-shot mode
+starts no server, writes no session registration, prints one compact response
+and exits with status 1 when the router returns a non-2xx status.
+
+## Opening a live session with `s2e open`
+
+```bash
+s2e open                 # open the newest live session in the browser
+s2e open --list          # kind, pid, port, source, url per line
+s2e open --print         # print the selected URL without opening a browser
+s2e open --port 8765     # select a live session by port
+```
+
+Every interactive `s2e` run registers its live HTTP session under the config
+directory: `edit`, `api` (jsonl/repl), `preview`, the launcher, and the desktop
+app. Entries are removed on clean exit and stale entries (dead PID or closed
+port) are pruned when `s2e open` scans them. `s2e open --list` prints lines as
+`<kind>\t<pid>\t<port>\t<source-or-->\t<url>`. With no live session, `s2e open`
+exits 1 with `no live s2e sessions`.
 
 ## JSON-lines request
 
@@ -82,6 +106,7 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 | `PUT` | `/api/settings` | Replace the full settings object from meta. |
 | `POST` | `/api/settings/save` | Persist preferences outside the project. |
 | `PUT` | `/api/ui` | Update view settings. |
+| `PUT` | `/api/presence` | Report the current page for `"agent"` or `"user"`. |
 | `POST` | `/api/save` | Save the current project or bundle. |
 | `POST` | `/api/detect` | Re-run detection and discard manual edits. |
 | `POST` | `/api/export` | Export EPUB or CBZ. |
@@ -165,6 +190,28 @@ References must be unique and must name existing blocks or regions.
 
 Export reports `unresolved` but does not block on pending pages.
 
+## Presence
+
+Report which page a client is looking at:
+
+```json
+{"protocol":1,"id":"presence","method":"PUT","path":"/api/presence","body":{"client":"agent","page":0}}
+```
+
+`client` is `"agent"` or `"user"`; `page` is a zero-based loaded page index.
+Unknown clients/pages or invalid JSON return `400`. The write is accepted while
+detection runs, never bumps page revisions, and is not persisted in the project.
+
+`GET /api/meta` includes:
+
+```json
+"presence": {"agent": {"page": 0}, "user": {"page": 4}}
+```
+
+Missing entries are `null`. Agents report their page with `client: "agent"` and
+can read `presence.user.page` to see where the user is reviewing. The browser
+shows `Agent · p. N` with a jump action and reports the user's page itself.
+
 ## Settings
 
 Read the full `settings` object from `GET /api/meta`, modify it, then send the
@@ -224,9 +271,10 @@ settings '<full settings JSON>'
 save book.S2E
 export book.epub
 detect
+presence 0
 help
 quit
 ```
 
 The REPL pretty-prints JSON and summarizes binary bodies instead of printing
-base64.
+base64. `presence <page>` sends `PUT /api/presence` with `client: "agent"`.

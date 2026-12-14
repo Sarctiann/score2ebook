@@ -27,9 +27,10 @@ edited through the desktop app, browser, CLI, or a headless agent session.
 | Batch conversion | `s2e convert <pdf-or-s2e> --out book.epub` |
 | Create a reusable project | `s2e bundle book.pdf --out book.S2E` |
 | One headless request | `s2e api --source book.S2E --method GET --path /api/meta` |
-| Long-lived agent session | `s2e api --source book.S2E --mode jsonl` |
+| Long-lived agent session | `s2e api --source book.S2E --mode jsonl` (add `--open` to open the browser now) |
 | Human terminal session | `s2e api --source book.S2E --mode repl` |
 | Visual review | `s2e edit book.S2E` or `s2e preview book.S2E` |
+| Open the GUI on a live session | `s2e open` (`--list`, `--print`, `--port <port>`) |
 
 Read `references/api.md` for the full JSON-lines contract, routes, payloads, and
 REPL commands.
@@ -39,22 +40,31 @@ REPL commands.
 1. **Protect the source.** Work on a copy of the PDF or bundle. Never overwrite
    the only copy of a book.
 2. **Open one session.** Use a single JSONL or REPL process for every mutation in
-   the workflow. One-shot commands open a fresh session each time.
-3. **Inspect metadata.** Request `GET /api/meta`; verify `ok`, `status`, loaded
+   the workflow. One-shot commands open a fresh session each time. Interactive
+   sessions serve the same editor on loopback and register themselves, so the
+   user can attach the GUI at any time with `s2e open`; use `--open` to open it
+   immediately. The browser shows edits from either side and refreshes the
+   current page when its revision changes.
+3. **Report your page.** Before inspecting or editing a page, send
+   `{"protocol":1,"id":"presence","method":"PUT","path":"/api/presence","body":{"client":"agent","page":N}}`
+   so the browser shows where you are working. The user's page is in
+   `GET /api/meta` under `presence.user`; come back to it when you need to know
+   where the human is reviewing.
+4. **Inspect metadata.** Request `GET /api/meta`; verify `ok`, `status`, loaded
    pages, settings, and any detection failure.
-4. **Inspect the page.** Request `GET /api/page/{index}` before editing. Verify
+5. **Inspect the page.** Request `GET /api/page/{index}` before editing. Verify
    the page exists and use the IDs and order returned by the API.
-5. **Inspect review state.** Request `GET /api/review` when findings may affect
+6. **Inspect review state.** Request `GET /api/review` when findings may affect
    the result. Export does not block on unresolved pages.
-6. **Edit the current state.** Send the complete payload expected by the route.
+7. **Edit the current state.** Send the complete payload expected by the route.
    Text replacement is a full array of strings, not a patch.
-7. **Check every response.** Never assume a write succeeded. Confirm `ok: true`
+8. **Check every response.** Never assume a write succeeded. Confirm `ok: true`
    and inspect the returned page or metadata.
-8. **Save explicitly.** For a bundle session, `POST /api/save` with `{}` rewrites
+9. **Save explicitly.** For a bundle session, `POST /api/save` with `{}` rewrites
    the bundle. For a PDF-only session, provide `{"bundle":"book.S2E"}`.
-9. **Export to an explicit path.** Use `.epub` or `.cbz`; verify the response and
+10. **Export to an explicit path.** Use `.epub` or `.cbz`; verify the response and
    the file on disk.
-10. **Close stdin.** EOF ends a JSONL session cleanly.
+11. **Close stdin.** EOF ends a JSONL session cleanly.
 
 ## JSON-lines essentials
 

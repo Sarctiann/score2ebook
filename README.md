@@ -311,8 +311,8 @@ The desktop version is `s2eUI`; see Distributables.
 <details>
 <summary><strong>Headless CLI API and agents</strong></summary>
 
-`s2e api` opens the same editor session as `s2e edit` without starting a UI or an
-HTTP listener. It exposes every document operation: metadata, page inspection,
+`s2e api` opens the same editor session as `s2e edit` and exposes every
+document operation: metadata, page inspection,
 images and crops, region/text/flow edits, structural edits, text recovery,
 review state, undo/redo, settings, save, re-detect and export.
 
@@ -345,6 +345,23 @@ The REPL has aliases such as `meta`, `page 0`, `review`, `save book.S2E` and
 `export book.epub`, plus `request <METHOD> <PATH> [JSON]` for every router call.
 Use one JSONL or REPL session for an edit → save → export workflow; one-shot
 commands open a fresh session each time.
+
+Interactive `s2e api` sessions (`jsonl` and `repl`) also serve the browser
+editor on loopback and register themselves while alive. Open it immediately
+with `--open`, or at any later point from another terminal:
+
+```bash
+s2e api --source book.S2E --mode jsonl --open
+s2e open             # newest live session (edit, api, preview, launcher, desktop)
+s2e open --list      # kind, pid, port, source, url
+s2e open --print     # print the selected URL
+s2e open --port 8765 # select a specific live session
+```
+
+Both sides share one live session: edits and saves are the same document, the
+browser refreshes when the other side changes the current page, and the agent's
+page is shown as an `Agent · p. N` chip with a jump action while the user
+navigates independently. Agents report their page with `PUT /api/presence`.
 
 The portable agent instructions live in
 [`.agents/skills/score2ebook/SKILL.md`](.agents/skills/score2ebook/SKILL.md), with
