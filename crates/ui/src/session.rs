@@ -181,10 +181,23 @@ impl Session {
         self.serve_listener(listener)
     }
 
-    pub fn serve_listener(mut self, listener: TcpListener) -> Result<()> {
-        http::serve(listener, |method, path, body| {
-            self.editor.respond(method, path, body)
-        })
+    pub fn serve_listener(self, listener: TcpListener) -> Result<()> {
+        let server = http::Server::start(listener)?;
+        self.run_server(server)
+    }
+
+    /// Runs the editor owner loop on the calling thread until the server shuts
+    /// down. The `Editor` never leaves the thread that created it.
+    pub fn run_server(self, server: http::Server) -> Result<()> {
+        let Session {
+            mut editor,
+            _temp,
+            _downloads,
+        } = self;
+        let result = server.run(|method, path, body| editor.respond(method, path, body));
+        drop(_temp);
+        drop(_downloads);
+        result
     }
 }
 
