@@ -171,7 +171,6 @@ fn run_interactive(session: Session, options: &ApiOptions) -> Result<ExitCode> {
     let client = server.client();
     let shutdown = server.shutdown_handle();
     let url = format!("http://127.0.0.1:{port}/edit");
-    eprintln!("editor: {url}");
 
     let registration = score2ebook_core::sessions::register(SessionEntry {
         pid: std::process::id(),
@@ -188,6 +187,7 @@ fn run_interactive(session: Session, options: &ApiOptions) -> Result<ExitCode> {
             None
         }
     };
+    eprintln!("editor: {url}");
 
     if options.open {
         if let Err(error) = crate::open::browser(&url) {
