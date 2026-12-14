@@ -613,3 +613,131 @@ fn repl_presence_alias_reports_the_agent_page() {
     assert!(stdout.contains("\"agent\""), "{stdout}");
     assert!(stdout.contains("\"page\": 0"), "{stdout}");
 }
+
+fn read_ws_json(stream: &mut std::net::TcpStream) -> Value {
+    loop {
+        let mut head = [0u8; 2];
+        stream.read_exact(&mut head).unwrap();
+        let opcode = head[0] & 0x0F;
+        let mut length = (head[1] & 0x7F) as usize;
+        if length == 126 {
+            let mut bytes = [0u8; 2];
+            stream.read_exact(&mut bytes).unwrap();
+            length = u16::from_be_bytes(bytes) as usize;
+        } else if length == 127 {
+            let mut bytes = [0u8; 8];
+            stream.read_exact(&mut bytes).unwrap();
+            length = u64::from_be_bytes(bytes) as usize;
+        }
+        let mut payload = vec![0u8; length];
+        stream.read_exact(&mut payload).unwrap();
+        if opcode == 0x1 {
+            return serde_json::from_slice(&payload).unwrap();
+        }
+    }
+}
+
+fn read_ws_type(stream: &mut std::net::TcpStream, kind: &str) -> Value {
+    for _ in 0..8 {
+        let event = read_ws_json(stream);
+        if event["type"] == kind {
+            return event;
+        }
+    }
+    panic!("websocket did not deliver {kind}");
+}
+
+fn connect_ws(address: &str) -> std::net::TcpStream {
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+        .unwrap();
+    write!(
+        stream,
+        "GET /ws HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    let mut byte = [0u8; 1];
+    while !bytes.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).unwrap();
+        bytes.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&bytes);
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    stream
+}
+
+#[test]
+fn live_session_pushes_page_and_presence_changes_over_websocket() {
+    let (_dir, pdf) =
+        fixture_dir_kind(score2ebook_testkit::FixtureKind::WithChordsAndProse);
+    let mut api = ApiProcess::start(&pdf, "jsonl");
+    let url = api.wait_for_editor_url();
+    let address = address_of(&url).to_owned();
+
+    let mut ws = connect_ws(&address);
+    assert_eq!(read_ws_json(&mut ws)["type"], "hello");
+
+    api.send(json!({
+        "protocol": 1,
+        "id": "page",
+        "method": "GET",
+        "path": "/api/page/0"
+    }));
+    let page = api.receive();
+    let mut texts = page["body"]["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    texts[0] = "Edited over websocket test".to_owned();
+    api.send(json!({
+        "protocol": 1,
+        "id": "text",
+        "method": "PUT",
+        "path": "/api/page/0/text",
+        "body": texts
+    }));
+    let edited = api.receive();
+    assert_eq!(edited["ok"], true);
+    let revision = edited["body"]["revision"].clone();
+    let event = read_ws_type(&mut ws, "page-changed");
+    assert_eq!(event["page"], 0);
+    assert_eq!(event["revision"], revision);
+    assert_eq!(event["review"], false);
+
+    let presence = json!({"client": "agent", "page": 0}).to_string();
+    let (status, _) = http(&address, "PUT", "/api/presence", Some(&presence));
+    assert_eq!(status, 200);
+    let event = read_ws_type(&mut ws, "presence-changed");
+    assert_eq!(event["presence"]["agent"]["page"], 0);
+    assert!(event["presence"].get("user").is_some());
+
+    let (status, body) = http(&address, "POST", "/api/review/resolve", Some("{}"));
+    assert_eq!(status, 200);
+    let _: Value = serde_json::from_str(&body).unwrap();
+    let event = read_ws_type(&mut ws, "review-changed");
+    assert!(event.get("page").is_none());
+    assert!(event["unresolved"].is_u64());
+
+    let (status, body) = http(&address, "GET", "/api/meta", None);
+    assert_eq!(status, 200);
+    let meta: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(meta["progress"]["state"], "ready");
+    api.send(json!({
+        "protocol": 1,
+        "id": "meta",
+        "method": "GET",
+        "path": "/api/meta"
+    }));
+    assert_eq!(api.receive()["ok"], true);
+
+    drop(ws);
+    let output = api.finish();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("page-changed"), "{stdout}");
+    assert!(!stdout.contains("presence-changed"), "{stdout}");
+}

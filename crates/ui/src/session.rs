@@ -224,7 +224,14 @@ impl Session {
             _temp,
             _downloads,
         } = self;
-        let result = server.run(|method, path, body| editor.respond(method, path, body));
+        let broadcaster = server.broadcaster();
+        let result = server.run(|method, path, body| {
+            let response = editor.respond(method, path, body);
+            for event in editor.take_events() {
+                broadcaster.broadcast_json(&event);
+            }
+            response
+        });
         drop(_temp);
         drop(_downloads);
         result
