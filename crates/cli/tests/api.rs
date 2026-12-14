@@ -7,24 +7,34 @@ use score2ebook_testkit::build_fixture;
 use serde_json::{json, Value};
 
 fn fixture_dir() -> (tempfile::TempDir, PathBuf) {
+    fixture_dir_kind(score2ebook_testkit::FixtureKind::WithChords)
+}
+
+fn fixture_dir_kind(kind: score2ebook_testkit::FixtureKind) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let fixture = build_fixture(score2ebook_testkit::FixtureKind::WithChords);
+    let fixture = build_fixture(kind);
     let pdf = dir.path().join("book.pdf");
     std::fs::copy(fixture.path(), &pdf).unwrap();
     (dir, pdf)
 }
 
+fn config_for(source: &Path) -> PathBuf {
+    source.parent().unwrap().join("config")
+}
+
 fn run_api(source: &Path, method: &str, path: &str, body: Option<&str>) -> std::process::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_s2e"));
-    command.args([
-        "api",
-        "--source",
-        source.to_str().unwrap(),
-        "--method",
-        method,
-        "--path",
-        path,
-    ]);
+    command
+        .args([
+            "api",
+            "--source",
+            source.to_str().unwrap(),
+            "--method",
+            method,
+            "--path",
+            path,
+        ])
+        .env("SCORE2EBOOK_CONFIG_DIR", config_for(source));
     if let Some(body) = body {
         command.args(["--body", body]);
     }
@@ -35,23 +45,46 @@ struct ApiProcess {
     child: Option<Child>,
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
+    stderr: BufReader<std::process::ChildStderr>,
+    stderr_lines: Vec<String>,
 }
 
 impl ApiProcess {
     fn start(source: &Path, mode: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_s2e"))
+        Self::start_with_args(source, mode, &[])
+    }
+
+    fn start_with_args(source: &Path, mode: &str, extra: &[&str]) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_s2e"));
+        command
             .args(["api", "--source", source.to_str().unwrap(), "--mode", mode])
+            .args(extra)
+            .env("SCORE2EBOOK_CONFIG_DIR", config_for(source))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
+        let stderr = BufReader::new(child.stderr.take().unwrap());
         Self {
             child: Some(child),
             stdin: Some(stdin),
             stdout,
+            stderr,
+            stderr_lines: Vec::new(),
+        }
+    }
+
+    fn wait_for_editor_url(&mut self) -> String {
+        loop {
+            let mut line = String::new();
+            let read = self.stderr.read_line(&mut line).unwrap();
+            assert!(read > 0, "stderr ended before the editor URL: {:?}", self.stderr_lines);
+            self.stderr_lines.push(line.clone());
+            if let Some(url) = line.trim().strip_prefix("editor: ") {
+                return url.to_owned();
+            }
         }
     }
 
@@ -80,13 +113,10 @@ impl ApiProcess {
         self.stdout.read_to_string(&mut stdout).unwrap();
         let mut child = self.child.take().unwrap();
         let status = child.wait().unwrap();
-        let mut stderr = Vec::new();
-        child
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_end(&mut stderr)
-            .unwrap();
+        let mut rest = Vec::new();
+        self.stderr.read_to_end(&mut rest).unwrap();
+        let mut stderr = self.stderr_lines.join("").into_bytes();
+        stderr.extend_from_slice(&rest);
         std::process::Output {
             status,
             stdout: stdout.into_bytes(),
@@ -384,4 +414,202 @@ fn api_rejects_a_body_without_a_one_shot_request() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--body requires --method and --path"));
+}
+
+fn http(address: &str, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    let mut stream = TcpStream::connect(address).unwrap();
+    let body = body.unwrap_or("");
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: {address}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let split = response
+        .find("\r\n\r\n")
+        .expect("response headers");
+    let head = &response[..split];
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .unwrap();
+    (status, response[split + 4..].to_owned())
+}
+
+fn address_of(url: &str) -> &str {
+    url.trim_start_matches("http://").split('/').next().unwrap()
+}
+
+#[test]
+fn interactive_api_serves_and_shares_the_session_with_http() {
+    let (_dir, pdf) =
+        fixture_dir_kind(score2ebook_testkit::FixtureKind::WithChordsAndProse);
+
+    let mut api = ApiProcess::start(&pdf, "jsonl");
+    let url = api.wait_for_editor_url();
+    let address = address_of(&url).to_owned();
+
+    api.send(json!({
+        "protocol": 1,
+        "id": "page",
+        "method": "GET",
+        "path": "/api/page/0"
+    }));
+    let page = api.receive();
+    let mut texts = page["body"]["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert!(!texts.is_empty());
+    texts[0] = "Edited by the agent".to_owned();
+    let before = page["body"]["revision"].clone();
+
+    api.send(json!({
+        "protocol": 1,
+        "id": "text",
+        "method": "PUT",
+        "path": "/api/page/0/text",
+        "body": texts
+    }));
+    let edited = api.receive();
+    assert_eq!(edited["ok"], true);
+    assert_ne!(edited["body"]["revision"], before);
+
+    let (status, body) = http(&address, "GET", "/api/meta", None);
+    assert_eq!(status, 200);
+    let meta: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(meta["progress"]["state"], "ready");
+    assert_eq!(meta["pages"][0]["revision"], edited["body"]["revision"]);
+
+    let (status, body) = http(&address, "GET", "/api/page/0", None);
+    assert_eq!(status, 200);
+    let http_page: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(http_page["text"][0]["text"], "Edited by the agent");
+
+    let presence = json!({"client": "user", "page": 0}).to_string();
+    let (status, _) = http(&address, "PUT", "/api/presence", Some(&presence));
+    assert_eq!(status, 200);
+
+    api.send(json!({
+        "protocol": 1,
+        "id": "meta",
+        "method": "GET",
+        "path": "/api/meta"
+    }));
+    assert_eq!(api.receive()["body"]["presence"]["user"]["page"], 0);
+
+    api.send(json!({
+        "protocol": 1,
+        "id": "agent-presence",
+        "method": "PUT",
+        "path": "/api/presence",
+        "body": {"client": "agent", "page": 0}
+    }));
+    assert_eq!(api.receive()["ok"], true);
+
+    let (status, body) = http(&address, "GET", "/api/meta", None);
+    assert_eq!(status, 200);
+    let meta: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(meta["presence"]["agent"]["page"], 0);
+
+    let output = api.finish();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("editor:"), "{stdout}");
+    for line in stdout.lines().filter(|line| !line.trim().is_empty()) {
+        let _: Value = serde_json::from_str(line).unwrap_or_else(|error| panic!("{line}: {error}"));
+    }
+    let sessions = config_for(&pdf).join("sessions");
+    assert!(
+        std::fs::read_dir(&sessions).map_or(true, |mut entries| entries.next().is_none()),
+        "session was not unregistered"
+    );
+}
+
+#[test]
+fn interactive_api_serves_before_the_first_agent_request() {
+    let (_dir, pdf) = fixture_dir();
+    let mut api = ApiProcess::start(&pdf, "jsonl");
+    let url = api.wait_for_editor_url();
+    assert!(api.stderr_lines[0].starts_with("editor: "), "{:?}", api.stderr_lines);
+
+    let (status, body) = http(address_of(&url), "GET", "/api/meta", None);
+    assert_eq!(status, 200);
+    let meta: Value = serde_json::from_str(&body).unwrap();
+    assert!(meta["pages"].is_array());
+    assert!(meta["progress"]["state"].is_string());
+    assert!(api.finish().status.success());
+}
+
+#[test]
+fn interactive_api_uses_the_requested_port() {
+    let (_dir, pdf) = fixture_dir();
+    let reserved = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = reserved.local_addr().unwrap().port();
+    drop(reserved);
+    let port_text = port.to_string();
+    let mut api = ApiProcess::start_with_args(&pdf, "jsonl", &["--port", &port_text]);
+    let url = api.wait_for_editor_url();
+    assert_eq!(url, format!("http://127.0.0.1:{port}/edit"));
+
+    let output = Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args(["open", "--list"])
+        .env("SCORE2EBOOK_CONFIG_DIR", config_for(&pdf))
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let list = String::from_utf8_lossy(&output.stdout);
+    assert!(list.contains("api"), "{list}");
+    assert!(list.contains(&port.to_string()), "{list}");
+    assert!(api.finish().status.success());
+}
+
+#[test]
+fn interactive_api_rejects_open_and_port_in_one_shot_mode() {
+    let (_dir, pdf) = fixture_dir();
+    for (flag, value) in [("--open", None), ("--port", Some("0"))] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_s2e"));
+        command
+            .args([
+                "api",
+                "--source",
+                pdf.to_str().unwrap(),
+                "--method",
+                "GET",
+                "--path",
+                "/api/meta",
+                flag,
+            ])
+            .env("SCORE2EBOOK_CONFIG_DIR", config_for(&pdf));
+        if let Some(value) = value {
+            command.arg(value);
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(flag), "{stderr}");
+    }
+}
+
+#[test]
+fn repl_presence_alias_reports_the_agent_page() {
+    let (_dir, pdf) = fixture_dir();
+    let mut api = ApiProcess::start(&pdf, "repl");
+    api.send_line("presence 0");
+    api.send_line("meta");
+    api.send_line("quit");
+    let output = api.finish();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"presence\""), "{stdout}");
+    assert!(stdout.contains("\"agent\""), "{stdout}");
+    assert!(stdout.contains("\"page\": 0"), "{stdout}");
 }
