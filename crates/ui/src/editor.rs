@@ -135,6 +135,8 @@ pub struct Editor {
     source_bytes: Vec<u8>,
     /// Ephemeral current page per client ("agent" or "user"), never persisted.
     presence: HashMap<String, u32>,
+    /// Realtime notifications produced by successful mutations; drained by the server loop.
+    events: Vec<serde_json::Value>,
 }
 
 /// Where a project and its preferences are stored. The desktop app writes
@@ -194,6 +196,7 @@ impl Editor {
             persistence: None,
             source_bytes: Vec::new(),
             presence: HashMap::new(),
+            events: Vec::new(),
         }
     }
 
@@ -295,7 +298,9 @@ impl Editor {
         let Some(detection) = self.detection.clone() else {
             return;
         };
+        let mut changed = false;
         for page in detection.take_pages() {
+            changed = true;
             let index = page.index;
             if let Some(slot) = self
                 .doc
@@ -313,6 +318,7 @@ impl Editor {
             self.histories.remove(&index);
         }
         if let Some(mut doc) = detection.take_final() {
+            changed = true;
             // The pipeline returns a bare document; the session's title and
             // source still belong to this project.
             doc.meta = self.doc.meta.clone();
@@ -321,6 +327,13 @@ impl Editor {
             self.pending.clear();
             self.histories.clear();
             let _ = self.save_project();
+        }
+        if changed {
+            self.events.push(serde_json::json!({ "type": "meta-changed" }));
+            self.events.push(serde_json::json!({
+                "type": "review-changed",
+                "unresolved": self.unresolved(),
+            }));
         }
     }
 
@@ -336,6 +349,67 @@ impl Editor {
     }
 
     pub fn respond(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
+        let response = self.respond_inner(method, request_path, body);
+        let path = request_path
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(request_path);
+        self.queue_response_events(method, path, response.status);
+        response
+    }
+
+    pub fn take_events(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.events)
+    }
+
+    fn queue_response_events(&mut self, method: &str, path: &str, status: u16) {
+        if method == "GET" || !(200..300).contains(&status) {
+            return;
+        }
+        if path == "/api/presence" {
+            self.events.push(serde_json::json!({
+                "type": "presence-changed",
+                "presence": self.presence_json(),
+            }));
+            return;
+        }
+        if path == "/api/review/resolve" {
+            self.events.push(serde_json::json!({
+                "type": "review-changed",
+                "unresolved": self.unresolved(),
+            }));
+            return;
+        }
+        if let Some(index) = page_index_from_path(path) {
+            if path.ends_with("/review") {
+                self.events.push(serde_json::json!({
+                    "type": "review-changed",
+                    "page": index,
+                    "unresolved": self.unresolved(),
+                }));
+            } else {
+                self.events.push(serde_json::json!({
+                    "type": "page-changed",
+                    "page": index,
+                    "revision": self.revision(index),
+                    "review": false,
+                }));
+            }
+            return;
+        }
+        if matches!(
+            path,
+            "/api/settings" | "/api/settings/save" | "/api/ui"
+        ) {
+            self.events.push(serde_json::json!({ "type": "settings-changed" }));
+            return;
+        }
+        if matches!(path, "/api/detect" | "/api/save" | "/api/export") {
+            self.events.push(serde_json::json!({ "type": "meta-changed" }));
+        }
+    }
+
+    fn respond_inner(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
         self.drain_detection();
         let path = request_path
             .split(['?', '#'])
@@ -1808,6 +1882,11 @@ impl PageRoute {
 
 /// BCP-47 in the shape the EPUB schema accepts: a two or three letter lowercase
 /// primary subtag, then dotless alphanumeric subtags, e.g. `es`, `en`, `pt-BR`.
+fn page_index_from_path(path: &str) -> Option<u32> {
+    let rest = path.strip_prefix("/api/page/")?;
+    rest.split('/').next()?.parse().ok()
+}
+
 fn is_language_tag(tag: &str) -> bool {
     let mut parts = tag.split('-');
     let Some(primary) = parts.next() else {
