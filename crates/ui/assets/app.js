@@ -19,6 +19,9 @@ const state = {
   reviewFilter: "all",
   lastPreviewDrag: 0,
   history: { undo: 0, redo: 0 },
+  mutating: 0,
+  pollInFlight: false,
+  pollTimer: null,
 };
 
 let uiSaveRunning = false;
@@ -60,16 +63,22 @@ const $ = (id) => document.getElementById(id);
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 async function api(method, url, body) {
-  const response = await fetch(url, {
-    method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!response.ok) {
-    throw new Error((await response.text()) || response.statusText);
+  const mutating = method !== "GET";
+  if (mutating) state.mutating += 1;
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) {
+      throw new Error((await response.text()) || response.statusText);
+    }
+    const type = response.headers.get("content-type") || "";
+    return type.includes("json") ? response.json() : response;
+  } finally {
+    if (mutating) state.mutating -= 1;
   }
-  const type = response.headers.get("content-type") || "";
-  return type.includes("json") ? response.json() : response;
 }
 
 function setStatus(text, level = "info") {
@@ -254,6 +263,8 @@ async function boot() {
 
   state.meta = await api("GET", "/api/meta");
   renderProgress(state.meta.progress);
+  renderPresence(state.meta.presence);
+  startSessionPoll();
   const creditsVersion = $("credits-version");
   if (creditsVersion) creditsVersion.textContent = state.meta.version || "v?";
   const ui = state.meta.ui || {};
@@ -294,7 +305,10 @@ async function boot() {
   watchResolution();
   setInterval(checkDisplay, 1000);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) checkDisplay();
+    if (!document.hidden) {
+      checkDisplay();
+      if (state.meta) pollSession();
+    }
   });
 
   $("prev").onclick = () => move(-1);
@@ -550,18 +564,59 @@ function renderProgress(progress) {
     return;
   }
   text.textContent = `Detecting ${progress.done} / ${progress.total}`;
-  if (!state.detectionPolling) {
-    state.detectionPolling = true;
-    setTimeout(pollDetection, 500);
-  }
 }
 
-async function pollDetection() {
+function renderPresence(presence) {
+  const chip = $("presence-chip");
+  const text = $("presence-text");
+  if (!chip || !text) return;
+  const agent = presence && presence.agent;
+  const agentPage = agent && agent.page;
+  const loaded =
+    Number.isInteger(agentPage) &&
+    state.meta?.pages?.some((page) => page.page === agentPage);
+  if (!loaded) {
+    chip.hidden = true;
+    chip.onclick = null;
+    return;
+  }
+  text.textContent = `Agent · p. ${agentPage + 1}`;
+  chip.hidden = false;
+  chip.title = "Jump to the agent's page";
+  chip.onclick = () => {
+    if (state.current !== agentPage) selectPage(agentPage);
+  };
+}
+
+function reportPresence(page) {
+  if (!state.meta?.editor || !Number.isInteger(page)) return;
+  api("PUT", "/api/presence", { client: "user", page }).catch(() => {});
+}
+
+function startSessionPoll() {
+  if (state.pollTimer) return;
+  scheduleSessionPoll(750);
+}
+
+function scheduleSessionPoll(delay) {
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+  state.pollTimer = setTimeout(() => {
+    state.pollTimer = null;
+    pollSession();
+  }, delay);
+}
+
+async function pollSession() {
+  if (document.hidden || !state.meta) return;
+  if (state.pollInFlight) return;
+  state.pollInFlight = true;
   try {
     const previous = state.meta;
     const meta = await api("GET", "/api/meta");
+    state.meta = meta;
+    renderProgress(meta.progress);
+    renderPresence(meta.presence);
     if (meta.progress?.state === "detecting") {
-      state.meta = meta;
       const before = previous.pages.find((page) => page.page === state.current);
       const after = meta.pages.find((page) => page.page === state.current);
       if (after) {
@@ -569,28 +624,67 @@ async function pollDetection() {
       }
       const becameReady = before?.ready === false && after?.ready === true;
       const changed =
-        before && after && (before.regions !== after.regions || before.findings !== after.findings);
-      if (state.current !== undefined && (becameReady || changed)) {
+        before &&
+        after &&
+        (before.regions !== after.regions || before.findings !== after.findings);
+      if (
+        state.current !== undefined &&
+        state.current !== null &&
+        (becameReady || changed)
+      ) {
         await selectPage(state.current);
       }
-      renderProgress(meta.progress);
-      setTimeout(pollDetection, 500);
-      return;
-    }
-    state.detectionPolling = false;
-    state.meta = meta;
-    if (meta.progress?.state === "ready") {
+    } else if (
+      meta.progress?.state === "ready" &&
+      previous?.progress?.state === "detecting"
+    ) {
       if (meta.editor && !state.editorBound) {
         bindEditor();
         state.editorBound = true;
       }
       applyMode(Boolean(state.editMode), false, false);
       await loadReview();
-      await selectPage(state.current ?? 0);
+      if (meta.pages.length) {
+        await selectPage(state.current ?? meta.pages[0].page);
+      }
+    } else if (meta.progress?.state === "ready") {
+      const pageMeta = meta.pages.find((page) => page.page === state.current);
+      const localRevision = state.page?.revision;
+      if (
+        pageMeta &&
+        localRevision !== undefined &&
+        pageMeta.revision !== localRevision &&
+        state.mutating === 0
+      ) {
+        await refreshCurrentPage();
+      }
+      const reviewChanged =
+        meta.unresolved !== previous?.unresolved ||
+        meta.pages.some((page) => {
+          const old = previous?.pages.find((entry) => entry.page === page.page);
+          return old && (old.review !== page.review || old.findings !== page.findings);
+        });
+      if (reviewChanged) await loadReview();
     }
-    renderProgress(meta.progress);
   } catch (error) {
-    state.detectionPolling = false;
+    setStatus(error.message, "error");
+  } finally {
+    state.pollInFlight = false;
+    if (!document.hidden) scheduleSessionPoll(750);
+  }
+}
+
+async function refreshCurrentPage() {
+  if (state.current === null || state.current === undefined) return;
+  try {
+    const page = await api("GET", `/api/page/${state.current}`);
+    adoptPage(page);
+    state.selectedId = null;
+    state.selectedText = null;
+    renderText();
+    renderOverlays();
+    renderPreview();
+  } catch (error) {
     setStatus(error.message, "error");
   }
 }
@@ -1155,6 +1249,7 @@ async function selectPage(index) {
 
     state.current = index;
     state.selectedId = null;
+    reportPresence(index);
     updateUrl();
     syncModeLinks();
     if (!state.meta.read_only && editing() && entry.findings > 0 && entry.review === "pending") {
@@ -3106,7 +3201,6 @@ async function redetect() {
     markDirty();
     fillSettings(state.meta.settings);
     if (state.meta.progress?.state === "detecting") {
-      state.detectionPolling = false;
       document.body.classList.add("read-only");
       setSettingsDisabled(true);
       renderProgress(state.meta.progress);

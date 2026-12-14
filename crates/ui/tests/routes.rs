@@ -215,3 +215,16 @@ fn the_save_button_saves_and_offers_save_as() {
     assert!(js.contains("if (!saveAs && known)"));
     assert!(js.contains("saveProject(event.shiftKey)"));
 }
+
+#[test]
+fn the_shell_has_agent_presence_and_session_polling() {
+    let (_fixture, mut preview) = preview();
+    let shell = String::from_utf8_lossy(&preview.respond("/").body).into_owned();
+    assert!(shell.contains("id=\"presence-chip\""));
+    assert!(shell.contains("id=\"presence-text\""));
+
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    assert!(js.contains("/api/presence"));
+    assert!(js.contains("function pollSession"));
+    assert!(js.contains("presence.agent"));
+}

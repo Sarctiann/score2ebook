@@ -155,6 +155,12 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .review-badge:hover { background: var(--surface-alt); }
 .review-badge .icon { width: 14px; height: 14px; }
+.presence-chip {
+  display: inline-flex; align-items: center; padding: 4px 8px;
+  border-color: var(--active-border); background: var(--active-bg);
+  color: var(--active-ink); white-space: nowrap;
+}
+.presence-chip:hover { background: var(--active-bg); filter: brightness(1.06); }
 #workspace { flex: 1; display: flex; min-height: 0; position: relative; }
 main {
   flex: 1; display: grid;
