@@ -59,6 +59,46 @@ fn the_start_page_primary_action_wears_the_accent_blue() {
     assert!(css.contains("--active-border: #7aa7d8"));
 }
 
+fn css_rule<'a>(css: &'a str, selector: &str) -> &'a str {
+    css.split(&format!("{selector} {{"))
+        .nth(1)
+        .unwrap_or_else(|| panic!("missing {selector} rule"))
+        .split('}')
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn the_start_card_stays_inside_the_viewport_and_scrolls() {
+    let mut launcher = Launcher::new(true);
+    let css = launcher.respond("GET", "/assets/start.css", &[]);
+    let css = String::from_utf8_lossy(&css.body);
+    let rule = css_rule(&css, "main");
+
+    assert!(rule.contains("max-height: calc(100vh - 78px)"), "{rule}");
+    assert!(rule.contains("overflow-y: auto"), "{rule}");
+}
+
+#[test]
+fn only_the_recent_items_scroll_under_a_fixed_heading() {
+    let mut launcher = Launcher::new(true);
+    let page = launcher.respond("GET", "/start", &[]);
+    let html = String::from_utf8_lossy(&page.body);
+    let heading = html.find(">Recent</span>").expect("the Recent heading");
+    let list = html
+        .find("<ul id=\"recent-list\"")
+        .expect("the recent list");
+    assert!(heading < list, "the Recent heading must precede the list");
+
+    let css = launcher.respond("GET", "/assets/start.css", &[]);
+    let css = String::from_utf8_lossy(&css.body);
+    let rule = css_rule(&css, ".recent");
+    assert!(rule.contains("max-height: 40vh"), "{rule}");
+    assert!(rule.contains("min-height: 0"), "{rule}");
+    assert!(rule.contains("overflow-y: auto"), "{rule}");
+    assert!(rule.contains("overscroll-behavior: contain"), "{rule}");
+}
+
 fn fixture_bytes() -> Vec<u8> {
     let fixture = score2ebook_testkit::build_fixture(score2ebook_testkit::FixtureKind::WithChords);
     std::fs::read(fixture.path()).unwrap()

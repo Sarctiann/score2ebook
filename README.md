@@ -309,13 +309,58 @@ The desktop version is `s2eUI`; see Distributables.
 </details>
 
 <details>
+<summary><strong>Headless CLI API and agents</strong></summary>
+
+`s2e api` opens the same editor session as `s2e edit` without starting a UI or an
+HTTP listener. It exposes every document operation: metadata, page inspection,
+images and crops, region/text/flow edits, structural edits, text recovery,
+review state, undo/redo, settings, save, re-detect and export.
+
+One-shot request:
+
+```bash
+s2e api --source book.S2E --method GET --path /api/meta
+s2e api --source book.S2E --method POST --path /api/export \
+  --body '{"output":"book.epub"}'
+```
+
+Long-lived JSON-lines session for agents and pipelines:
+
+```bash
+s2e api --source book.S2E --mode jsonl
+```
+
+Each stdin line is a versioned JSON request; each stdout line is its JSON
+response. Detection progress goes to stderr, so stdout stays machine-clean.
+Binary responses are base64 with `encoding: "base64"`. Request errors return
+`ok: false` and do not end the session. Page indices are zero-based.
+
+Human REPL:
+
+```bash
+s2e api --source book.S2E --mode repl
+```
+
+The REPL has aliases such as `meta`, `page 0`, `review`, `save book.S2E` and
+`export book.epub`, plus `request <METHOD> <PATH> [JSON]` for every router call.
+Use one JSONL or REPL session for an edit → save → export workflow; one-shot
+commands open a fresh session each time.
+
+The portable agent instructions live in
+[`.agents/skills/score2ebook/SKILL.md`](.agents/skills/score2ebook/SKILL.md), with
+the complete protocol and route reference in
+[`references/api.md`](.agents/skills/score2ebook/references/api.md).
+
+</details>
+
+<details>
 <summary><strong>Distributables (build from source)</strong></summary>
 
 Two artifacts share the same engine:
 
 - **`s2e` (CLI).** `cargo build --release -p s2e` writes
   `target/release/s2e`. `s2e --help` lists **convert**, **edit**, **gui**,
-  **bundle** and **preview**.
+  **bundle**, **preview** and **api**.
 - **`s2eUI` (desktop app).** `bunx tauri build` writes `s2eUI.app` under the
   Cargo target's `release/bundle/macos/`. `s2e gui [pdf] [out]` launches it;
   the launcher looks next to the CLI and in `/Applications`. The start screen

@@ -14,6 +14,8 @@ use score2ebook_core::report;
 use score2ebook_core::selection::PageSelection;
 use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides};
 
+mod api;
+
 #[derive(Parser)]
 #[command(name = "s2e", version, about = "Music-theory PDF to reflowable EPUB")]
 struct Cli {
@@ -114,6 +116,8 @@ enum Command {
         /// Destination output; the app asks for it when omitted.
         out: Option<PathBuf>,
     },
+    /// Access the editor headlessly: one-shot, JSON-lines, or a human REPL.
+    Api(api::ApiOptions),
     /// Serve a local, read-only two-pane preview of a PDF or .S2E bundle.
     Preview {
         /// Source PDF, or a .S2E project bundle that already carries the decisions.
@@ -141,7 +145,7 @@ enum Format {
     Both,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, Debug, ValueEnum)]
 enum ColorArg {
     Grayscale,
     Srgb,
@@ -160,7 +164,7 @@ impl From<ColorArg> for ColorMode {
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("error: {error:#}");
             ExitCode::FAILURE
@@ -168,7 +172,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<()> {
+fn run() -> Result<ExitCode> {
     score2ebook_core::ocr::configure_next_to_exe();
     match Cli::parse().command {
         Command::Convert {
@@ -183,19 +187,22 @@ fn run() -> Result<()> {
             pages,
             color_mode,
             report: report_path,
-        } => convert(
-            pdf,
-            out,
-            format,
-            dpi,
-            target_width,
-            screen_height,
-            project,
-            reuse,
-            pages,
-            color_mode,
-            report_path,
-        ),
+        } => {
+            convert(
+                pdf,
+                out,
+                format,
+                dpi,
+                target_width,
+                screen_height,
+                project,
+                reuse,
+                pages,
+                color_mode,
+                report_path,
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Bundle {
             pdf,
             out,
@@ -206,17 +213,20 @@ fn run() -> Result<()> {
             target_width,
             screen_height,
             color_mode,
-        } => bundle(
-            pdf,
-            out,
-            project,
-            reuse,
-            pages,
-            dpi,
-            target_width,
-            screen_height,
-            color_mode,
-        ),
+        } => {
+            bundle(
+                pdf,
+                out,
+                project,
+                reuse,
+                pages,
+                dpi,
+                target_width,
+                screen_height,
+                color_mode,
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Edit {
             pdf,
             project,
@@ -227,25 +237,35 @@ fn run() -> Result<()> {
             target_width,
             screen_height,
             color_mode,
-        } => edit(
-            pdf,
-            project,
-            out,
-            pages,
-            port,
-            dpi,
-            target_width,
-            screen_height,
-            color_mode,
-        ),
-        Command::Gui { pdf, out } => gui(pdf, out),
+        } => {
+            edit(
+                pdf,
+                project,
+                out,
+                pages,
+                port,
+                dpi,
+                target_width,
+                screen_height,
+                color_mode,
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Gui { pdf, out } => {
+            gui(pdf, out)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Api(options) => api::run(options),
         Command::Preview {
             pdf,
             pages,
             port,
             dpi,
             color_mode,
-        } => preview(pdf, pages, port, dpi, color_mode),
+        } => {
+            preview(pdf, pages, port, dpi, color_mode)?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
 }
 

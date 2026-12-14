@@ -19,7 +19,7 @@ fn help_lists_every_operation() {
         .unwrap();
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
-    for operation in ["convert", "edit", "preview", "gui", "bundle"] {
+    for operation in ["convert", "edit", "preview", "gui", "bundle", "api"] {
         assert!(help.contains(operation), "missing {operation}:\n{help}");
     }
 }

@@ -47,8 +47,10 @@ body {
 
 main {
   width: min(680px, calc(100% - 48px));
+  max-height: calc(100vh - 78px);
   margin: 8px auto 40px;
   padding: 24px 28px 28px;
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
@@ -140,7 +142,10 @@ button.primary {
 #status { color: var(--muted); }
 #status.error { color: var(--danger); }
 
-.recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.recent {
+  list-style: none; margin: 0; padding: 0; display: grid; gap: 2px;
+  max-height: 40vh; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+}
 .recent li { display: flex; align-items: stretch; gap: 4px; }
 .recent-open {
   flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto;
