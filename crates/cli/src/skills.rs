@@ -49,6 +49,10 @@ const SKILL_FILES: &[(&str, &str)] = &[
         include_str!("../../../.agents/skills/score2ebook-visual-review/SKILL.md"),
     ),
     (
+        "score2ebook-collab/SKILL.md",
+        include_str!("../../../.agents/skills/score2ebook-collab/SKILL.md"),
+    ),
+    (
         "score2ebook-visual-review/references/visual-checks.md",
         include_str!(
             "../../../.agents/skills/score2ebook-visual-review/references/visual-checks.md"

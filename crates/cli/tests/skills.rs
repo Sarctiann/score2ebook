@@ -56,6 +56,7 @@ fn an_explicit_target_receives_the_embedded_skill() {
         ("score2ebook-quality-review", "score2ebook-quality-review"),
         ("score2ebook-text-review", "score2ebook-text-review"),
         ("score2ebook-visual-review", "score2ebook-visual-review"),
+        ("score2ebook-collab", "score2ebook-collab"),
     ] {
         let skill = read(&target.join(directory).join("SKILL.md"));
         assert!(skill.contains(&format!("name: {name}")), "{skill}");
@@ -77,9 +78,19 @@ fn an_explicit_target_receives_the_embedded_skill() {
         "score2ebook-text-review/scripts/epub_pages.py",
         "score2ebook-visual-review/SKILL.md",
         "score2ebook-visual-review/references/visual-checks.md",
+        "score2ebook-collab/SKILL.md",
     ] {
         assert!(target.join(relative).is_file(), "missing {relative}");
     }
+    let collab = read(&target.join("score2ebook-collab/SKILL.md"));
+    assert!(collab.contains("s2e open"));
+    assert!(collab.contains("s2e open --list"));
+    assert!(collab.contains("s2e open --port"));
+    assert!(collab.contains("/api/presence"));
+    assert!(collab.contains("presence.user"));
+    assert!(collab.contains("/api/detect"));
+    assert!(collab.contains("abre la sesión"));
+    assert!(collab.contains("open the session"));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("installed"), "{stdout}");
 }

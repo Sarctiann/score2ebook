@@ -33,7 +33,9 @@ edited through the desktop app, browser, CLI, or a headless agent session.
 | Open the GUI on a live session | `s2e open` (`--list`, `--print`, `--port <port>`) |
 
 Read `references/api.md` for the full JSON-lines contract, routes, payloads, and
-REPL commands.
+REPL commands. Load `score2ebook-collab` when the user asks to open or show the
+session, app or project, or when reviewing collaboratively with a concurrent
+user who may navigate and edit pages.
 
 ## Mandatory agent loop
 

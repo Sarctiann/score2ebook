@@ -430,6 +430,20 @@ approves remediation, and the orchestrator asks before every subagent dispatch.
 </details>
 
 <details>
+<summary><strong>Collaborative session skill</strong></summary>
+
+The installer also deploys `score2ebook-collab`. When the user asks to open the
+session, app, or project ("abre la sesión", "abre la app", "abre el proyecto"),
+the agent opens its own live session with `s2e open` (or `s2e open --port
+<port>` when several are running) and never starts a second editor session. It
+reports its page with `PUT /api/presence`, reads where the user is from
+`meta.presence.user`, re-reads pages before editing, and avoids destructive
+actions such as `/api/detect` without confirmation while the user navigates and
+edits concurrently.
+
+</details>
+
+<details>
 <summary><strong>Distributables (build from source)</strong></summary>
 
 Two artifacts share the same engine:
