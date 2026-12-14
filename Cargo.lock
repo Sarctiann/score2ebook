@@ -1913,12 +1913,14 @@ name = "score2ebook-ui"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "base64",
  "core-graphics",
  "js-sys",
  "score2ebook-core",
  "score2ebook-testkit",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "zip",
 ]

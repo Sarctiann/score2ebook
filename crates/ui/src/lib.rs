@@ -1,5 +1,7 @@
 //! Local, read-only preview of a converted book.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ws;
 pub mod display;
 pub mod editor;
 pub mod progress;
