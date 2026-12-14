@@ -133,6 +133,8 @@ pub struct Editor {
     /// The source PDF, kept in memory by the browser client so re-detection and
     /// bundles need no filesystem.
     source_bytes: Vec<u8>,
+    /// Ephemeral current page per client ("agent" or "user"), never persisted.
+    presence: HashMap<String, u32>,
 }
 
 /// Where a project and its preferences are stored. The desktop app writes
@@ -191,6 +193,7 @@ impl Editor {
             histories: HashMap::new(),
             persistence: None,
             source_bytes: Vec::new(),
+            presence: HashMap::new(),
         }
     }
 
@@ -336,7 +339,7 @@ impl Editor {
             .unwrap_or(request_path);
         // A view change never touches the document, so it is safe while the
         // detector is still publishing pages.
-        if method != "GET" && self.detecting() && path != "/api/ui" {
+        if method != "GET" && self.detecting() && path != "/api/ui" && path != "/api/presence" {
             return Response::text(409, "detection is still running");
         }
         if method == "GET" {
@@ -374,6 +377,7 @@ impl Editor {
             ("POST", "/api/review/resolve") => self.resolve_review(body),
             ("PUT", "/api/settings") => self.set_settings(body),
             ("PUT", "/api/ui") => self.set_ui(body),
+            ("PUT", "/api/presence") => self.set_presence(body),
             ("POST", "/api/settings/save") => self.save_preferences(),
             ("POST", "/api/save") => self.save_now(body),
             ("POST", "/api/detect") => self.detect(),
@@ -408,6 +412,44 @@ impl Editor {
             ("GET", PageRoute::Crop(index, id)) => self.crop(index, id),
             _ => Response::text(405, "method not allowed"),
         }
+    }
+
+
+    fn set_presence(&mut self, body: &[u8]) -> Response {
+        let value: serde_json::Value = match serde_json::from_slice(body) {
+            Ok(value) => value,
+            Err(error) => return Response::text(400, format!("invalid presence: {error}")),
+        };
+        let Some(client) = value.get("client").and_then(serde_json::Value::as_str) else {
+            return Response::text(400, "client must be agent or user");
+        };
+        if !matches!(client, "agent" | "user") {
+            return Response::text(400, "client must be agent or user");
+        }
+        let Some(page) = value
+            .get("page")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|page| u32::try_from(page).ok())
+        else {
+            return Response::text(400, "page must be a loaded page index");
+        };
+        if !self.doc.pages.iter().any(|loaded| loaded.index == page) {
+            return Response::text(400, format!("page {page} is not loaded"));
+        }
+        self.presence.insert(client.to_owned(), page);
+        Response::json(json!({ "presence": self.presence_json() }))
+    }
+
+    fn presence_json(&self) -> serde_json::Value {
+        let entry = |client: &str| {
+            self.presence
+                .get(client)
+                .map(|page| json!({ "page": page }))
+        };
+        json!({
+            "agent": entry("agent"),
+            "user": entry("user"),
+        })
     }
 
     fn meta(&self) -> serde_json::Value {
@@ -456,6 +498,7 @@ impl Editor {
         json!({
             "version": env!("S2E_VERSION"),
             "progress": progress,
+            "presence": self.presence_json(),
             "read_only": self.detecting(),
             "pages": pages,
             "unresolved": unresolved,
