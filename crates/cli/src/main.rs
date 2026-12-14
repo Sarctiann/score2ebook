@@ -15,12 +15,24 @@ use score2ebook_core::selection::PageSelection;
 use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides};
 
 mod api;
+mod skills;
 
 #[derive(Parser)]
-#[command(name = "s2e", version, about = "Music-theory PDF to reflowable EPUB")]
+#[command(
+    name = "s2e",
+    version,
+    about = "Music-theory PDF to reflowable EPUB",
+    arg_required_else_help = true
+)]
 struct Cli {
+    /// Install the embedded agent skills into TARGET or an auto-detected location.
+    #[arg(long, num_args = 0..=1, value_name = "TARGET")]
+    get_skills: Option<Option<PathBuf>>,
+    /// Replace existing skill files that differ from the embedded bundle.
+    #[arg(long, requires = "get_skills")]
+    force: bool,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -174,7 +186,18 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode> {
     score2ebook_core::ocr::configure_next_to_exe();
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    if let Some(target) = cli.get_skills {
+        if cli.command.is_some() || target.as_deref().is_some_and(is_bare_subcommand) {
+            bail!("--get-skills cannot be combined with a subcommand");
+        }
+        skills::install(target.as_deref(), cli.force)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let Some(command) = cli.command else {
+        bail!("a subcommand is required; try `s2e --help`");
+    };
+    match command {
         Command::Convert {
             pdf,
             out,
@@ -267,6 +290,14 @@ fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+fn is_bare_subcommand(path: &Path) -> bool {
+    path.components().count() == 1
+        && matches!(
+            path.to_string_lossy().as_ref(),
+            "convert" | "bundle" | "edit" | "gui" | "api" | "preview" | "help"
+        )
 }
 
 #[allow(clippy::too_many_arguments)]

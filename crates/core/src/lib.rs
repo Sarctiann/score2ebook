@@ -5,6 +5,7 @@ pub mod classify;
 pub mod columns;
 pub mod edit;
 pub mod epub;
+pub mod figures;
 pub mod furniture;
 pub mod model;
 pub mod ocr;

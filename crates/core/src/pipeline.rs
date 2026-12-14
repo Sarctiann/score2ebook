@@ -242,6 +242,18 @@ pub fn detect_pages_streaming(
             }
         }
 
+        if kind == PageKind::Scanned {
+            let first_id = regions.len() as u32 + 1;
+            let figures = crate::figures::detect_scanned_figures(
+                &raster,
+                size,
+                &raw_blocks,
+                &regions,
+                first_id,
+            );
+            regions.extend(figures);
+        }
+
         attach_captions(&mut regions, &raw_blocks);
 
         let (absorbed, dropped) = absorb(raw_blocks, &regions);

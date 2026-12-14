@@ -1,0 +1,421 @@
+//! Conservative figure detection for scanned pages.
+//!
+//! Scans do not expose image placements or vector drawing groups. This pass
+//! masks text and score regions, then looks for large, dense ink clusters that
+//! remain. It is deliberately structural and deterministic.
+
+use crate::model::{Rect, Region, RegionKind, RegionSource, TextBlock};
+use crate::raster::Raster;
+
+#[derive(Debug, Clone, Copy)]
+struct Thresholds {
+    cell_px: u32,
+    mask_margin_pt: f32,
+    merge_gap_pt: f32,
+    min_width_fraction: f32,
+    min_height_fraction: f32,
+    min_area_fraction: f32,
+    min_density: f32,
+    max_score_overlap: f32,
+    max_text_coverage: f32,
+    pad_pt: f32,
+    label_margin_pt: f32,
+    label_max_chars: usize,
+}
+
+impl Default for Thresholds {
+    fn default() -> Self {
+        Self {
+            cell_px: 4,
+            mask_margin_pt: 2.0,
+            merge_gap_pt: 12.0,
+            min_width_fraction: 0.18,
+            min_height_fraction: 0.15,
+            min_area_fraction: 0.04,
+            min_density: 0.02,
+            max_score_overlap: 0.50,
+            max_text_coverage: 0.20,
+            pad_pt: 3.0,
+            label_margin_pt: 12.0,
+            label_max_chars: 6,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Component {
+    rect: Rect,
+    cells: usize,
+}
+
+/// Detects high-confidence photo and diagram regions on a scanned page.
+///
+/// Existing score regions and every text block are masked before clustering, so
+/// prose and staves cannot become figures. Short labels near a sparse cluster are
+/// included in its rectangle so they are absorbed with the image.
+pub fn detect_scanned_figures(
+    raster: &Raster,
+    page_size: (f32, f32),
+    text: &[TextBlock],
+    score_regions: &[Region],
+    first_id: u32,
+) -> Vec<Region> {
+    let thresholds = Thresholds::default();
+    let components = ink_components(raster, text, score_regions, thresholds);
+    let merged = merge_components(components, thresholds.merge_gap_pt);
+    let page_area = page_size.0 * page_size.1;
+
+    let mut candidates = merged
+        .into_iter()
+        .filter(|component| {
+            let width_fraction = component.rect.width() / page_size.0;
+            let height_fraction = component.rect.height() / page_size.1;
+            let area_fraction = component.rect.area() / page_area;
+            let grid_width = (component.rect.width() * raster.scale / thresholds.cell_px as f32)
+                .ceil()
+                .max(1.0) as usize;
+            let grid_height = (component.rect.height() * raster.scale / thresholds.cell_px as f32)
+                .ceil()
+                .max(1.0) as usize;
+            let density = component.cells as f32 / (grid_width * grid_height) as f32;
+            width_fraction >= thresholds.min_width_fraction
+                && height_fraction >= thresholds.min_height_fraction
+                && area_fraction >= thresholds.min_area_fraction
+                && density >= thresholds.min_density
+                && score_overlap(component.rect, score_regions) <= thresholds.max_score_overlap
+        })
+        .collect::<Vec<_>>();
+
+    candidates.sort_by(|a, b| {
+        a.rect
+            .y0
+            .partial_cmp(&b.rect.y0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                a.rect
+                    .x0
+                    .partial_cmp(&b.rect.x0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+
+    let mut regions = Vec::new();
+    for component in candidates {
+        let density = component_density(component, raster.scale, thresholds.cell_px);
+        let mut rect = component
+            .rect
+            .expand(thresholds.pad_pt, thresholds.pad_pt)
+            .clamp(page_size.0, page_size.1);
+        for block in text {
+            let (cx, cy) = block.rect.centre();
+            if point_inside(cx, cy, rect) {
+                rect = rect.union(&block.rect);
+            }
+        }
+        if density < 0.15 {
+            let label_zone = rect.expand(thresholds.label_margin_pt, thresholds.label_margin_pt);
+            for block in text {
+                if block.text.chars().count() <= thresholds.label_max_chars
+                    && label_zone.intersects(&block.rect)
+                {
+                    rect = rect.union(&block.rect);
+                }
+            }
+        }
+        let rect = rect.clamp(page_size.0, page_size.1);
+        if text_coverage(rect, text) > thresholds.max_text_coverage {
+            continue;
+        }
+        regions.push(Region {
+            id: first_id + regions.len() as u32,
+            kind: RegionKind::Figure,
+            rect,
+            system_ids: Vec::new(),
+            caption: None,
+            source: RegionSource::Auto,
+            angle_deg: None,
+        });
+    }
+    regions
+}
+
+fn component_density(component: Component, scale: f32, cell_px: u32) -> f32 {
+    let width = (component.rect.width() * scale / cell_px as f32)
+        .ceil()
+        .max(1.0) as usize;
+    let height = (component.rect.height() * scale / cell_px as f32)
+        .ceil()
+        .max(1.0) as usize;
+    component.cells as f32 / (width * height) as f32
+}
+
+fn text_coverage(rect: Rect, text: &[TextBlock]) -> f32 {
+    let mut area = 0.0;
+    for block in text {
+        let width = (rect.x1.min(block.rect.x1) - rect.x0.max(block.rect.x0)).max(0.0);
+        let height = (rect.y1.min(block.rect.y1) - rect.y0.max(block.rect.y0)).max(0.0);
+        area += width * height;
+    }
+    area / rect.area().max(f32::EPSILON)
+}
+
+fn score_overlap(rect: Rect, regions: &[Region]) -> f32 {
+    let mut overlap = 0.0;
+    for region in regions {
+        if region.kind != RegionKind::Score {
+            continue;
+        }
+        let width = (rect.x1.min(region.rect.x1) - rect.x0.max(region.rect.x0)).max(0.0);
+        let height = (rect.y1.min(region.rect.y1) - rect.y0.max(region.rect.y0)).max(0.0);
+        overlap += width * height;
+    }
+    overlap / rect.area().max(f32::EPSILON)
+}
+
+fn point_inside(x: f32, y: f32, rect: Rect) -> bool {
+    x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1
+}
+
+fn ink_components(
+    raster: &Raster,
+    text: &[TextBlock],
+    score_regions: &[Region],
+    thresholds: Thresholds,
+) -> Vec<Component> {
+    let cell = thresholds.cell_px;
+    let columns = raster.width.div_ceil(cell);
+    let rows = raster.height.div_ceil(cell);
+    let mut occupied = vec![false; columns as usize * rows as usize];
+    let mask_margin = thresholds.mask_margin_pt;
+
+    for gy in 0..rows {
+        for gx in 0..columns {
+            let x0 = gx * cell;
+            let y0 = gy * cell;
+            let x1 = (x0 + cell).min(raster.width);
+            let y1 = (y0 + cell).min(raster.height);
+            let rect = Rect::new(
+                x0 as f32 / raster.scale,
+                y0 as f32 / raster.scale,
+                x1 as f32 / raster.scale,
+                y1 as f32 / raster.scale,
+            )
+            .expand(mask_margin, mask_margin);
+            if text.iter().any(|block| rect.intersects(&block.rect))
+                || score_regions
+                    .iter()
+                    .any(|region| rect.intersects(&region.rect))
+            {
+                continue;
+            }
+            let mut ink = false;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    if raster.is_ink(x, y) {
+                        ink = true;
+                        break;
+                    }
+                }
+                if ink {
+                    break;
+                }
+            }
+            occupied[gy as usize * columns as usize + gx as usize] = ink;
+        }
+    }
+
+    let mut visited = vec![false; occupied.len()];
+    let mut components = Vec::new();
+    for start in 0..occupied.len() {
+        if !occupied[start] || visited[start] {
+            continue;
+        }
+        let mut stack = vec![start];
+        visited[start] = true;
+        let mut min_x = u32::MAX;
+        let mut min_y = u32::MAX;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        let mut cells = 0usize;
+        while let Some(index) = stack.pop() {
+            let x = (index % columns as usize) as u32;
+            let y = (index / columns as usize) as u32;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+            cells += 1;
+            for (nx, ny) in [
+                (x.wrapping_sub(1), y),
+                (x + 1, y),
+                (x, y.wrapping_sub(1)),
+                (x, y + 1),
+            ] {
+                if nx >= columns || ny >= rows {
+                    continue;
+                }
+                let next = ny as usize * columns as usize + nx as usize;
+                if occupied[next] && !visited[next] {
+                    visited[next] = true;
+                    stack.push(next);
+                }
+            }
+        }
+        components.push(Component {
+            rect: Rect::new(
+                min_x as f32 * cell as f32 / raster.scale,
+                min_y as f32 * cell as f32 / raster.scale,
+                (max_x + 1) as f32 * cell as f32 / raster.scale,
+                (max_y + 1) as f32 * cell as f32 / raster.scale,
+            ),
+            cells,
+        });
+    }
+    components
+}
+
+fn merge_components(mut components: Vec<Component>, gap: f32) -> Vec<Component> {
+    loop {
+        let mut changed = false;
+        let mut next = Vec::new();
+        while let Some(current) = components.pop() {
+            let mut merged = current;
+            let mut index = 0;
+            while index < components.len() {
+                let other = components[index];
+                if near(merged.rect, other.rect, gap) {
+                    merged = Component {
+                        rect: merged.rect.union(&other.rect),
+                        cells: merged.cells + other.cells,
+                    };
+                    components.remove(index);
+                    changed = true;
+                } else {
+                    index += 1;
+                }
+            }
+            next.push(merged);
+        }
+        components = next;
+        if !changed {
+            break;
+        }
+    }
+    components
+}
+
+fn near(a: Rect, b: Rect, gap: f32) -> bool {
+    a.x0 <= b.x1 + gap && a.x1 + gap >= b.x0 && a.y0 <= b.y1 + gap && a.y1 + gap >= b.y0
+}
+
+trait ClampRect {
+    fn clamp(self, width: f32, height: f32) -> Self;
+}
+
+impl ClampRect for Rect {
+    fn clamp(self, width: f32, height: f32) -> Self {
+        Rect::new(
+            self.x0.max(0.0),
+            self.y0.max(0.0),
+            self.x1.min(width),
+            self.y1.min(height),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::BlockKind;
+
+    fn raster(width: u32, height: u32) -> Raster {
+        Raster {
+            width,
+            height,
+            data: vec![255; width as usize * height as usize],
+            dpi: 72.0,
+            scale: 1.0,
+            ink_threshold: 200,
+        }
+    }
+
+    fn fill(raster: &mut Raster, rect: Rect) {
+        for y in rect.y0 as u32..rect.y1 as u32 {
+            for x in rect.x0 as u32..rect.x1 as u32 {
+                raster.data[(y * raster.width + x) as usize] = 0;
+            }
+        }
+    }
+
+    fn text_block(text: &str, rect: Rect) -> TextBlock {
+        TextBlock {
+            id: 1,
+            rect,
+            text: text.to_owned(),
+            kind: BlockKind::Prose,
+        }
+    }
+
+    #[test]
+    fn a_large_photo_becomes_a_figure() {
+        let mut raster = raster(400, 400);
+        fill(&mut raster, Rect::new(40.0, 220.0, 360.0, 370.0));
+        let figures = detect_scanned_figures(&raster, (400.0, 400.0), &[], &[], 1);
+        assert_eq!(figures.len(), 1, "{figures:?}");
+        assert_eq!(figures[0].kind, RegionKind::Figure);
+        assert!(figures[0].rect.x0 <= 40.0);
+        assert!(figures[0].rect.y0 <= 220.0);
+        assert!(figures[0].rect.x1 >= 360.0);
+        assert!(figures[0].rect.y1 >= 370.0);
+    }
+
+    #[test]
+    fn a_text_only_page_has_no_figure() {
+        let mut raster = raster(400, 400);
+        fill(&mut raster, Rect::new(40.0, 40.0, 360.0, 50.0));
+        let text = vec![text_block(
+            "A line of prose",
+            Rect::new(40.0, 35.0, 360.0, 55.0),
+        )];
+        let figures = detect_scanned_figures(&raster, (400.0, 400.0), &text, &[], 1);
+        assert!(figures.is_empty(), "{figures:?}");
+    }
+
+    #[test]
+    fn a_text_panel_is_not_a_figure() {
+        let mut raster = raster(400, 400);
+        fill(&mut raster, Rect::new(40.0, 220.0, 360.0, 370.0));
+        let text = (0..8)
+            .map(|index| {
+                text_block(
+                    "A line of text inside the panel",
+                    Rect::new(
+                        50.0,
+                        225.0 + index as f32 * 17.0,
+                        350.0,
+                        238.0 + index as f32 * 17.0,
+                    ),
+                )
+            })
+            .collect::<Vec<_>>();
+        let figures = detect_scanned_figures(&raster, (400.0, 400.0), &text, &[], 1);
+        assert!(figures.is_empty(), "{figures:?}");
+    }
+
+    #[test]
+    fn a_score_region_is_not_a_figure() {
+        let mut raster = raster(400, 400);
+        fill(&mut raster, Rect::new(40.0, 150.0, 360.0, 190.0));
+        let score = Region {
+            id: 1,
+            kind: RegionKind::Score,
+            rect: Rect::new(35.0, 145.0, 365.0, 195.0),
+            system_ids: vec![0],
+            caption: None,
+            source: RegionSource::Auto,
+            angle_deg: None,
+        };
+        let figures = detect_scanned_figures(&raster, (400.0, 400.0), &[], &[score], 2);
+        assert!(figures.is_empty(), "{figures:?}");
+    }
+}

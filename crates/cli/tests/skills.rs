@@ -1,0 +1,210 @@
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn s2e() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_s2e"))
+}
+
+fn run(args: &[&str]) -> Output {
+    s2e().args(args).output().unwrap()
+}
+
+fn assert_success(output: &Output) {
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn help_lists_the_skill_installer() {
+    let output = run(&["--help"]);
+    assert_success(&output);
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("--get-skills"), "{help}");
+}
+
+#[test]
+fn no_arguments_still_show_help() {
+    let output = run(&[]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Usage:"), "{stderr}");
+    assert!(stderr.contains("--get-skills"), "{stderr}");
+}
+
+#[test]
+fn an_explicit_target_receives_the_embedded_skill() {
+    let work = tempfile::tempdir().unwrap();
+    let target = work.path().join("skills with spaces");
+    let output = s2e()
+        .current_dir(work.path())
+        .args(["--get-skills", target.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_success(&output);
+
+    let skill = read(&target.join("score2ebook/SKILL.md"));
+    assert!(skill.contains("name: score2ebook"), "{skill}");
+    for (directory, name) in [
+        ("score2ebook-quality-review", "score2ebook-quality-review"),
+        ("score2ebook-text-review", "score2ebook-text-review"),
+        ("score2ebook-visual-review", "score2ebook-visual-review"),
+    ] {
+        let skill = read(&target.join(directory).join("SKILL.md"));
+        assert!(skill.contains(&format!("name: {name}")), "{skill}");
+    }
+    let schema: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(target.join("score2ebook-quality-review/assets/quality-review.schema.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(schema["type"], "object");
+    for relative in [
+        "score2ebook/references/api.md",
+        "score2ebook-quality-review/SKILL.md",
+        "score2ebook-quality-review/references/tracking.md",
+        "score2ebook-quality-review/assets/quality-review.schema.json",
+        "score2ebook-quality-review/assets/quality-review.md",
+        "score2ebook-text-review/SKILL.md",
+        "score2ebook-text-review/references/text-checks.md",
+        "score2ebook-text-review/scripts/epub_pages.py",
+        "score2ebook-visual-review/SKILL.md",
+        "score2ebook-visual-review/references/visual-checks.md",
+    ] {
+        assert!(target.join(relative).is_file(), "missing {relative}");
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("installed"), "{stdout}");
+}
+
+#[test]
+fn installing_twice_is_idempotent() {
+    let target = tempfile::tempdir().unwrap();
+    let first = run(&["--get-skills", target.path().to_str().unwrap()]);
+    assert_success(&first);
+    let second = run(&["--get-skills", target.path().to_str().unwrap()]);
+    assert_success(&second);
+    let stdout = String::from_utf8_lossy(&second.stdout);
+    assert!(stdout.contains("unchanged"), "{stdout}");
+}
+
+#[test]
+fn an_existing_different_skill_is_preserved_without_force() {
+    let target = tempfile::tempdir().unwrap();
+    let skill = target.path().join("score2ebook/SKILL.md");
+    std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    std::fs::write(&skill, "custom skill\n").unwrap();
+
+    let output = run(&["--get-skills", target.path().to_str().unwrap()]);
+    assert!(!output.status.success());
+    assert_eq!(read(&skill), "custom skill\n");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("kept existing"), "{stdout}");
+}
+
+#[test]
+fn force_replaces_an_existing_different_skill() {
+    let target = tempfile::tempdir().unwrap();
+    let skill = target.path().join("score2ebook/SKILL.md");
+    std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    std::fs::write(&skill, "custom skill\n").unwrap();
+
+    let output = run(&["--get-skills", target.path().to_str().unwrap(), "--force"]);
+    assert_success(&output);
+    assert!(read(&skill).contains("name: score2ebook"));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("updated"), "{stdout}");
+}
+
+#[test]
+fn a_project_root_is_auto_detected() {
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir(project.path().join(".git")).unwrap();
+    let nested = project.path().join("nested/directory");
+    std::fs::create_dir_all(&nested).unwrap();
+
+    let output = s2e()
+        .current_dir(&nested)
+        .arg("--get-skills")
+        .output()
+        .unwrap();
+    assert_success(&output);
+    assert!(project
+        .path()
+        .join(".agents/skills/score2ebook/SKILL.md")
+        .is_file());
+}
+
+#[test]
+fn the_opencode_global_directory_is_auto_detected() {
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let output = s2e()
+        .current_dir(work.path())
+        .env("HOME", home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .arg("--get-skills")
+        .output()
+        .unwrap();
+    assert_success(&output);
+    assert!(home
+        .path()
+        .join(".config/opencode/skills/score2ebook/SKILL.md")
+        .is_file());
+}
+
+#[test]
+fn xdg_config_home_is_preferred_for_the_global_target() {
+    let home = tempfile::tempdir().unwrap();
+    let xdg = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let output = s2e()
+        .current_dir(work.path())
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", xdg.path())
+        .arg("--get-skills")
+        .output()
+        .unwrap();
+    assert_success(&output);
+    assert!(xdg
+        .path()
+        .join("opencode/skills/score2ebook/SKILL.md")
+        .is_file());
+    assert!(!home
+        .path()
+        .join(".config/opencode/skills/score2ebook/SKILL.md")
+        .exists());
+}
+
+#[test]
+fn force_requires_the_skill_installer() {
+    let output = run(&["--force"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--get-skills"));
+}
+
+#[test]
+fn the_skill_installer_cannot_be_combined_with_a_subcommand() {
+    let output = run(&["convert", "book.pdf", "--get-skills"]);
+    assert!(!output.status.success());
+}
+
+#[test]
+fn a_bare_subcommand_name_is_not_treated_as_a_target() {
+    let work = tempfile::tempdir().unwrap();
+    let output = s2e()
+        .current_dir(work.path())
+        .args(["--get-skills", "convert"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(!work.path().join("convert").exists());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be combined"));
+}

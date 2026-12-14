@@ -36,6 +36,8 @@
 body {
   margin: 0;
   min-height: 100vh;
+  display: grid;
+  place-items: center;
   background: var(--bg);
   color: var(--text);
   font: 13px/1.45 system-ui, sans-serif;
@@ -43,12 +45,18 @@ body {
 
 /* The Tauri window draws its transparent native bar over this strip; the
    traffic lights sit on it and the rest stays draggable. */
-.titlebar { height: 30px; }
+.titlebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 30px;
+}
 
 main {
   width: min(680px, calc(100% - 48px));
   max-height: calc(100vh - 78px);
-  margin: 8px auto 40px;
+  margin: 0 auto;
   padding: 24px 28px 28px;
   overflow-y: auto;
   border: 1px solid var(--border);

@@ -52,14 +52,15 @@ pub fn drop_page_furniture(pages: &mut [Page]) {
                 continue;
             }
 
-            // Only prose can be furniture here: a Caption or Footnote is
-            // content the reader wants.
-            if block.kind != BlockKind::Prose {
+            let folio = is_number(&block.text) && (top || bottom);
+            // Textual footnotes are content. An isolated number in the furniture
+            // band is a folio even when text classification called it a footnote.
+            if block.kind != BlockKind::Prose && !(block.kind == BlockKind::Footnote && folio) {
                 continue;
             }
 
-            let repeated_header = top && repeated.contains(&normalised);
-            let folio = is_number(&block.text) && (top || bottom);
+            let repeated_header =
+                block.kind == BlockKind::Prose && top && repeated.contains(&normalised);
             if repeated_header || folio {
                 block.kind = BlockKind::RunningHeader;
             }

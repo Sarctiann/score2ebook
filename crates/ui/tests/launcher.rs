@@ -80,6 +80,23 @@ fn the_start_card_stays_inside_the_viewport_and_scrolls() {
 }
 
 #[test]
+fn the_start_card_is_centered_between_equal_viewport_gaps() {
+    let mut launcher = Launcher::new(true);
+    let css = launcher.respond("GET", "/assets/start.css", &[]);
+    let css = String::from_utf8_lossy(&css.body);
+
+    let body = css_rule(&css, "body");
+    assert!(body.contains("display: grid"), "{body}");
+    assert!(body.contains("place-items: center"), "{body}");
+
+    let titlebar = css_rule(&css, ".titlebar");
+    assert!(titlebar.contains("position: fixed"), "{titlebar}");
+
+    let main = css_rule(&css, "main");
+    assert!(main.contains("margin: 0 auto"), "{main}");
+}
+
+#[test]
 fn only_the_recent_items_scroll_under_a_fixed_heading() {
     let mut launcher = Launcher::new(true);
     let page = launcher.respond("GET", "/start", &[]);

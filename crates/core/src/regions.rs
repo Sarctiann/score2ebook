@@ -94,6 +94,7 @@ pub fn build_regions(
         let rect = snap_rect(rect, staffs, column.width(), text);
         let rect =
             extend_over_annotations(rect, staffs, column.width(), system_height(system), text);
+        let rect = grow_up_annotations(rect, staffs, column.width(), system_height(system), text);
         let rect = snap_rect(rect, staffs, column.width(), text);
         let rect = grow_left_labels(rect, staffs, column.width(), system_height(system), text);
         let rect = grow_right_labels(rect, staffs, column.width(), system_height(system), text);
@@ -119,6 +120,12 @@ pub fn build_regions(
             rect.x1,
             down_limit.map_or(rect.y1, |limit| rect.y1.min(limit)),
         );
+        let rect = exclude_prose(rect, staffs, column.width(), text);
+        // Prose exclusion can move an edge away from a nearby notation label.
+        // Re-apply only the notation-specific growth after the guard.
+        let rect = grow_up_annotations(rect, staffs, column.width(), system_height(system), text);
+        let rect = grow_left_labels(rect, staffs, column.width(), system_height(system), text);
+        let rect = grow_right_labels(rect, staffs, column.width(), system_height(system), text);
 
         regions.push(Region {
             id: regions.len() as u32 + 1,
@@ -127,8 +134,8 @@ pub fn build_regions(
             system_ids: vec![index as u32],
             caption: None,
             source: RegionSource::Auto,
-                    angle_deg: None,
-});
+            angle_deg: None,
+        });
     }
 
     regions
@@ -400,7 +407,7 @@ fn grow_left_labels(
     let max_width = column_width * 0.2;
 
     for block in blocks {
-        if block.kind == BlockKind::Caption {
+        if block.kind == BlockKind::Caption || !is_short_notation_candidate(&block.text) {
             continue;
         }
         let overlap = block.rect.y1.min(staffs.y1) - block.rect.y0.max(staffs.y0);
@@ -441,7 +448,9 @@ fn grow_right_labels(
             continue;
         }
         let overlap = block.rect.y1.min(staffs.y1) - block.rect.y0.max(staffs.y0);
-        if overlap < block.rect.height() * 0.5 {
+        let close_above = block.rect.y1 <= staffs.y0 && staffs.y0 - block.rect.y1 <= reach;
+        let close_below = block.rect.y0 >= staffs.y1 && block.rect.y0 - staffs.y1 <= reach;
+        if overlap < block.rect.height() * 0.5 && !close_above && !close_below {
             continue;
         }
         if block.rect.width() > max_width {
@@ -579,6 +588,103 @@ fn extend_over_annotations(
     rect
 }
 
+/// Chord symbols and short analysis labels often sit just above the staff. Grow
+/// upward over the nearest narrow notation label, but never over a caption or a
+/// prose block.
+fn grow_up_annotations(
+    mut rect: Rect,
+    staffs: Rect,
+    column_width: f32,
+    staff_height: f32,
+    blocks: &[TextBlock],
+) -> Rect {
+    let reach = staff_height * ANNOTATION_REACH_STAFF_HEIGHTS;
+    let start_top = rect.y0;
+
+    for _ in 0..4 {
+        let nearest = blocks
+            .iter()
+            .filter(|block| block.kind != BlockKind::Caption)
+            .filter(|block| block.rect.x1 > staffs.x0 && block.rect.x0 < staffs.x1)
+            .filter_map(|block| {
+                let above = rect.y0 - block.rect.y1;
+                let total = start_top - block.rect.y0;
+                (above >= 0.0 && above <= reach && total <= reach).then_some((above, block))
+            })
+            .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+
+        let Some((distance, block)) = nearest else {
+            break;
+        };
+        let narrow = block.rect.width() <= column_width * NARROW_LABEL_FRACTION;
+        let inside_x = block.rect.x0 >= staffs.x0 - MAX_LABEL_GROWTH_PT
+            && block.rect.x1 <= staffs.x1 + MAX_LABEL_GROWTH_PT;
+        if distance > staff_height * ANNOTATION_GAP_STAFF_HEIGHTS
+            || !narrow
+            || !inside_x
+            || !is_notation_label(&block.text)
+            || block.rect.y0 - 1.0 > staffs.y0
+        {
+            break;
+        }
+
+        rect.y0 = block.rect.y0 - 1.0;
+        rect.x0 = rect.x0.min(block.rect.x0 - 1.0);
+        rect.x1 = rect.x1.max(block.rect.x1 + 1.0);
+    }
+
+    rect
+}
+
+fn is_notation_label(text: &str) -> bool {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 24 || text.split_whitespace().count() > 4 {
+        return false;
+    }
+    let compact = text.split_whitespace().collect::<String>();
+    let Some(first) = compact.chars().next() else {
+        return false;
+    };
+    if !(first.is_ascii_uppercase() || first.is_ascii_digit()) {
+        return false;
+    }
+    if compact
+        .chars()
+        .any(|ch| ch.is_ascii_punctuation() && !"#+/-()".contains(ch))
+    {
+        return false;
+    }
+    let has_digit = compact.chars().any(|ch| ch.is_ascii_digit());
+    let letters = compact
+        .chars()
+        .filter(|ch| ch.is_ascii_alphabetic())
+        .collect::<Vec<_>>();
+    let all_upper = letters.iter().all(|ch| ch.is_ascii_uppercase());
+    let note_like =
+        compact.chars().count() <= 3 && letters.iter().all(|ch| "ABCDEFGabcdefg".contains(*ch));
+    let folded = compact.to_ascii_lowercase();
+    let suffix = ["sus", "maj", "min", "dim", "aug"]
+        .iter()
+        .any(|suffix| folded.contains(suffix));
+    let short_upper_phrase = first.is_ascii_uppercase()
+        && text.split_whitespace().count() <= 4
+        && !text
+            .chars()
+            .any(|ch| matches!(ch, '.' | ',' | ';' | ':' | '¿' | '¡'));
+    has_digit || all_upper || note_like || suffix || short_upper_phrase
+}
+
+fn is_short_notation_candidate(text: &str) -> bool {
+    let text = text.trim();
+    let words = text.split_whitespace().count();
+    let sentence_punctuation = text
+        .chars()
+        .any(|ch| matches!(ch, '.' | ',' | ';' | ':' | '¿' | '¡'));
+    let short_token = text.chars().count() <= 3 && !text.chars().any(char::is_whitespace);
+    let short_label = words <= 3 && text.chars().count() <= 20 && !sentence_punctuation;
+    short_token || short_label || is_notation_label(text)
+}
+
 /// Moves the region edges out of every block that must stay text. A short
 /// notation label that straddles an edge is grown over instead, so `absorb`
 /// takes it whole; anything else intersecting is pushed out.
@@ -661,6 +767,78 @@ fn snap_rect(mut rect: Rect, staffs: Rect, column_width: f32, blocks: &[TextBloc
         }
     }
 
+    rect
+}
+
+/// Final guard against a crop touching surviving prose. Notation labels stay
+/// with the score; wider text blocks are excluded whenever the staff can remain
+/// wholly inside the crop.
+fn exclude_prose(mut rect: Rect, staffs: Rect, column_width: f32, blocks: &[TextBlock]) -> Rect {
+    for _ in 0..SNAP_PASSES {
+        let mut moved = false;
+        for block in blocks {
+            if block.kind == BlockKind::Caption || !rect.intersects(&block.rect) {
+                continue;
+            }
+            // Narrow tokens above or below a staff are notation candidates. A
+            // narrow fragment with spaces or sentence punctuation is still prose
+            // and must be excluded when the staff allows it.
+            if block.rect.width() <= column_width * NARROW_LABEL_FRACTION
+                && is_short_notation_candidate(&block.text)
+            {
+                continue;
+            }
+
+            let candidates = [
+                (
+                    (block.rect.y1 - rect.y0).abs(),
+                    Rect::new(rect.x0, block.rect.y1, rect.x1, rect.y1),
+                ),
+                (
+                    (rect.y1 - block.rect.y0).abs(),
+                    Rect::new(rect.x0, rect.y0, rect.x1, block.rect.y0),
+                ),
+                (
+                    (block.rect.x1 - rect.x0).abs(),
+                    Rect::new(block.rect.x1, rect.y0, rect.x1, rect.y1),
+                ),
+                (
+                    (rect.x1 - block.rect.x0).abs(),
+                    Rect::new(rect.x0, rect.y0, block.rect.x0, rect.y1),
+                ),
+            ];
+            let narrow_block = block.rect.width() <= column_width * NARROW_LABEL_FRACTION;
+            let best = candidates
+                .into_iter()
+                .filter(|(_, candidate)| {
+                    candidate.width() > 0.0
+                        && candidate.height() > 0.0
+                        && candidate.x0 <= staffs.x0
+                        && candidate.y0 <= staffs.y0
+                        && candidate.x1 >= staffs.x1
+                        && candidate.y1 >= staffs.y1
+                })
+                .min_by(|a, b| {
+                    let score = |(movement, candidate): &(f32, Rect)| {
+                        let vertical = candidate.y0 != rect.y0 || candidate.y1 != rect.y1;
+                        (narrow_block && vertical, *movement)
+                    };
+                    score(a)
+                        .0
+                        .cmp(&score(b).0)
+                        .then_with(|| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+                });
+            if let Some((_, candidate)) = best {
+                if candidate != rect {
+                    rect = candidate;
+                    moved = true;
+                }
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
     rect
 }
 
@@ -853,11 +1031,31 @@ mod tests {
     }
 
     #[test]
+    fn a_right_label_above_the_staff_joins_the_crop() {
+        let rect = Rect::new(60.0, 90.0, 320.0, 210.0);
+        let mut label = block(BlockKind::Prose, 319.0, 95.0, 335.0, 105.0);
+        label.text = "7a".to_owned();
+
+        let grown = grow_right_labels(rect, SYSTEM, 500.0, 20.0, &[label]);
+        assert!(grown.x1 >= 335.0, "{grown:?}");
+    }
+
+    #[test]
     fn wide_prose_on_the_right_stays_out() {
         let rect = Rect::new(60.0, 90.0, 320.0, 210.0);
         let prose = block(BlockKind::Prose, 318.0, 100.0, 500.0, 160.0);
 
         let grown = grow_right_labels(rect, SYSTEM, 500.0, 20.0, &[prose]);
+        assert_eq!(grown, rect);
+    }
+
+    #[test]
+    fn a_prose_phrase_on_the_left_stays_out() {
+        let rect = Rect::new(60.0, 90.0, 320.0, 210.0);
+        let mut prose = block(BlockKind::Prose, 0.0, 120.0, 55.0, 129.0);
+        prose.text = "synthetic prose phrase".to_owned();
+
+        let grown = grow_left_labels(rect, SYSTEM, 500.0, 20.0, &[prose]);
         assert_eq!(grown, rect);
     }
 
@@ -871,6 +1069,56 @@ mod tests {
     }
 
     #[test]
+    fn a_short_chord_label_above_the_staff_joins_the_crop() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
+        let mut chord = block(BlockKind::Prose, 100.0, 70.0, 150.0, 82.0);
+        chord.text = "G7".to_owned();
+
+        let grown = grow_up_annotations(rect, SYSTEM, 500.0, 20.0, &[chord]);
+        assert!(grown.y0 <= 70.0, "{grown:?}");
+    }
+
+    #[test]
+    fn a_short_label_above_the_right_edge_is_included_horizontally() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
+        let staffs = Rect::new(50.0, 110.0, 320.0, 190.0);
+        let mut chord = block(BlockKind::Prose, 314.0, 70.0, 326.0, 82.0);
+        chord.text = "7a".to_owned();
+
+        let grown = grow_up_annotations(rect, staffs, 500.0, 20.0, &[chord]);
+        assert!(grown.y0 <= 70.0, "{grown:?}");
+        assert!(grown.x1 >= 326.0, "{grown:?}");
+    }
+
+    #[test]
+    fn an_analysis_label_with_a_roman_numeral_is_notation() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
+        let mut label = block(BlockKind::Prose, 100.0, 60.0, 180.0, 72.0);
+        label.text = "II synthetic mode".to_owned();
+
+        let grown = grow_up_annotations(rect, SYSTEM, 500.0, 20.0, &[label]);
+        assert!(grown.y0 <= 60.0, "{grown:?}");
+    }
+
+    #[test]
+    fn a_caption_above_the_staff_stays_out() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
+        let caption = block(BlockKind::Caption, 100.0, 70.0, 180.0, 82.0);
+
+        let grown = grow_up_annotations(rect, SYSTEM, 500.0, 20.0, &[caption]);
+        assert_eq!(grown, rect);
+    }
+
+    #[test]
+    fn wide_prose_above_the_staff_stays_out() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
+        let prose = block(BlockKind::Prose, 60.0, 60.0, 280.0, 82.0);
+
+        let grown = grow_up_annotations(rect, SYSTEM, 500.0, 20.0, &[prose]);
+        assert_eq!(grown, rect);
+    }
+
+    #[test]
     fn a_title_below_stops_the_extension() {
         let rect = Rect::new(40.0, 90.0, 320.0, 210.0);
         let label = block(BlockKind::Prose, 100.0, 220.0, 160.0, 230.0);
@@ -879,6 +1127,74 @@ mod tests {
         let extended = extend_over_annotations(rect, SYSTEM, 500.0, 20.0, &[title, label]);
         assert!(extended.y1 >= 230.0, "{extended:?}");
         assert!(extended.y1 < 250.0, "the title was taken: {extended:?}");
+    }
+
+    #[test]
+    fn a_final_crop_excludes_prose_above_the_staff() {
+        let rect = Rect::new(40.0, 78.0, 320.0, 140.0);
+        let staffs = Rect::new(50.0, 88.0, 300.0, 108.0);
+        let prose = block(BlockKind::Prose, 60.0, 50.0, 280.0, 85.5);
+
+        let cleaned = exclude_prose(rect, staffs, SYSTEM.width(), &[prose]);
+        assert!(cleaned.y0 >= 85.5, "{cleaned:?}");
+        assert!(cleaned.y0 <= staffs.y0, "staff cut: {cleaned:?}");
+    }
+
+    #[test]
+    fn a_final_crop_excludes_narrow_prose_with_spaces() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 140.0);
+        let staffs = Rect::new(50.0, 100.0, 300.0, 120.0);
+        let mut prose = block(BlockKind::Prose, 60.0, 85.0, 130.0, 95.0);
+        prose.text = "synthetic fragment.".to_owned();
+
+        let cleaned = exclude_prose(rect, staffs, 500.0, &[prose]);
+        assert!(cleaned.y0 >= 95.0, "{cleaned:?}");
+        assert!(cleaned.y0 <= staffs.y0, "staff cut: {cleaned:?}");
+    }
+
+    #[test]
+    fn a_final_crop_prefers_horizontal_exclusion_for_narrow_prose() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 140.0);
+        let staffs = Rect::new(160.0, 100.0, 300.0, 120.0);
+        let mut prose = block(BlockKind::Prose, 60.0, 85.0, 130.0, 95.0);
+        prose.text = "synthetic fragment.".to_owned();
+
+        let cleaned = exclude_prose(rect, staffs, 500.0, &[prose]);
+        assert!(cleaned.x0 >= 130.0, "{cleaned:?}");
+        assert_eq!(cleaned.y0, rect.y0);
+    }
+
+    #[test]
+    fn a_real_shaped_narrow_prose_fragment_is_excluded_horizontally() {
+        let rect = Rect::new(61.88, 405.12, 584.16, 476.48);
+        let staffs = Rect::new(166.56, 424.48, 584.16, 447.68);
+        let mut prose = block(BlockKind::Prose, 63.36, 407.52, 132.96, 417.6);
+        prose.text = "synthetic fragment.".to_owned();
+
+        let cleaned = exclude_prose(rect, staffs, 522.28, &[prose]);
+        assert!(cleaned.x0 >= 132.96, "{cleaned:?}");
+        assert!(cleaned.y0 <= 405.12, "{cleaned:?}");
+    }
+
+    #[test]
+    fn a_final_crop_keeps_short_interval_labels() {
+        let rect = Rect::new(40.0, 90.0, 320.0, 140.0);
+        let staffs = Rect::new(50.0, 100.0, 300.0, 120.0);
+        let mut label = block(BlockKind::Prose, 60.0, 85.0, 130.0, 95.0);
+        label.text = "5th interval".to_owned();
+
+        let cleaned = exclude_prose(rect, staffs, 500.0, &[label]);
+        assert_eq!(cleaned, rect);
+    }
+
+    #[test]
+    fn a_final_crop_keeps_the_staff_when_prose_cannot_be_excluded() {
+        let rect = Rect::new(40.0, 78.0, 320.0, 140.0);
+        let staffs = Rect::new(50.0, 88.0, 300.0, 108.0);
+        let prose = block(BlockKind::Prose, 60.0, 80.0, 280.0, 120.0);
+
+        let cleaned = exclude_prose(rect, staffs, SYSTEM.width(), &[prose]);
+        assert_eq!(cleaned, rect);
     }
 
     #[test]

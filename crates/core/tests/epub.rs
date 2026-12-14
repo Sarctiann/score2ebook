@@ -290,8 +290,7 @@ fn the_epub_follows_the_page_flow() {
 /// The release ships a jar and some distributions ship a wrapper script, so
 /// both are accepted: `EPUBCHECK` names either one, and a bare `epubcheck` on
 /// `PATH` is the fallback. The repository carries no binaries, so a machine
-/// without it skips the check instead of failing, the same way the corpus tests
-/// skip without their book.
+/// without it skips the check instead of failing.
 fn epubcheck_command() -> Option<Vec<String>> {
     let candidate = std::env::var_os("EPUBCHECK")
         .map(PathBuf::from)

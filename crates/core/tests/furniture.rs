@@ -124,3 +124,12 @@ fn a_page_number_is_dropped() {
     drop_page_furniture(&mut pages);
     assert_eq!(pages[0].text[0].kind, BlockKind::RunningHeader);
 }
+
+#[test]
+fn a_numeric_bottom_footnote_is_still_a_page_number() {
+    let mut folio = block("14", 800.0);
+    folio.kind = BlockKind::Footnote;
+    let mut pages = vec![page(0, vec![folio, block("prose", 100.0)])];
+    drop_page_furniture(&mut pages);
+    assert_eq!(pages[0].text[0].kind, BlockKind::RunningHeader);
+}

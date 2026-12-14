@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Score2ebook quality review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "source",
+    "output",
+    "page_range",
+    "status",
+    "batches",
+    "findings",
+    "decisions",
+    "summary"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "source": { "type": "string", "minLength": 1 },
+    "output": { "type": "string", "minLength": 1 },
+    "page_range": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "integer", "minimum": 0 },
+        { "type": "integer", "minimum": 0 }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "status": { "enum": ["planned", "running", "blocked", "complete"] },
+    "batches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "pages", "status", "text", "visual"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "pages": {
+            "type": "array",
+            "items": { "type": "integer", "minimum": 0 },
+            "minItems": 1
+          },
+          "status": { "$ref": "#/$defs/progress" },
+          "text": { "$ref": "#/$defs/progress" },
+          "visual": { "$ref": "#/$defs/progress" }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "page", "kind", "severity", "summary", "evidence", "status"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "page": { "type": ["integer", "null"], "minimum": 0 },
+          "kind": {
+            "enum": ["text", "figure", "crop", "rotation", "order", "notation", "other"]
+          },
+          "severity": { "$ref": "#/$defs/severity" },
+          "summary": { "type": "string", "minLength": 1 },
+          "evidence": { "type": "object", "additionalProperties": true },
+          "proposed_action": { "type": "string" },
+          "status": { "enum": ["open", "resolved", "accepted"] }
+        }
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "question", "options", "recommendation", "user_decision", "status"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "page": { "type": ["integer", "null"], "minimum": 0 },
+          "question": { "type": "string", "minLength": 1 },
+          "options": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
+          "recommendation": { "type": "string" },
+          "user_decision": { "type": ["string", "null"] },
+          "status": { "enum": ["pending", "answered", "cancelled"] }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pages_reviewed",
+        "pages_total",
+        "findings",
+        "open_blockers",
+        "open_majors",
+        "decisions_pending"
+      ],
+      "properties": {
+        "pages_reviewed": { "type": "integer", "minimum": 0 },
+        "pages_total": { "type": "integer", "minimum": 0 },
+        "findings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["blocker", "major", "minor", "note"],
+          "properties": {
+            "blocker": { "type": "integer", "minimum": 0 },
+            "major": { "type": "integer", "minimum": 0 },
+            "minor": { "type": "integer", "minimum": 0 },
+            "note": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "open_blockers": { "type": "integer", "minimum": 0 },
+        "open_majors": { "type": "integer", "minimum": 0 },
+        "decisions_pending": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "progress": { "enum": ["pending", "running", "blocked", "complete"] },
+    "severity": { "enum": ["blocker", "major", "minor", "note"] }
+  }
+}
