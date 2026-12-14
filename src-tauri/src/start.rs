@@ -93,7 +93,10 @@ pub fn spawn_session(request: SessionRequest) -> Receiver<Result<u16>> {
             }
         };
         let _ = sender.send(Ok(port));
-        if let Err(error) = session.serve_listener(listener) {
+        if let Err(error) = session.serve_listener_as(
+            listener,
+            score2ebook_core::sessions::SessionKind::Desktop,
+        ) {
             eprintln!("s2e: {error:#}");
         }
     });

@@ -334,8 +334,26 @@ impl Preview {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn serve(mut self, addr: SocketAddr) -> Result<()> {
         let listener = TcpListener::bind(addr)?;
+        let port = listener.local_addr()?.port();
         println!("preview: http://{}/", listener.local_addr()?);
         std::io::stdout().flush()?;
+        let registration = score2ebook_core::sessions::register(
+            score2ebook_core::sessions::SessionEntry {
+                pid: std::process::id(),
+                port,
+                url: format!("http://127.0.0.1:{port}/"),
+                kind: score2ebook_core::sessions::SessionKind::Preview,
+                source: Some(self.doc.source.clone()),
+                started_at: score2ebook_core::sessions::now_ms(),
+            },
+        );
+        let _registration = match registration {
+            Ok(guard) => Some(guard),
+            Err(error) => {
+                eprintln!("s2e: could not register the session: {error:#}");
+                None
+            }
+        };
         crate::http::serve(listener, |method, path, body| {
             self.handle(method, path, body)
         })

@@ -174,6 +174,10 @@ impl Session {
         &mut self.editor
     }
 
+    pub fn source(&self) -> &str {
+        self.editor.source()
+    }
+
     pub fn serve(self, addr: SocketAddr) -> Result<()> {
         let listener = TcpListener::bind(addr)?;
         println!("edit: http://{}/", listener.local_addr()?);
@@ -182,6 +186,32 @@ impl Session {
     }
 
     pub fn serve_listener(self, listener: TcpListener) -> Result<()> {
+        self.serve_listener_as(listener, score2ebook_core::sessions::SessionKind::Edit)
+    }
+
+    pub fn serve_listener_as(
+        self,
+        listener: TcpListener,
+        kind: score2ebook_core::sessions::SessionKind,
+    ) -> Result<()> {
+        let port = listener.local_addr()?.port();
+        let registration = score2ebook_core::sessions::register(
+            score2ebook_core::sessions::SessionEntry {
+                pid: std::process::id(),
+                port,
+                url: format!("http://127.0.0.1:{port}/edit"),
+                kind,
+                source: Some(self.source().to_owned()),
+                started_at: score2ebook_core::sessions::now_ms(),
+            },
+        );
+        let _registration = match registration {
+            Ok(guard) => Some(guard),
+            Err(error) => {
+                eprintln!("s2e: could not register the session: {error:#}");
+                None
+            }
+        };
         let server = http::Server::start(listener)?;
         self.run_server(server)
     }

@@ -31,6 +31,35 @@ impl Launcher {
     }
 
     pub fn serve_listener(self, listener: TcpListener) -> Result<()> {
+        let port = listener.local_addr()?.port();
+        let shell = self.shell;
+        let url = if shell {
+            format!("http://127.0.0.1:{port}/start?shell=tauri")
+        } else {
+            format!("http://127.0.0.1:{port}/start")
+        };
+        let kind = if shell {
+            score2ebook_core::sessions::SessionKind::Desktop
+        } else {
+            score2ebook_core::sessions::SessionKind::Launcher
+        };
+        let registration = score2ebook_core::sessions::register(
+            score2ebook_core::sessions::SessionEntry {
+                pid: std::process::id(),
+                port,
+                url,
+                kind,
+                source: None,
+                started_at: score2ebook_core::sessions::now_ms(),
+            },
+        );
+        let _registration = match registration {
+            Ok(guard) => Some(guard),
+            Err(error) => {
+                eprintln!("s2e: could not register the session: {error:#}");
+                None
+            }
+        };
         let mut launcher = self;
         http::serve(listener, |method, path, body| {
             launcher.respond(method, path, body)

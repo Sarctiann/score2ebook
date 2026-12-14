@@ -15,6 +15,7 @@ use score2ebook_core::selection::PageSelection;
 use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides};
 
 mod api;
+mod open;
 mod skills;
 
 #[derive(Parser)]
@@ -120,6 +121,18 @@ enum Command {
         /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
         #[arg(long, value_enum)]
         color_mode: Option<ColorArg>,
+    },
+    /// Open the GUI for the newest live interactive session.
+    Open {
+        /// List live sessions instead of opening one.
+        #[arg(long)]
+        list: bool,
+        /// Print the selected URL instead of opening a browser.
+        #[arg(long)]
+        print: bool,
+        /// Select a live session by port.
+        #[arg(long)]
+        port: Option<u16>,
     },
     /// Open the desktop app (s2eUI); it asks for source and destination.
     Gui {
@@ -274,6 +287,10 @@ fn run() -> Result<ExitCode> {
             )?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Open { list, print, port } => {
+            open_sessions(list, print, port)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Gui { pdf, out } => {
             gui(pdf, out)?;
             Ok(ExitCode::SUCCESS)
@@ -296,7 +313,7 @@ fn is_bare_subcommand(path: &Path) -> bool {
     path.components().count() == 1
         && matches!(
             path.to_string_lossy().as_ref(),
-            "convert" | "bundle" | "edit" | "gui" | "api" | "preview" | "help"
+            "convert" | "bundle" | "edit" | "gui" | "open" | "api" | "preview" | "help"
         )
 }
 
@@ -494,6 +511,50 @@ fn bundle(
     };
     let bytes = std::fs::read(&pdf_path)?;
     write_bundle(&out, &bytes, &project)
+}
+
+
+fn open_sessions(list: bool, print: bool, port: Option<u16>) -> Result<()> {
+    if list && (print || port.is_some()) {
+        bail!("--list cannot be combined with --print or --port");
+    }
+    let live = score2ebook_core::sessions::live_sessions();
+    if list {
+        for entry in live {
+            let kind = match entry.kind {
+                score2ebook_core::sessions::SessionKind::Edit => "edit",
+                score2ebook_core::sessions::SessionKind::Launcher => "launcher",
+                score2ebook_core::sessions::SessionKind::Preview => "preview",
+                score2ebook_core::sessions::SessionKind::Api => "api",
+                score2ebook_core::sessions::SessionKind::Desktop => "desktop",
+            };
+            let source = entry.source.as_deref().unwrap_or("-");
+            println!(
+                "{kind}\t{}\t{}\t{source}\t{}",
+                entry.pid, entry.port, entry.url
+            );
+        }
+        return Ok(());
+    }
+    let entry = match port {
+        Some(port) => live
+            .into_iter()
+            .find(|entry| entry.port == port)
+            .ok_or_else(|| anyhow::anyhow!("no live s2e session on port {port}"))?,
+        None => live
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("no live s2e sessions"))?,
+    };
+    if print {
+        println!("{}", entry.url);
+        return Ok(());
+    }
+    if let Err(error) = open::browser(&entry.url) {
+        bail!("could not open {}: {error:#}", entry.url);
+    }
+    println!("opened: {}", entry.url);
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -331,6 +331,10 @@ impl Editor {
         self
     }
 
+    pub fn source(&self) -> &str {
+        &self.doc.source
+    }
+
     pub fn respond(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
         self.drain_detection();
         let path = request_path

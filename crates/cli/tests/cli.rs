@@ -19,7 +19,7 @@ fn help_lists_every_operation() {
         .unwrap();
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
-    for operation in ["convert", "edit", "preview", "gui", "bundle", "api"] {
+    for operation in ["convert", "edit", "preview", "gui", "bundle", "api", "open"] {
         assert!(help.contains(operation), "missing {operation}:\n{help}");
     }
 }
@@ -254,6 +254,7 @@ fn preview_serves_the_shell_over_http() {
             "--port",
             "0",
         ])
+        .env("SCORE2EBOOK_CONFIG_DIR", dir.path().join("config"))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -292,6 +293,7 @@ fn preview_serves_crops_at_the_output_width() {
 
     let child = Command::new(env!("CARGO_BIN_EXE_s2e"))
         .args(["preview", pdf.to_str().unwrap(), "--port", "0"])
+        .env("SCORE2EBOOK_CONFIG_DIR", dir.path().join("config"))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
