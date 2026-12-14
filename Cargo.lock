@@ -1888,6 +1888,7 @@ dependencies = [
  "anyhow",
  "image",
  "js-sys",
+ "libc",
  "mupdf",
  "score2ebook-testkit",
  "serde",

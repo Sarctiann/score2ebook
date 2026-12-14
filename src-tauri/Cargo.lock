@@ -3268,6 +3268,7 @@ dependencies = [
  "anyhow",
  "image",
  "js-sys",
+ "libc",
  "mupdf",
  "serde",
  "serde_json",
