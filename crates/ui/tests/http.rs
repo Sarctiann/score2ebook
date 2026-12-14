@@ -95,3 +95,155 @@ fn shutdown_stops_the_owner_loop() {
     shutdown.shutdown();
     handle.join().unwrap().unwrap();
 }
+
+fn read_http_head(stream: &mut TcpStream) -> String {
+    let mut bytes = Vec::new();
+    let mut byte = [0u8; 1];
+    while !bytes.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).unwrap();
+        bytes.push(byte[0]);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn websocket_connect(addr: SocketAddr, path: &str) -> (TcpStream, String) {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    .unwrap();
+    let head = read_http_head(&mut stream);
+    (stream, head)
+}
+
+fn read_server_frame(stream: &mut TcpStream) -> (u8, Vec<u8>) {
+    let mut head = [0u8; 2];
+    stream.read_exact(&mut head).unwrap();
+    let opcode = head[0] & 0x0F;
+    let mut length = (head[1] & 0x7F) as usize;
+    if length == 126 {
+        let mut bytes = [0u8; 2];
+        stream.read_exact(&mut bytes).unwrap();
+        length = u16::from_be_bytes(bytes) as usize;
+    } else if length == 127 {
+        let mut bytes = [0u8; 8];
+        stream.read_exact(&mut bytes).unwrap();
+        length = u64::from_be_bytes(bytes) as usize;
+    }
+    let mut payload = vec![0u8; length];
+    stream.read_exact(&mut payload).unwrap();
+    (opcode, payload)
+}
+
+fn read_server_json(stream: &mut TcpStream) -> serde_json::Value {
+    loop {
+        let (opcode, payload) = read_server_frame(stream);
+        if opcode == 0x1 {
+            return serde_json::from_slice(&payload).unwrap();
+        }
+    }
+}
+
+#[test]
+fn websocket_upgrade_returns_101_and_hello() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = http::Server::start(listener).unwrap();
+    let shutdown = server.shutdown_handle();
+    let handle = std::thread::spawn(move || {
+        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+    });
+
+    let (mut stream, head) = websocket_connect(addr, "/ws");
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    assert!(
+        head.to_ascii_lowercase()
+            .contains("sec-websocket-accept: s3pplmbitxaq9kygzzhzrbk+xoo="),
+        "{head}"
+    );
+    let hello = read_server_json(&mut stream);
+    assert_eq!(hello["type"], "hello");
+    assert_eq!(hello["protocol"], 1);
+
+    drop(stream);
+    shutdown.shutdown();
+    handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn non_upgrade_ws_request_still_uses_http_handler() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = http::Server::start(listener).unwrap();
+    let shutdown = server.shutdown_handle();
+    let handle = std::thread::spawn(move || {
+        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+    });
+
+    let (status, body) = raw_get(addr, "/ws");
+    assert_eq!(status, 200);
+    assert_eq!(body, br#"{"ok":true}"#);
+
+    shutdown.shutdown();
+    handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn broadcaster_reaches_upgraded_websocket_client() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = http::Server::start(listener).unwrap();
+    let broadcaster = server.broadcaster();
+    let shutdown = server.shutdown_handle();
+    let handle = std::thread::spawn(move || {
+        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+    });
+
+    let (mut stream, _) = websocket_connect(addr, "/ws");
+    assert_eq!(read_server_json(&mut stream)["type"], "hello");
+    broadcaster.broadcast_json(&serde_json::json!({
+        "type": "page-changed",
+        "page": 0,
+        "revision": 1,
+        "review": false
+    }));
+    let event = read_server_json(&mut stream);
+    assert_eq!(event["type"], "page-changed");
+    assert_eq!(event["page"], 0);
+    assert_eq!(event["revision"], 1);
+
+    drop(stream);
+    shutdown.shutdown();
+    handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_stalled_websocket_client_does_not_block_http_requests() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = http::Server::start(listener).unwrap();
+    let broadcaster = server.broadcaster();
+    let shutdown = server.shutdown_handle();
+    let handle = std::thread::spawn(move || {
+        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+    });
+
+    let (stream, _) = websocket_connect(addr, "/ws");
+    for _ in 0..200 {
+        broadcaster.broadcast_json(&serde_json::json!({
+            "type": "page-changed",
+            "payload": "x".repeat(4096)
+        }));
+    }
+    let (status, body) = raw_get(addr, "/api/meta");
+    assert_eq!(status, 200);
+    assert_eq!(body, br#"{"ok":true}"#);
+
+    drop(stream);
+    shutdown.shutdown();
+    handle.join().unwrap().unwrap();
+}

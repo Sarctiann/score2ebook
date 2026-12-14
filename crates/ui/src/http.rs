@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use anyhow::{anyhow, Result};
 
 use crate::response::Response;
+use crate::ws;
 
 pub fn serve(
     listener: TcpListener,
@@ -71,6 +72,7 @@ pub struct Server {
     events: Receiver<Event>,
     client: Client,
     shutdown: ShutdownHandle,
+    broadcaster: ws::Broadcaster,
 }
 
 impl Server {
@@ -82,11 +84,14 @@ impl Server {
         let shutdown = ShutdownHandle {
             sender: sender.clone(),
         };
-        std::thread::spawn(move || serve_connections(listener, sender));
+        let broadcaster = ws::Broadcaster::new();
+        let connection_broadcaster = broadcaster.clone();
+        std::thread::spawn(move || serve_connections(listener, sender, connection_broadcaster));
         Ok(Self {
             events,
             client,
             shutdown,
+            broadcaster,
         })
     }
 
@@ -98,11 +103,16 @@ impl Server {
         self.shutdown.clone()
     }
 
+    pub fn broadcaster(&self) -> ws::Broadcaster {
+        self.broadcaster.clone()
+    }
+
     pub fn run(self, mut handler: impl FnMut(&str, &str, &[u8]) -> Response) -> Result<()> {
         let Server {
             events,
             client,
             shutdown,
+            ..
         } = self;
         drop(client);
         drop(shutdown);
@@ -119,26 +129,50 @@ impl Server {
     }
 }
 
-fn serve_connections(listener: TcpListener, sender: Sender<Event>) {
+fn serve_connections(
+    listener: TcpListener,
+    sender: Sender<Event>,
+    broadcaster: ws::Broadcaster,
+) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let sender = sender.clone();
+        let broadcaster = broadcaster.clone();
         std::thread::spawn(move || {
-            let _ = handle_connection(stream, &sender);
+            let _ = handle_connection(stream, &sender, &broadcaster);
         });
     }
 }
 
-fn handle_connection(mut stream: TcpStream, sender: &Sender<Event>) -> Result<()> {
-    let Ok((method, path, body)) = read_request(&stream) else {
+fn handle_connection(
+    mut stream: TcpStream,
+    sender: &Sender<Event>,
+    broadcaster: &ws::Broadcaster,
+) -> Result<()> {
+    let Ok(request) = read_request(&stream) else {
         return Ok(());
     };
+    if request.method == "GET" && request.path == "/ws" {
+        if let Some(upgrade) = header(&request.headers, "upgrade") {
+            if !upgrade.eq_ignore_ascii_case("websocket") {
+                let response = Response::text(400, "invalid websocket upgrade");
+                let _ = write_response(&mut stream, &response);
+                return Ok(());
+            }
+            let Some(key) = header(&request.headers, "sec-websocket-key") else {
+                let response = Response::text(400, "missing websocket key");
+                let _ = write_response(&mut stream, &response);
+                return Ok(());
+            };
+            return ws::handle_upgrade(stream, key, broadcaster.clone());
+        }
+    }
     let (reply, receiver) = mpsc::channel();
     if sender
         .send(Event::Request(PendingRequest {
-            method,
-            path,
-            body,
+            method: request.method,
+            path: request.path,
+            body: request.body,
             reply,
         }))
         .is_err()
@@ -156,14 +190,28 @@ fn handle_connection_sync(
     handler: &mut impl FnMut(&str, &str, &[u8]) -> Response,
 ) -> Result<()> {
     let mut stream = stream;
-    let Ok((method, path, body)) = read_request(&stream) else {
+    let Ok(request) = read_request(&stream) else {
         return Ok(());
     };
-    let response = handler(&method, &path, &body);
+    let response = handler(&request.method, &request.path, &request.body);
     write_response(&mut stream, &response)
 }
 
-fn read_request(stream: &TcpStream) -> Result<(String, String, Vec<u8>)> {
+struct IncomingRequest {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
+}
+
+fn read_request(stream: &TcpStream) -> Result<IncomingRequest> {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     if reader.read_line(&mut line)? == 0 {
@@ -174,6 +222,7 @@ fn read_request(stream: &TcpStream) -> Result<(String, String, Vec<u8>)> {
     let method = parts.next().unwrap_or("GET").to_owned();
     let path = parts.next().unwrap_or("/").to_owned();
 
+    let mut headers = Vec::new();
     let mut content_length = 0usize;
     loop {
         let mut header = String::new();
@@ -181,16 +230,27 @@ fn read_request(stream: &TcpStream) -> Result<(String, String, Vec<u8>)> {
         if read == 0 || header == "\r\n" || header == "\n" {
             break;
         }
-        if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
-            content_length = value.trim().parse().unwrap_or(0);
+        let Some((name, value)) = header.split_once(':') else {
+            continue;
+        };
+        let name = name.trim().to_ascii_lowercase();
+        let value = value.trim().to_owned();
+        if name == "content-length" {
+            content_length = value.parse().unwrap_or(0);
         }
+        headers.push((name, value));
     }
 
     let mut body = vec![0u8; content_length];
     if content_length > 0 {
         reader.read_exact(&mut body)?;
     }
-    Ok((method, path, body))
+    Ok(IncomingRequest {
+        method,
+        path,
+        headers,
+        body,
+    })
 }
 
 fn write_response(stream: &mut TcpStream, response: &Response) -> Result<()> {
