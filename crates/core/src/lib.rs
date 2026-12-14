@@ -20,6 +20,8 @@ pub mod report;
 pub mod review;
 pub mod scan;
 pub mod selection;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sessions;
 pub mod staves;
 pub mod systems;
 pub mod textbox;
