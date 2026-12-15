@@ -7,8 +7,25 @@ use crate::RpcError;
 
 pub(crate) enum CallOutcome {
     Success(Value),
+    Notice(String),
     ToolError(String),
 }
+
+const CONNECTED_TOOLS: &[&str] = &[
+    "get_meta",
+    "get_review",
+    "get_page",
+    "update_text",
+    "update_regions",
+    "update_flow",
+    "edit_page",
+    "text_box",
+    "set_review",
+    "resolve_review",
+    "set_presence",
+    "save",
+    "export",
+];
 
 fn schema(properties: Value, required: &[&str]) -> Value {
     json!({
@@ -216,6 +233,13 @@ pub(crate) fn call_tool(
 ) -> Result<CallOutcome, RpcError> {
     if !arguments.is_object() {
         return Err(RpcError::invalid_params("tool arguments must be an object"));
+    }
+    if CONNECTED_TOOLS.contains(&name) {
+        match bridge.take_change_notice() {
+            Ok(Some(notice)) => return Ok(CallOutcome::Notice(notice)),
+            Ok(None) => {}
+            Err(message) => return Ok(CallOutcome::ToolError(message)),
+        }
     }
     match name {
         "sessions_list" => {

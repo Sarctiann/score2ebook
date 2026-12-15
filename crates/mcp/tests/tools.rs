@@ -119,6 +119,7 @@ fn tools_without_connection_return_clear_error() {
         let response = request("tools/call", json!({"name": name, "arguments": args}));
         assert!(response.get("error").is_none(), "{name}: {response}");
         let result = &response["result"];
+        assert_eq!(result["resultType"], "complete", "{name}: {response}");
         let text = result["content"][0]["text"].as_str().unwrap().to_lowercase();
         assert_eq!(result["isError"], true, "{name}: {response}");
         assert!(
@@ -153,6 +154,7 @@ fn sessions_list_without_registry_returns_empty_list() {
         "tools/call",
         json!({"name": "sessions_list", "arguments": {}}),
     );
+    assert_eq!(response["result"]["resultType"], "complete");
     let body: Value =
         serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert!(body["sessions"].is_array(), "{body}");

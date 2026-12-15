@@ -9,9 +9,20 @@ use serde_json::{json, Value};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 const IO_TIMEOUT: Duration = Duration::from_secs(120);
 
-#[derive(Default)]
 pub(crate) struct Bridge {
     port: Option<u16>,
+    client_id: String,
+    cursor: Option<u64>,
+}
+
+impl Default for Bridge {
+    fn default() -> Self {
+        Self {
+            port: None,
+            client_id: format!("mcp-{}", std::process::id()),
+            cursor: None,
+        }
+    }
 }
 
 impl Bridge {
@@ -19,14 +30,40 @@ impl Bridge {
         if port == 0 {
             return Err("port must be between 1 and 65535".to_owned());
         }
-        let meta = http_json(port, "GET", "/api/meta", None)?;
+        let meta = http_json(port, &self.client_id, "GET", "/api/meta", None)?;
         if meta.get("editor").and_then(Value::as_bool) != Some(true) {
             return Err(format!(
                 "port {port} is not an editable s2e session (missing editor: true in /api/meta)"
             ));
         }
+        let changes = http_json(port, &self.client_id, "GET", "/api/changes", None)?;
+        let latest = changes
+            .get("latest")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("invalid /api/changes response from port {port}: missing latest"))?;
         self.port = Some(port);
+        self.cursor = Some(latest);
         Ok(summary(port, &meta))
+    }
+
+    pub fn take_change_notice(&mut self) -> Result<Option<String>, String> {
+        let Some(port) = self.port else {
+            return Ok(None);
+        };
+        let since = self.cursor.unwrap_or(0);
+        let response = http_json(
+            port,
+            &self.client_id,
+            "GET",
+            &format!("/api/changes?since={since}"),
+            None,
+        )?;
+        let latest = response
+            .get("latest")
+            .and_then(Value::as_u64)
+            .unwrap_or(since);
+        self.cursor = Some(latest);
+        Ok(format_change_notice(&response))
     }
 
     pub fn presence(&self, page: u32) -> Result<Value, String> {
@@ -46,8 +83,26 @@ impl Bridge {
         let port = self.port.ok_or_else(|| {
             "No live session connected. Call sessions_list, then connect with the port shown in the s2e inspector (or use /s2e:connect <port>).".to_owned()
         })?;
-        http_json(port, method, path, body)
+        http_json(port, &self.client_id, method, path, body)
     }
+}
+
+pub(crate) fn format_change_notice(response: &Value) -> Option<String> {
+    let changes = response.get("changes").and_then(Value::as_array)?;
+    if changes.is_empty() {
+        return None;
+    }
+    let mut lines = vec!["Something changed in the s2e session:".to_owned()];
+    for entry in changes {
+        if let Some(summary) = entry.get("summary").and_then(Value::as_str) {
+            lines.push(format!("- {summary}"));
+        }
+    }
+    if response.get("truncated").and_then(Value::as_bool) == Some(true) {
+        lines.push("Older changes were dropped from the journal.".to_owned());
+    }
+    lines.push("Re-read the affected state before retrying your tool call.".to_owned());
+    Some(lines.join("\n"))
 }
 
 fn summary(port: u16, meta: &Value) -> Value {
@@ -68,7 +123,13 @@ fn summary(port: u16, meta: &Value) -> Value {
     })
 }
 
-fn http_json(port: u16, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+fn http_json(
+    port: u16,
+    client: &str,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<Value, String> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)
         .map_err(|error| format!("cannot connect to 127.0.0.1:{port}: {error}"))?;
@@ -80,7 +141,7 @@ fn http_json(port: u16, method: &str, path: &str, body: Option<&Value>) -> Resul
         None => Vec::new(),
     };
     let mut request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nConnection: close\r\nContent-Length: {}\r\n",
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nX-S2E-Client: {client}\r\nConnection: close\r\nContent-Length: {}\r\n",
         payload.len()
     );
     if body.is_some() {
@@ -151,4 +212,49 @@ fn http_json(port: u16, method: &str, path: &str, body: Option<&Value>) -> Resul
     }
     serde_json::from_slice(&response_body)
         .map_err(|error| format!("invalid JSON response for {method} {path}: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn format_change_notice_returns_none_without_changes() {
+        assert_eq!(
+            format_change_notice(&json!({"latest": 3, "truncated": false, "changes": []})),
+            None
+        );
+    }
+
+    #[test]
+    fn format_change_notice_lists_summaries_in_order() {
+        let notice = format_change_notice(&json!({
+            "latest": 2,
+            "truncated": false,
+            "changes": [
+                {"seq": 1, "summary": "page index 0: text edited"},
+                {"seq": 2, "summary": "project saved"}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(
+            notice,
+            "Something changed in the s2e session:\n- page index 0: text edited\n- project saved\nRe-read the affected state before retrying your tool call."
+        );
+    }
+
+    #[test]
+    fn format_change_notice_mentions_truncation() {
+        let notice = format_change_notice(&json!({
+            "latest": 300,
+            "truncated": true,
+            "changes": [{"seq": 300, "summary": "output exported"}]
+        }))
+        .unwrap();
+        assert_eq!(
+            notice,
+            "Something changed in the s2e session:\n- output exported\nOlder changes were dropped from the journal.\nRe-read the affected state before retrying your tool call."
+        );
+    }
 }

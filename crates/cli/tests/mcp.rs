@@ -231,13 +231,28 @@ impl Drop for McpProcess {
     }
 }
 
-fn http_get(address: &str, path: &str) -> (u16, String) {
+fn http_request(
+    address: &str,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    client: Option<&str>,
+) -> (u16, String) {
     let mut stream = TcpStream::connect(address).unwrap();
-    write!(
-        stream,
-        "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
-    )
-    .unwrap();
+    let payload = body.unwrap_or("");
+    let mut request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        payload.len()
+    );
+    if let Some(client) = client {
+        request.push_str(&format!("X-S2E-Client: {client}\r\n"));
+    }
+    if !payload.is_empty() {
+        request.push_str("Content-Type: application/json\r\n");
+    }
+    request.push_str("\r\n");
+    request.push_str(payload);
+    write!(stream, "{request}").unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     let split = response.find("\r\n\r\n").expect("response headers");
@@ -247,6 +262,10 @@ fn http_get(address: &str, path: &str) -> (u16, String) {
         .and_then(|code| code.parse().ok())
         .unwrap();
     (status, response[split + 4..].to_owned())
+}
+
+fn http_get(address: &str, path: &str) -> (u16, String) {
+    http_request(address, "GET", path, None, None)
 }
 
 fn fixture_pdf(kind: FixtureKind) -> (tempfile::TempDir, PathBuf) {
@@ -380,4 +399,168 @@ fn mcp_connects_to_live_session_and_exposes_editing_tools() {
     assert!(status.success(), "{status:?} stderr: {stderr}");
     assert!(rest.is_empty(), "stray stdout after closing stdin: {rest:?}");
     let _ = api.finish();
+}
+
+
+#[test]
+fn mcp_reports_external_changes_before_executing_tools() {
+    let (dir, pdf) = fixture_pdf(FixtureKind::VectorDiagram);
+    let config = dir.path().join("config");
+    let bundle = dir.path().join("book.S2E");
+    let save_body = json!({"bundle": bundle}).to_string();
+    let output = Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "api",
+            "--source",
+            pdf.to_str().unwrap(),
+            "--method",
+            "POST",
+            "--path",
+            "/api/save",
+            "--body",
+            &save_body,
+        ])
+        .env("SCORE2EBOOK_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let api = ApiSession::start(&bundle, &config);
+    let port = api.port();
+    let address = api.address.clone();
+    let mut mcp = McpProcess::start(&config);
+
+    let fetch_texts = |address: &str| -> Vec<String> {
+        let (status, body) = http_request(address, "GET", "/api/page/0", None, None);
+        assert_eq!(status, 200, "{body}");
+        let page: Value = serde_json::from_str(&body).unwrap();
+        page["text"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|block| block["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let put_texts = |address: &str, texts: &[String], client: &str| {
+        let body = json!(texts).to_string();
+        let (status, response) =
+            http_request(address, "PUT", "/api/page/0/text", Some(&body), Some(client));
+        assert_eq!(status, 200, "{response}");
+    };
+
+    // A change before connect is not announced after connecting.
+    let mut texts = fetch_texts(&address);
+    texts[0].push_str(" preconnect edit");
+    put_texts(&address, &texts, "user");
+    let summary = mcp.tool("connect", json!({"port": port}));
+    assert_eq!(summary["port"], port);
+    let meta = mcp.tool("get_meta", json!({}));
+    assert!(meta["pages"].is_array());
+
+    // A user edit after connect blocks the tool and does not execute it.
+    let mut texts = fetch_texts(&address);
+    texts[0].push_str(" user edit");
+    put_texts(&address, &texts, "user");
+    let blocked = mcp.tool_raw("get_page", json!({"page": 0}));
+    assert_eq!(blocked["resultType"], "complete");
+    assert_eq!(blocked["isError"], Value::Null);
+    let notice = blocked["content"][0]["text"].as_str().unwrap();
+    assert!(notice.starts_with("Something changed in the s2e session:"), "{notice}");
+    assert!(notice.contains("- page index 0: text edited"), "{notice}");
+    let meta = mcp.tool("get_meta", json!({}));
+    assert!(meta["presence"]["agent"].is_null(), "blocked get_page changed presence: {meta}");
+    let page = mcp.tool("get_page", json!({"page": 0}));
+    assert_eq!(page["text"][0]["text"], texts[0].as_str());
+    let meta = mcp.tool("get_meta", json!({}));
+    assert_eq!(meta["presence"]["agent"]["page"], 0);
+
+    // A second external edit blocks a mutation until the agent retries.
+    let mut texts = fetch_texts(&address);
+    texts[0].push_str(" user edit 2");
+    put_texts(&address, &texts, "user");
+    let agent_texts = {
+        let mut edited = texts.clone();
+        edited[0].push_str(" agent edit");
+        edited
+    };
+    let blocked = mcp.tool_raw("update_text", json!({"page": 0, "texts": agent_texts}));
+    let notice = blocked["content"][0]["text"].as_str().unwrap();
+    assert!(notice.contains("page index 0: text edited"), "{notice}");
+    assert_eq!(fetch_texts(&address)[0], texts[0]);
+    let updated = mcp.tool("update_text", json!({"page": 0, "texts": agent_texts}));
+    assert_eq!(updated["text"][0]["text"], agent_texts[0].as_str());
+
+    // The bridge's own edit does not trigger a notice for the next tool.
+    let meta = mcp.tool("get_meta", json!({}));
+    assert!(meta["pages"].is_array());
+
+    // Multiple external changes arrive in one notice, in order.
+    let mut texts = fetch_texts(&address);
+    texts[0].push_str(" user batch");
+    put_texts(&address, &texts, "user");
+    let presence = json!({"client": "user", "page": 0}).to_string();
+    let (status, body) =
+        http_request(&address, "PUT", "/api/presence", Some(&presence), Some("user"));
+    assert_eq!(status, 200, "{body}");
+    let blocked = mcp.tool_raw("get_meta", json!({}));
+    let notice = blocked["content"][0]["text"].as_str().unwrap();
+    let text_at = notice.find("page index 0: text edited").unwrap();
+    let presence_at = notice.find("presence updated for user (page index 0)").unwrap();
+    assert!(text_at < presence_at, "{notice}");
+
+    // A failed connect leaves the active port and cursor intact.
+    let dead_port = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        port
+    };
+    let failed = mcp.tool_raw("connect", json!({"port": dead_port}));
+    assert_eq!(failed["isError"], true, "{failed}");
+    let mut texts = fetch_texts(&address);
+    texts[0].push_str(" after failed connect");
+    put_texts(&address, &texts, "user");
+    let blocked = mcp.tool_raw("get_meta", json!({}));
+    let notice = blocked["content"][0]["text"].as_str().unwrap();
+    assert!(notice.contains("page index 0: text edited"), "{notice}");
+
+    let (status, _rest, _stderr) = mcp.finish();
+    assert!(status.success());
+    let _ = api.finish();
+}
+
+#[test]
+fn mcp_reports_dead_session_during_change_check() {
+    let (dir, pdf) = fixture_pdf(FixtureKind::VectorDiagram);
+    let config = dir.path().join("config");
+    let bundle = dir.path().join("book.S2E");
+    let save_body = json!({"bundle": bundle}).to_string();
+    let output = Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "api",
+            "--source",
+            pdf.to_str().unwrap(),
+            "--method",
+            "POST",
+            "--path",
+            "/api/save",
+            "--body",
+            &save_body,
+        ])
+        .env("SCORE2EBOOK_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let api = ApiSession::start(&bundle, &config);
+    let port = api.port();
+    let mut mcp = McpProcess::start(&config);
+    mcp.tool("connect", json!({"port": port}));
+    let _ = api.finish();
+    let result = mcp.tool_raw("get_meta", json!({}));
+    assert_eq!(result["resultType"], "complete");
+    assert_eq!(result["isError"], true, "{result}");
+    let message = result["content"][0]["text"].as_str().unwrap();
+    assert!(message.contains(&port.to_string()), "{message}");
+    let (status, rest, stderr) = mcp.finish();
+    assert!(status.success(), "{status:?} {stderr}");
+    assert!(rest.is_empty(), "stray stdout: {rest:?}");
 }

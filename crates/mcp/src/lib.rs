@@ -15,7 +15,7 @@ use tools::CallOutcome;
 pub const PROTOCOL_VERSION: &str = "2026-07-28";
 pub const SERVER_NAME: &str = "s2e";
 
-const INSTRUCTIONS: &str = "Use s2e to work on a live score2ebook session. Start with sessions_list or the /s2e:connect <port> command, then call connect with the port shown in the app inspector. Inspect get_meta and get_page before editing; page indices are zero-based. Page edits update agent presence automatically. Save and export explicitly. Never run re-detection without user confirmation. Use the s2e skills for conversion and quality-review workflows.";
+const INSTRUCTIONS: &str = "Use s2e to work on a live score2ebook session. Start with sessions_list or the /s2e:connect <port> command, then call connect with the port shown in the app inspector. Before every connected tool call, s2e checks for changes made by the user or other clients; if any exist, the tool returns a short change notice without executing. Read the notice, re-read the affected state, and retry your tool call. Changes made by this agent are not announced back to it. Inspect get_meta and get_page before editing; page indices are zero-based. Page edits update agent presence automatically. Save and export explicitly. Never run re-detection without user confirmation. Use the s2e skills for conversion and quality-review workflows.";
 
 pub(crate) struct RpcError {
     pub code: i32,
@@ -106,9 +106,15 @@ impl Server {
                 let outcome = tools::call_tool(&mut self.bridge, name, arguments)?;
                 Ok(match outcome {
                     CallOutcome::Success(value) => json!({
+                        "resultType": "complete",
                         "content": [{ "type": "text", "text": value.to_string() }]
                     }),
+                    CallOutcome::Notice(text) => json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": text }]
+                    }),
                     CallOutcome::ToolError(message) => json!({
+                        "resultType": "complete",
                         "content": [{ "type": "text", "text": message }],
                         "isError": true
                     }),
