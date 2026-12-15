@@ -55,11 +55,14 @@ live session's normal API (including its autosave and realtime updates).
 
 ### Change notices before tool calls
 
-The live session keeps a small journal of successful edits, review changes,
-presence updates, settings/UI changes, saves, exports and detection requests,
-each with a short summary (for example `page index 12: text edited`). Requests
-are attributed through the optional `X-S2E-Client` header: the browser app sends
-`user`, each MCP bridge uses `mcp-<pid>`, and `s2e api` uses `api`.
+The live session keeps a small journal of successful document and workflow
+changes: page edits, review changes, settings changes, saves, exports and
+detection requests, each with a short summary (for example
+`page index 12: text edited`). View-state (page navigation/preview mode) and
+agent presence/status updates are not journaled, so browsing or agent activity
+does not block tool calls. Requests are attributed through the optional
+`X-S2E-Client` header: the browser app sends `user`, each MCP bridge uses
+`mcp-<pid>`, and `s2e api` uses `api`.
 
 `GET /api/changes?since=<seq>` returns entries newer than `seq`, excluding the
 caller's own client, plus `latest` and `truncated` (true after the bounded
@@ -81,6 +84,18 @@ Re-read the affected state before retrying your tool call.
 The cursor advances with the notice; re-read the affected state and retry the
 tool call. Changes made by the same MCP bridge are not announced back to it.
 `sessions_list` and `connect` do not perform this pre-check.
+
+### Agent presence and badge
+
+`connect` marks the agent connected with status `idle` (`page: null` until the
+agent reads or edits a page). The browser app shows the agent badge immediately:
+`Agent · connected` before a page is known, then `Agent · p. N`, plus
+`· same page` when the user is on the same page. Badge colors follow the agent
+status: blue `idle`, warning `working` while a mutation request is in flight,
+and danger `error` after a failed request (a later successful request clears it).
+Closing stdin disconnects the agent and removes its presence; a dead MCP owner
+process is also ignored so a stale badge does not remain. Switching `connect`
+to another port disconnects the previous session first.
 
 The server also exposes:
 

@@ -376,6 +376,48 @@ setup examples and the inspector's `/s2e:connect <port>` workflow.
 </details>
 
 <details>
+<summary><strong>Working with Agents</strong></summary>
+
+The native `s2e` CLI and `s2eUI` desktop app include a local Model Context
+Protocol server over stdio. It discovers live sessions on this machine, attaches
+to one started from the app or CLI, and exposes the editor operations as typed
+tools instead of shelling out to the API.
+
+1. Open a project in `s2eUI` or start a live CLI session (`s2e api --source
+   book.S2E --mode jsonl --open`).
+2. Copy `/s2e:connect <port>` from **Settings → Agent connection** in the
+   inspector and paste it into the agent chat (or call the `connect` tool with
+   that port).
+3. Configure your MCP client once with `s2e mcp` or the desktop app executable
+   with the `mcp` argument; setup examples for OpenCode, Claude Code, Codex and
+   generic clients are in [docs/mcp.md](docs/mcp.md).
+
+What the agent integration provides:
+
+- **Tools:** session discovery/connect, metadata and page reads, text, region,
+  flow, structural and text-recovery edits, review actions, presence, save and
+  export.
+- **Skills over MCP:** the portable skills (`score2ebook`, `score2ebook-collab`,
+  `score2ebook-quality-review`, `score2ebook-text-review`,
+  `score2ebook-visual-review`) are served through the
+  `io.modelcontextprotocol/skills` extension; `s2e --get-skills` remains the
+  fallback for clients without MCP skills support.
+- **Live collaboration:** before every connected tool call the bridge checks for
+  unseen document changes from the user or another client and returns a short
+  change notice instead of executing stale work. The app shows the agent badge
+  with its page, `idle` / `working` / `error` status colors and a same-page
+  marker.
+- **Native only:** the MCP bridge is distributed with the native CLI and desktop
+  app. It talks to their loopback live sessions; the static browser build hosted
+  on Railway has no local session server and is outside this scope.
+
+See [docs/mcp.md](docs/mcp.md) for client configuration, change-notice behavior
+and troubleshooting, and [`references/api.md`](.agents/skills/score2ebook/references/api.md)
+for the live HTTP/JSONL contract.
+
+</details>
+
+<details>
 <summary><strong>Installing agent skills from the CLI</strong></summary>
 
 The release CLI embeds its portable skill bundle. Install it into an explicit

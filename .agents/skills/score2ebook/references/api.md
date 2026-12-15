@@ -193,9 +193,11 @@ Export reports `unresolved` but does not block on pending pages.
 
 ## Live change journal
 
-Successful mutating requests append a short entry to an in-memory bounded log
-(256 entries). Each entry has `seq`, `at`, `client`, `kind`, `page` (zero-based
-or `null`) and `summary`, for example:
+Successful document/workflow mutations (page edits, review, settings, save,
+export, detect) append a short entry to an in-memory bounded log (256 entries).
+View-state (`/api/ui`) and presence/status updates are intentionally not
+journaled. Each entry has `seq`, `at`, `client`, `kind`, `page` (zero-based or
+`null`) and `summary`, for example:
 
 ```json
 {"seq": 4, "at": 1797359999999, "client": "user", "kind": "page.text", "page": 12, "summary": "page index 12: text edited"}
@@ -229,12 +231,19 @@ detection runs, never bumps page revisions, and is not persisted in the project.
 `GET /api/meta` includes:
 
 ```json
-"presence": {"agent": {"page": 0}, "user": {"page": 4}}
+"presence": {
+  "agent": {"connected": true, "page": 0, "status": "idle"},
+  "user": {"page": 4}
+}
 ```
 
-Missing entries are `null`. Agents report their page with `client: "agent"` and
-can read `presence.user.page` to see where the user is reviewing. The browser
-shows `Agent · p. N` with a jump action and reports the user's page itself.
+Missing entries are `null`. For `client: "agent"`, `PUT /api/presence` accepts
+an optional loaded `page`, an optional `status` (`idle`, `working` or `error`),
+or `connected: false` to clear the agent presence; fields not sent are kept.
+Agents report their page with `client: "agent"` and can read
+`presence.user.page` to see where the user is reviewing. The browser shows the
+agent badge (`Agent · p. N` or `Agent · connected`) with status colors, a
+same-page marker, and reports the user's page itself.
 
 ## Settings
 
