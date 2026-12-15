@@ -262,6 +262,19 @@
             <code id="output-path"></code>
           </div>
         </div>
+        <section id="agent-connection" class="agent-connection" hidden>
+          <h3>Agent connection</h3>
+          <label for="agent-connect-command">Connect an agent to this live session</label>
+          <div class="agent-command-row">
+            <input id="agent-connect-command" class="agent-command" type="text" readonly>
+            <button id="agent-connect-copy" type="button">Copy</button>
+          </div>
+          <span id="agent-connect-copied" class="agent-copied" hidden>Copied</span>
+          <p id="agent-connect-target" class="hint"></p>
+          <a id="agent-connect-docs"
+            href="https://github.com/Sarctiann/score2ebook/blob/main/docs/mcp.md"
+            target="_blank" rel="noopener noreferrer">Set up agent access (MCP)</a>
+        </section>
       </div>
       <footer id="credits" tabindex="0" aria-describedby="credits-tooltip">
         <span id="credits-version">v0.0.0</span>

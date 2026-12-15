@@ -524,6 +524,25 @@ body.read-only #overlay { pointer-events: none; }
   word-break: break-all;
 }
 
+.agent-connection {
+  margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-soft);
+}
+#settings .agent-connection h3 { margin-top: 0; }
+#settings .agent-connection label {
+  display: block; margin: 0 0 6px; color: var(--muted); font-size: 11px;
+}
+.agent-command-row { display: flex; gap: 6px; align-items: center; }
+#settings .agent-connection input {
+  flex: 1; min-width: 0;
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.agent-command-row button { flex: none; }
+.agent-copied {
+  display: inline-block; margin-top: 4px; color: var(--success); font-size: 11px;
+}
+#agent-connect-target { margin: 6px 0; word-break: break-all; }
+.agent-connection a { font-size: 11px; color: var(--info); }
+
 #toasts {
   position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
   display: flex; flex-direction: column; gap: 8px; align-items: center;

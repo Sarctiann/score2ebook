@@ -35,6 +35,7 @@ const state = {
 
 let uiSaveRunning = false;
 let uiSavePending = false;
+let agentCopiedTimer = null;
 
 /// The browser build has no desktop config file; its page state lives here.
 function hasWebViewStorage() {
@@ -545,6 +546,49 @@ async function boot() {
   $("remote-notice-dismiss").addEventListener("mousedown", (event) => event.preventDefault());
   $("remote-notice-reload").onclick = () => reloadPendingRemotePage();
   $("remote-notice-dismiss").onclick = () => clearRemoteNotice();
+  const copyAgentCommand = $("agent-connect-copy");
+  if (copyAgentCommand) {
+    copyAgentCommand.addEventListener("mousedown", (event) =>
+      event.preventDefault()
+    );
+    copyAgentCommand.onclick = async () => {
+      const input = $("agent-connect-command");
+      const value = input.value;
+      if (!value || value === "(unavailable)") return;
+      let copied = false;
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(value);
+          copied = true;
+        } catch {
+          copied = false;
+        }
+      }
+      if (!copied) {
+        input.focus();
+        input.select();
+        try {
+          copied = document.execCommand("copy");
+        } catch {
+          copied = false;
+        }
+      }
+      if (!copied) {
+        setStatus("could not copy the connect command", "error");
+        return;
+      }
+      input.select();
+      const feedback = $("agent-connect-copied");
+      if (feedback) {
+        feedback.hidden = false;
+        if (agentCopiedTimer) clearTimeout(agentCopiedTimer);
+        agentCopiedTimer = setTimeout(() => {
+          feedback.hidden = true;
+          agentCopiedTimer = null;
+        }, 1500);
+      }
+    };
+  }
   if (state.meta.editor) {
     $("settings-path").textContent = state.meta.settings_path || "(unavailable)";
     $("project-path").textContent =
@@ -555,6 +599,7 @@ async function boot() {
       state.meta.output ||
       (hasTauri() ? "(chosen on the first export)" : "(downloaded on export)");
   }
+  updateAgentConnection();
   if (!state.meta.read_only) bindEditor();
 
   $("page-image").addEventListener("load", () => {
@@ -618,6 +663,31 @@ function renderPresence(presence) {
   };
 }
 
+function updateAgentConnection() {
+  const section = $("agent-connection");
+  if (!section) return;
+  if (!state.meta?.editor) {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  const input = $("agent-connect-command");
+  const copy = $("agent-connect-copy");
+  const target = $("agent-connect-target");
+  const port = location.port || "";
+  const command = port ? `/s2e:connect ${port}` : "(unavailable)";
+  if (input.value !== command) input.value = command;
+  copy.disabled = !port;
+  const project =
+    state.meta.project ||
+    state.meta.bundle ||
+    state.meta.source ||
+    "live session";
+  target.textContent = port
+    ? `127.0.0.1:${port} · ${project}`
+    : "No live port available";
+}
+
 function reportPresence(page) {
   if (!state.meta?.editor || !Number.isInteger(page)) return;
   api("PUT", "/api/presence", { client: "user", page }).catch(() => {});
@@ -648,6 +718,7 @@ async function pollSession() {
     state.meta = meta;
     renderProgress(meta.progress);
     renderPresence(meta.presence);
+    updateAgentConnection();
     if (meta.progress?.state === "detecting") {
       const before = previous.pages.find((page) => page.page === state.current);
       const after = meta.pages.find((page) => page.page === state.current);
@@ -803,6 +874,7 @@ async function refreshMeta() {
   state.meta = meta;
   renderProgress(meta.progress);
   renderPresence(meta.presence);
+  updateAgentConnection();
   if (meta.settings) {
     if (isSettingsFieldActive()) {
       state.pendingSettingsRefresh = true;
@@ -896,6 +968,7 @@ async function resyncRealtime() {
   state.meta = meta;
   renderProgress(meta.progress);
   renderPresence(meta.presence);
+  updateAgentConnection();
   if (meta.settings) {
     if (isSettingsFieldActive()) state.pendingSettingsRefresh = true;
     else fillSettings(meta.settings);
@@ -3483,6 +3556,7 @@ async function redetect() {
     state.meta = await api("POST", "/api/detect");
     markDirty();
     fillSettings(state.meta.settings);
+    updateAgentConnection();
     if (state.meta.progress?.state === "detecting") {
       document.body.classList.add("read-only");
       setSettingsDisabled(true);
@@ -3545,6 +3619,7 @@ async function saveProject(saveAs = false) {
         state.meta.project = data.path;
       }
       $("project-path").textContent = data.path;
+      updateAgentConnection();
       setStatus(`saved to ${data.path}`, "success");
       return;
     }
@@ -3576,6 +3651,7 @@ async function saveProject(saveAs = false) {
     state.meta.bundle = data.path;
     state.meta.project = data.path;
     $("project-path").textContent = data.path;
+    updateAgentConnection();
     clearBusyStatus(busy);
     setStatus(`bundle saved to ${data.path}`, "success");
   } catch (error) {
@@ -3612,6 +3688,7 @@ async function exportBook() {
     const data = await api("POST", "/api/export", output ? { output } : {});
     state.meta.output = data.output;
     $("output-path").textContent = data.output;
+    updateAgentConnection();
     clearDirty();
     const pending =
       data.unresolved > 0 ? ` · ${data.unresolved} pending review` : "";

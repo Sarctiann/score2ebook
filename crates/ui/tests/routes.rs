@@ -250,3 +250,21 @@ fn the_shell_guards_unsaved_settings_and_inflight_mutations_from_remote_meta_ref
     assert!(js.contains("isSettingsFieldActive"));
     assert!(js.contains("pendingSettingsRefresh = true"));
 }
+
+#[test]
+fn the_inspector_offers_copyable_connect_command_and_mcp_docs_link() {
+    let (_fixture, mut preview) = preview();
+    let html = String::from_utf8_lossy(&preview.respond("/").body).into_owned();
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    assert!(html.contains("id=\"agent-connect-command\""));
+    assert!(html.contains("id=\"agent-connect-copy\""));
+    assert!(html.contains("id=\"agent-connect-copied\""));
+    assert!(html.contains("id=\"agent-connect-target\""));
+    assert!(html.contains("id=\"agent-connect-docs\""));
+    assert!(html.contains("https://github.com/Sarctiann/score2ebook/blob/main/docs/mcp.md"));
+    assert!(html.contains("Set up agent access (MCP)"));
+    assert!(js.contains("/s2e:connect"));
+    assert!(js.contains("updateAgentConnection"));
+    assert!(js.contains("navigator.clipboard"));
+    assert!(js.contains("agent-connect-command"));
+}
