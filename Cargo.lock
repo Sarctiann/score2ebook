@@ -1863,6 +1863,7 @@ dependencies = [
  "clap",
  "image",
  "score2ebook-core",
+ "score2ebook-mcp",
  "score2ebook-testkit",
  "score2ebook-ui",
  "serde",
@@ -1896,6 +1897,16 @@ dependencies = [
  "tempfile",
  "wasm-bindgen",
  "zip",
+]
+
+[[package]]
+name = "score2ebook-mcp"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "score2ebook-core",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

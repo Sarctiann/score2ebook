@@ -143,6 +143,8 @@ enum Command {
     },
     /// Access the editor headlessly: one-shot, JSON-lines, or a human REPL.
     Api(api::ApiOptions),
+    /// Serve the Model Context Protocol over stdio for live sessions.
+    Mcp,
     /// Serve a local, read-only two-pane preview of a PDF or .S2E bundle.
     Preview {
         /// Source PDF, or a .S2E project bundle that already carries the decisions.
@@ -296,6 +298,10 @@ fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Api(options) => api::run(options),
+        Command::Mcp => {
+            score2ebook_mcp::run_stdio()?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Preview {
             pdf,
             pages,
@@ -313,7 +319,7 @@ fn is_bare_subcommand(path: &Path) -> bool {
     path.components().count() == 1
         && matches!(
             path.to_string_lossy().as_ref(),
-            "convert" | "bundle" | "edit" | "gui" | "open" | "api" | "preview" | "help"
+            "convert" | "bundle" | "edit" | "gui" | "open" | "api" | "mcp" | "preview" | "help"
         )
 }
 

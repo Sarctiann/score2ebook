@@ -1,0 +1,15 @@
+[package]
+name = "score2ebook-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "score2ebook_mcp"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+score2ebook-core = { path = "../core" }
+serde_json = "1"
+sha2 = "0.10"
