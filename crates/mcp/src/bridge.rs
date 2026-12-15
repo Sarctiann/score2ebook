@@ -13,6 +13,7 @@ pub(crate) struct Bridge {
     port: Option<u16>,
     client_id: String,
     cursor: Option<u64>,
+    status: Option<String>,
 }
 
 impl Default for Bridge {
@@ -21,6 +22,7 @@ impl Default for Bridge {
             port: None,
             client_id: format!("mcp-{}", std::process::id()),
             cursor: None,
+            status: None,
         }
     }
 }
@@ -41,9 +43,46 @@ impl Bridge {
             .get("latest")
             .and_then(Value::as_u64)
             .ok_or_else(|| format!("invalid /api/changes response from port {port}: missing latest"))?;
+        presence_status_on(port, &self.client_id, "idle")?;
+        let previous = self.port.filter(|old| *old != port);
         self.port = Some(port);
         self.cursor = Some(latest);
+        self.status = Some("idle".to_owned());
+        if let Some(old) = previous {
+            let _ = http_json(
+                old,
+                &self.client_id,
+                "PUT",
+                "/api/presence",
+                Some(&json!({ "client": "agent", "connected": false })),
+            );
+        }
         Ok(summary(port, &meta))
+    }
+
+    pub fn set_status(&mut self, status: &str) -> Result<Value, String> {
+        let port = self.port.ok_or_else(no_session_error)?;
+        if self.status.as_deref() == Some(status) {
+            return Ok(Value::Null);
+        }
+        let value = presence_status_on(port, &self.client_id, status)?;
+        self.status = Some(status.to_owned());
+        Ok(value)
+    }
+
+    pub fn disconnect(&mut self) {
+        if let Some(port) = self.port {
+            let _ = http_json(
+                port,
+                &self.client_id,
+                "PUT",
+                "/api/presence",
+                Some(&json!({ "client": "agent", "connected": false })),
+            );
+        }
+        self.port = None;
+        self.cursor = None;
+        self.status = None;
     }
 
     pub fn take_change_notice(&mut self) -> Result<Option<String>, String> {
@@ -66,7 +105,7 @@ impl Bridge {
         Ok(format_change_notice(&response))
     }
 
-    pub fn presence(&self, page: u32) -> Result<Value, String> {
+    pub fn presence(&mut self, page: u32) -> Result<Value, String> {
         self.request(
             "PUT",
             "/api/presence",
@@ -75,15 +114,26 @@ impl Bridge {
     }
 
     pub fn request(
-        &self,
+        &mut self,
         method: &str,
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, String> {
-        let port = self.port.ok_or_else(|| {
-            "No live session connected. Call sessions_list, then connect with the port shown in the s2e inspector (or use /s2e:connect <port>).".to_owned()
-        })?;
-        http_json(port, &self.client_id, method, path, body)
+        let port = self.port.ok_or_else(no_session_error)?;
+        let mutation = method != "GET" && path != "/api/presence";
+        if mutation {
+            self.set_status("working")?;
+        }
+        let result = http_json(port, &self.client_id, method, path, body);
+        match &result {
+            Ok(_) => {
+                let _ = self.set_status("idle");
+            }
+            Err(_) => {
+                let _ = self.set_status("error");
+            }
+        }
+        result
     }
 }
 
@@ -103,6 +153,20 @@ pub(crate) fn format_change_notice(response: &Value) -> Option<String> {
     }
     lines.push("Re-read the affected state before retrying your tool call.".to_owned());
     Some(lines.join("\n"))
+}
+
+fn no_session_error() -> String {
+    "No live session connected. Call sessions_list, then connect with the port shown in the s2e inspector (or use /s2e:connect <port>).".to_owned()
+}
+
+fn presence_status_on(port: u16, client: &str, status: &str) -> Result<Value, String> {
+    http_json(
+        port,
+        client,
+        "PUT",
+        "/api/presence",
+        Some(&json!({ "client": "agent", "status": status })),
+    )
 }
 
 fn summary(port: u16, meta: &Value) -> Value {
@@ -257,4 +321,115 @@ mod tests {
             "Something changed in the s2e session:\n- output exported\nOlder changes were dropped from the journal.\nRe-read the affected state before retrying your tool call."
         );
     }
+    use std::io::{BufReader as StdBufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::thread::JoinHandle;
+
+    fn fake_http_server(responses: Vec<(u16, &'static str)>) -> (u16, JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, body) in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = StdBufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut content_length = 0usize;
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).unwrap() == 0
+                        || header == "\r\n"
+                        || header == "\n"
+                    {
+                        break;
+                    }
+                    if let Some(value) = header
+                        .to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                    {
+                        content_length = value.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut payload = vec![0u8; content_length];
+                if content_length > 0 {
+                    reader.read_exact(&mut payload).unwrap();
+                }
+                requests.push(format!("{}{}", line.trim(), String::from_utf8_lossy(&payload)));
+                let response = format!(
+                    "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+                stream.flush().unwrap();
+            }
+            requests
+        });
+        (port, handle)
+    }
+
+    #[test]
+    fn failed_connect_does_not_leave_agent_presence() {
+        let (port, handle) = fake_http_server(vec![
+            (200, r#"{"editor":true,"pages":[]}"#),
+            (500, "no changes route"),
+        ]);
+        let mut bridge = Bridge::default();
+        let error = bridge.connect(port).unwrap_err();
+        assert!(error.contains("HTTP 500"), "{error}");
+        let requests = handle.join().unwrap();
+        assert_eq!(requests.len(), 2, "{requests:?}");
+        assert!(requests[0].starts_with("GET /api/meta "), "{requests:?}");
+        assert!(requests[1].starts_with("GET /api/changes "), "{requests:?}");
+        assert!(
+            !requests.iter().any(|request| request.contains("/api/presence")),
+            "{requests:?}"
+        );
+    }
+
+    #[test]
+    fn mutation_requests_show_working_then_idle_or_error() {
+        let (port, handle) = fake_http_server(vec![
+            (200, r#"{"presence":{}}"#),
+            (200, r#"{"page":0}"#),
+            (200, r#"{"presence":{}}"#),
+        ]);
+        let mut bridge = Bridge {
+            port: Some(port),
+            client_id: "mcp-test".to_owned(),
+            cursor: Some(0),
+            status: Some("idle".to_owned()),
+        };
+        let value = bridge
+            .request("PUT", "/api/page/0/text", Some(&json!(["edited"])))
+            .unwrap();
+        assert_eq!(value["page"], 0);
+        let requests = handle.join().unwrap();
+        assert_eq!(requests.len(), 3, "{requests:?}");
+        assert!(requests[0].starts_with("PUT /api/presence "), "{requests:?}");
+        assert!(requests[0].contains("\"status\":\"working\""), "{requests:?}");
+        assert!(requests[1].starts_with("PUT /api/page/0/text "), "{requests:?}");
+        assert!(requests[2].starts_with("PUT /api/presence "), "{requests:?}");
+        assert!(requests[2].contains("\"status\":\"idle\""), "{requests:?}");
+
+        let (port, handle) = fake_http_server(vec![
+            (200, r#"{"presence":{}}"#),
+            (500, "rejected"),
+            (200, r#"{"presence":{}}"#),
+        ]);
+        let mut bridge = Bridge {
+            port: Some(port),
+            client_id: "mcp-test".to_owned(),
+            cursor: Some(0),
+            status: Some("idle".to_owned()),
+        };
+        let error = bridge
+            .request("PUT", "/api/page/0/text", Some(&json!(["edited"])))
+            .unwrap_err();
+        assert!(error.contains("HTTP 500"), "{error}");
+        let requests = handle.join().unwrap();
+        assert!(requests[0].contains("\"status\":\"working\""), "{requests:?}");
+        assert!(requests[2].contains("\"status\":\"error\""), "{requests:?}");
+    }
+
 }

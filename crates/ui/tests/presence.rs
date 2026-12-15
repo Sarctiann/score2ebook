@@ -114,3 +114,65 @@ fn presence_does_not_bump_page_revisions() {
     let after = meta(&mut editor)["pages"][0]["revision"].clone();
     assert_eq!(before, after);
 }
+
+#[test]
+fn agent_connects_reports_status_and_disconnects() {
+    let (_dir, mut editor) = editor_with_pages(2);
+    let connect = json!({"client": "agent", "status": "idle"}).to_string();
+    let response = editor.respond("PUT", "/api/presence", connect.as_bytes());
+    assert_eq!(response.status, 200);
+    let value: Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["presence"]["agent"]["connected"], true);
+    assert_eq!(value["presence"]["agent"]["status"], "idle");
+    assert!(value["presence"]["agent"]["page"].is_null());
+    let events = editor.take_events();
+    assert_eq!(events[0]["type"], "presence-changed");
+    assert_eq!(events[0]["presence"]["agent"]["status"], "idle");
+
+    let working = json!({"client": "agent", "status": "working"}).to_string();
+    assert_eq!(
+        editor.respond("PUT", "/api/presence", working.as_bytes()).status,
+        200
+    );
+    let page = json!({"client": "agent", "page": 1}).to_string();
+    let response = editor.respond("PUT", "/api/presence", page.as_bytes());
+    let value: Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["presence"]["agent"]["page"], 1);
+    assert_eq!(value["presence"]["agent"]["status"], "working");
+    let value = meta(&mut editor);
+    assert_eq!(value["presence"]["agent"]["connected"], true);
+    assert_eq!(value["presence"]["agent"]["page"], 1);
+    assert_eq!(value["presence"]["agent"]["status"], "working");
+
+    let bad = json!({"client": "agent", "status": "busy"}).to_string();
+    assert_eq!(
+        editor.respond("PUT", "/api/presence", bad.as_bytes()).status,
+        400
+    );
+
+    let disconnect = json!({"client": "agent", "connected": false}).to_string();
+    let response = editor.respond("PUT", "/api/presence", disconnect.as_bytes());
+    assert_eq!(response.status, 200);
+    let value: Value = serde_json::from_slice(&response.body).unwrap();
+    assert!(value["presence"]["agent"].is_null());
+    let events = editor.take_events();
+    assert_eq!(events.last().unwrap()["presence"]["agent"].is_null(), true);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dead_mcp_owner_is_not_shown_as_connected() {
+    let (_dir, mut editor) = editor_with_pages(2);
+    let body = json!({"client": "agent", "status": "idle"}).to_string();
+    let response = editor.respond_as(
+        "PUT",
+        "/api/presence",
+        body.as_bytes(),
+        Some("mcp-2147483647"),
+    );
+    assert_eq!(response.status, 200);
+    let value: Value = serde_json::from_slice(&response.body).unwrap();
+    assert!(value["presence"]["agent"].is_null(), "{value}");
+    let value = meta(&mut editor);
+    assert!(value["presence"]["agent"].is_null(), "{value}");
+}

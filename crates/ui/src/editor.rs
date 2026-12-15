@@ -98,6 +98,39 @@ fn duplicate_coverage(a: Rect, b: Rect) -> f32 {
     (width * height) / smaller
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentStatus {
+    Idle,
+    Working,
+    Error,
+}
+
+impl AgentStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Working => "working",
+            Self::Error => "error",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "idle" => Some(Self::Idle),
+            "working" => Some(Self::Working),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AgentPresence {
+    page: Option<u32>,
+    status: AgentStatus,
+    owner_pid: Option<u32>,
+}
+
 pub struct Editor {
     pdf: PdfDoc,
     doc: Document,
@@ -134,8 +167,9 @@ pub struct Editor {
     /// The source PDF, kept in memory by the browser client so re-detection and
     /// bundles need no filesystem.
     source_bytes: Vec<u8>,
-    /// Ephemeral current page per client ("agent" or "user"), never persisted.
+    /// Ephemeral user page; the agent also carries a connection status.
     presence: HashMap<String, u32>,
+    agent: Option<AgentPresence>,
     /// Realtime notifications produced by successful mutations; drained by the server loop.
     events: Vec<serde_json::Value>,
     /// Ordered journal of successful mutations for agents and other clients.
@@ -199,6 +233,7 @@ impl Editor {
             persistence: None,
             source_bytes: Vec::new(),
             presence: HashMap::new(),
+            agent: None,
             events: Vec::new(),
             changes: ChangeLog::default(),
         }
@@ -495,7 +530,7 @@ impl Editor {
             ("POST", "/api/review/resolve") => self.resolve_review(body),
             ("PUT", "/api/settings") => self.set_settings(body),
             ("PUT", "/api/ui") => self.set_ui(body),
-            ("PUT", "/api/presence") => self.set_presence(body),
+            ("PUT", "/api/presence") => self.set_presence(body, client),
             ("POST", "/api/settings/save") => self.save_preferences(),
             ("POST", "/api/save") => self.save_now(body),
             ("POST", "/api/detect") => self.detect(),
@@ -533,7 +568,7 @@ impl Editor {
     }
 
 
-    fn set_presence(&mut self, body: &[u8]) -> Response {
+    fn set_presence(&mut self, body: &[u8], caller: &str) -> Response {
         let value: serde_json::Value = match serde_json::from_slice(body) {
             Ok(value) => value,
             Err(error) => return Response::text(400, format!("invalid presence: {error}")),
@@ -541,32 +576,105 @@ impl Editor {
         let Some(client) = value.get("client").and_then(serde_json::Value::as_str) else {
             return Response::text(400, "client must be agent or user");
         };
-        if !matches!(client, "agent" | "user") {
-            return Response::text(400, "client must be agent or user");
+        match client {
+            "user" => {
+                let Some(page) = value
+                    .get("page")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|page| u32::try_from(page).ok())
+                else {
+                    return Response::text(400, "page must be a loaded page index");
+                };
+                if !self.doc.pages.iter().any(|loaded| loaded.index == page) {
+                    return Response::text(400, format!("page {page} is not loaded"));
+                }
+                self.presence.insert("user".to_owned(), page);
+                Response::json(json!({ "presence": self.presence_json() }))
+            }
+            "agent" => {
+                let connected = match value.get("connected") {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(serde_json::Value::Bool(connected)) => Some(*connected),
+                    Some(_) => return Response::text(400, "connected must be a boolean"),
+                };
+                if connected == Some(false) {
+                    self.agent = None;
+                    return Response::json(json!({ "presence": self.presence_json() }));
+                }
+                let status = match value.get("status") {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(serde_json::Value::String(status)) => match AgentStatus::parse(status) {
+                        Some(status) => Some(status),
+                        None => {
+                            return Response::text(400, "status must be idle, working or error")
+                        }
+                    },
+                    Some(_) => return Response::text(400, "status must be idle, working or error"),
+                };
+                let page = match value.get("page") {
+                    None => None,
+                    Some(serde_json::Value::Null) => Some(None),
+                    Some(page_value) => {
+                        let Some(page) = page_value
+                            .as_u64()
+                            .and_then(|page| u32::try_from(page).ok())
+                        else {
+                            return Response::text(400, "page must be a loaded page index");
+                        };
+                        if !self.doc.pages.iter().any(|loaded| loaded.index == page) {
+                            return Response::text(400, format!("page {page} is not loaded"));
+                        }
+                        Some(Some(page))
+                    }
+                };
+                if connected.is_none() && status.is_none() && page.is_none() {
+                    return Response::text(400, "page or status is required");
+                }
+                let mut next = self.agent.unwrap_or(AgentPresence {
+                    page: None,
+                    status: AgentStatus::Idle,
+                    owner_pid: None,
+                });
+                if let Some(status) = status {
+                    next.status = status;
+                }
+                if let Some(page) = page {
+                    next.page = page;
+                }
+                if let Some(pid) = caller
+                    .strip_prefix("mcp-")
+                    .and_then(|pid| pid.parse::<u32>().ok())
+                {
+                    next.owner_pid = Some(pid);
+                }
+                self.agent = Some(next);
+                Response::json(json!({ "presence": self.presence_json() }))
+            }
+            _ => Response::text(400, "client must be agent or user"),
         }
-        let Some(page) = value
-            .get("page")
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|page| u32::try_from(page).ok())
-        else {
-            return Response::text(400, "page must be a loaded page index");
-        };
-        if !self.doc.pages.iter().any(|loaded| loaded.index == page) {
-            return Response::text(400, format!("page {page} is not loaded"));
-        }
-        self.presence.insert(client.to_owned(), page);
-        Response::json(json!({ "presence": self.presence_json() }))
     }
 
     fn presence_json(&self) -> serde_json::Value {
-        let entry = |client: &str| {
-            self.presence
-                .get(client)
-                .map(|page| json!({ "page": page }))
-        };
+        let agent = self.agent.and_then(|agent| {
+            if agent
+                .owner_pid
+                .is_some_and(|pid| !score2ebook_core::sessions::process_alive(pid))
+            {
+                return None;
+            }
+            Some(json!({
+                "connected": true,
+                "page": agent.page,
+                "status": agent.status.as_str(),
+            }))
+        });
+        let user = self
+            .presence
+            .get("user")
+            .map(|page| json!({ "page": page }));
         json!({
-            "agent": entry("agent"),
-            "user": entry("user"),
+            "agent": agent,
+            "user": user,
         })
     }
 

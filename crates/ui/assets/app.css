@@ -160,7 +160,20 @@ input[type="number"]::-webkit-outer-spin-button {
   border-color: var(--active-border); background: var(--active-bg);
   color: var(--active-ink); white-space: nowrap;
 }
-.presence-chip:hover { background: var(--active-bg); filter: brightness(1.06); }
+.presence-chip:hover { filter: brightness(1.06); }
+.presence-chip[data-status="idle"] {
+  border-color: var(--active-border); background: var(--active-bg); color: var(--active-ink);
+}
+.presence-chip[data-status="working"] {
+  border-color: var(--warning); background: var(--warning); color: #fff;
+}
+.presence-chip[data-status="error"] {
+  border-color: var(--danger); background: var(--danger); color: #fff;
+}
+:root[data-theme="dark"] .presence-chip[data-status="working"],
+:root[data-theme="dark"] .presence-chip[data-status="error"] { color: #111; }
+.presence-chip.same-page { outline: 2px solid var(--text); outline-offset: 1px; }
+.presence-chip[data-jump="false"] { cursor: default; }
 #workspace { flex: 1; display: flex; min-height: 0; position: relative; }
 main {
   flex: 1; display: grid;

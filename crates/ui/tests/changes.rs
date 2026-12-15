@@ -45,10 +45,9 @@ fn successful_mutations_are_recorded_with_origin_page_and_summary() {
         200
     );
 
-    let presence = br#"{"client":"user","page":0}"#;
     assert_eq!(
         editor
-            .respond_as("PUT", "/api/presence", presence, Some("user"))
+            .respond_as("POST", "/api/review/resolve", b"{}", Some("user"))
             .status,
         200
     );
@@ -65,8 +64,8 @@ fn successful_mutations_are_recorded_with_origin_page_and_summary() {
     assert_eq!(changes[0]["kind"], "page.text");
     assert_eq!(changes[0]["page"], 0);
     assert_eq!(changes[0]["summary"], "page index 0: text edited");
-    assert_eq!(changes[1]["kind"], "presence");
-    assert_eq!(changes[1]["summary"], "presence updated for user (page index 0)");
+    assert_eq!(changes[1]["kind"], "review.resolve");
+    assert_eq!(changes[1]["summary"], "review queue resolved");
 }
 
 #[test]
@@ -88,10 +87,9 @@ fn failed_requests_and_gets_are_not_recorded() {
 #[test]
 fn changes_route_excludes_caller_and_validates_since() {
     let (_dir, mut editor) = editor();
-    let presence = br#"{"client":"user","page":0}"#;
     assert_eq!(
         editor
-            .respond_as("PUT", "/api/presence", presence, Some("user"))
+            .respond_as("POST", "/api/review/resolve", b"{}", Some("user"))
             .status,
         200
     );
@@ -112,8 +110,7 @@ fn changes_route_excludes_caller_and_validates_since() {
 #[test]
 fn changes_route_without_since_initializes_cursor() {
     let (_dir, mut editor) = editor();
-    let presence = br#"{"client":"user","page":0}"#;
-    editor.respond_as("PUT", "/api/presence", presence, Some("user"));
+    editor.respond_as("POST", "/api/review/resolve", b"{}", Some("user"));
     let response = editor.respond_as("GET", "/api/changes", &[], Some("other"));
     let value = json_body(&response.body);
     assert_eq!(value["latest"], 1);
@@ -124,10 +121,9 @@ fn changes_route_without_since_initializes_cursor() {
 #[test]
 fn direct_respond_defaults_to_local_origin() {
     let (_dir, mut editor) = editor();
-    let presence = br#"{"client":"user","page":0}"#;
     assert_eq!(
         editor
-            .respond("PUT", "/api/presence", presence)
+            .respond("POST", "/api/review/resolve", b"{}")
             .status,
         200
     );
@@ -139,11 +135,10 @@ fn direct_respond_defaults_to_local_origin() {
 #[test]
 fn truncation_is_reported_after_more_than_max_entries() {
     let (_dir, mut editor) = editor();
-    let presence = br#"{"client":"agent","page":0}"#;
     for _ in 0..=score2ebook_ui::changes::MAX_CHANGE_LOG {
         assert_eq!(
             editor
-                .respond_as("PUT", "/api/presence", presence, Some("user"))
+                .respond_as("POST", "/api/review/resolve", b"{}", Some("user"))
                 .status,
             200
         );
@@ -154,4 +149,36 @@ fn truncation_is_reported_after_more_than_max_entries() {
     let changes = value["changes"].as_array().unwrap();
     assert_eq!(changes.len(), score2ebook_ui::changes::MAX_CHANGE_LOG);
     assert_eq!(changes[0]["seq"], 2);
+}
+
+#[test]
+fn presence_and_view_changes_are_not_journaled() {
+    let (_dir, mut editor) = editor();
+    let meta: Value =
+        serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();
+    let ui = meta["ui"].to_string();
+    let user = br#"{"client":"user","page":0}"#;
+    let agent = br#"{"client":"agent","status":"working"}"#;
+    assert_eq!(
+        editor
+            .respond_as("PUT", "/api/presence", user, Some("user"))
+            .status,
+        200
+    );
+    assert_eq!(
+        editor
+            .respond_as("PUT", "/api/presence", agent, Some("mcp-123"))
+            .status,
+        200
+    );
+    assert_eq!(
+        editor
+            .respond_as("PUT", "/api/ui", ui.as_bytes(), Some("user"))
+            .status,
+        200
+    );
+    let response = editor.respond_as("GET", "/api/changes?since=0", &[], Some("other"));
+    let value = json_body(&response.body);
+    assert_eq!(value["latest"], 0);
+    assert!(value["changes"].as_array().unwrap().is_empty());
 }

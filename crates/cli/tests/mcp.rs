@@ -455,6 +455,9 @@ fn mcp_reports_external_changes_before_executing_tools() {
     assert_eq!(summary["port"], port);
     let meta = mcp.tool("get_meta", json!({}));
     assert!(meta["pages"].is_array());
+    assert_eq!(meta["presence"]["agent"]["connected"], true);
+    assert_eq!(meta["presence"]["agent"]["status"], "idle");
+    assert!(meta["presence"]["agent"]["page"].is_null());
 
     // A user edit after connect blocks the tool and does not execute it.
     let mut texts = fetch_texts(&address);
@@ -467,7 +470,8 @@ fn mcp_reports_external_changes_before_executing_tools() {
     assert!(notice.starts_with("Something changed in the s2e session:"), "{notice}");
     assert!(notice.contains("- page index 0: text edited"), "{notice}");
     let meta = mcp.tool("get_meta", json!({}));
-    assert!(meta["presence"]["agent"].is_null(), "blocked get_page changed presence: {meta}");
+    assert!(meta["presence"]["agent"]["page"].is_null(), "blocked get_page changed presence: {meta}");
+    assert_eq!(meta["presence"]["agent"]["status"], "idle");
     let page = mcp.tool("get_page", json!({"page": 0}));
     assert_eq!(page["text"][0]["text"], texts[0].as_str());
     let meta = mcp.tool("get_meta", json!({}));
@@ -492,20 +496,34 @@ fn mcp_reports_external_changes_before_executing_tools() {
     // The bridge's own edit does not trigger a notice for the next tool.
     let meta = mcp.tool("get_meta", json!({}));
     assert!(meta["pages"].is_array());
+    assert_eq!(meta["presence"]["agent"]["status"], "idle");
+
+    // A failed mutation marks the agent as error until a successful call.
+    let failed = mcp.tool_raw("update_text", json!({"page": 0, "texts": []}));
+    assert_eq!(failed["isError"], true, "{failed}");
+    let (status, body) = http_request(&address, "GET", "/api/meta", None, None);
+    assert_eq!(status, 200);
+    let live: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(live["presence"]["agent"]["status"], "error");
+    let meta = mcp.tool("get_meta", json!({}));
+    assert!(meta["pages"].is_array());
+    let (status, body) = http_request(&address, "GET", "/api/meta", None, None);
+    assert_eq!(status, 200);
+    let live: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(live["presence"]["agent"]["status"], "idle");
 
     // Multiple external changes arrive in one notice, in order.
     let mut texts = fetch_texts(&address);
     texts[0].push_str(" user batch");
     put_texts(&address, &texts, "user");
-    let presence = json!({"client": "user", "page": 0}).to_string();
     let (status, body) =
-        http_request(&address, "PUT", "/api/presence", Some(&presence), Some("user"));
+        http_request(&address, "POST", "/api/review/resolve", Some("{}"), Some("user"));
     assert_eq!(status, 200, "{body}");
     let blocked = mcp.tool_raw("get_meta", json!({}));
     let notice = blocked["content"][0]["text"].as_str().unwrap();
     let text_at = notice.find("page index 0: text edited").unwrap();
-    let presence_at = notice.find("presence updated for user (page index 0)").unwrap();
-    assert!(text_at < presence_at, "{notice}");
+    let review_at = notice.find("review queue resolved").unwrap();
+    assert!(text_at < review_at, "{notice}");
 
     // A failed connect leaves the active port and cursor intact.
     let dead_port = {
@@ -525,6 +543,10 @@ fn mcp_reports_external_changes_before_executing_tools() {
 
     let (status, _rest, _stderr) = mcp.finish();
     assert!(status.success());
+    let (status, body) = http_request(&address, "GET", "/api/meta", None, None);
+    assert_eq!(status, 200);
+    let live: Value = serde_json::from_str(&body).unwrap();
+    assert!(live["presence"]["agent"].is_null(), "disconnect did not clear agent: {live}");
     let _ = api.finish();
 }
 
@@ -563,4 +585,55 @@ fn mcp_reports_dead_session_during_change_check() {
     let (status, rest, stderr) = mcp.finish();
     assert!(status.success(), "{status:?} {stderr}");
     assert!(rest.is_empty(), "stray stdout: {rest:?}");
+}
+
+#[test]
+fn mcp_connect_switches_and_cleans_presence_on_disconnect() {
+    let (dir, pdf) = fixture_pdf(FixtureKind::VectorDiagram);
+    let config = dir.path().join("config");
+    let bundle = dir.path().join("book.S2E");
+    let save_body = json!({"bundle": bundle}).to_string();
+    let output = Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "api",
+            "--source",
+            pdf.to_str().unwrap(),
+            "--method",
+            "POST",
+            "--path",
+            "/api/save",
+            "--body",
+            &save_body,
+        ])
+        .env("SCORE2EBOOK_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let api_a = ApiSession::start(&bundle, &config);
+    let api_b = ApiSession::start(&bundle, &config);
+    let (address_a, port_a) = (api_a.address.clone(), api_a.port());
+    let (address_b, port_b) = (api_b.address.clone(), api_b.port());
+    assert_ne!(port_a, port_b);
+    let mut mcp = McpProcess::start(&config);
+
+    let presence = |address: &str| -> Value {
+        let (status, body) = http_request(address, "GET", "/api/meta", None, None);
+        assert_eq!(status, 200);
+        serde_json::from_str::<Value>(&body).unwrap()["presence"]["agent"].clone()
+    };
+
+    mcp.tool("connect", json!({"port": port_a}));
+    assert_eq!(presence(&address_a)["status"], "idle");
+    assert_eq!(presence(&address_b), Value::Null);
+
+    mcp.tool("connect", json!({"port": port_b}));
+    assert_eq!(presence(&address_a), Value::Null, "old session kept presence");
+    assert_eq!(presence(&address_b)["status"], "idle");
+
+    let (status, rest, stderr) = mcp.finish();
+    assert!(status.success(), "{status:?} {stderr}");
+    assert!(rest.is_empty(), "stray stdout: {rest:?}");
+    assert_eq!(presence(&address_b), Value::Null, "disconnect left presence");
+    let _ = api_a.finish();
+    let _ = api_b.finish();
 }

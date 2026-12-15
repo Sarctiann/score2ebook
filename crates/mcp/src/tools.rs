@@ -261,7 +261,7 @@ pub(crate) fn call_tool(
         "get_review" => Ok(outcome(bridge.request("GET", "/api/review", None))),
         "get_page" => {
             let page = page_arg(arguments)?;
-            Ok(outcome(page_after_presence(bridge, page, |path| {
+            Ok(outcome(page_after_presence(bridge, page, |bridge, path| {
                 bridge.request("GET", path, None)
             })))
         }
@@ -279,7 +279,7 @@ pub(crate) fn call_tool(
                 array.push(Value::String(text.to_owned()));
             }
             let body = Value::Array(array);
-            Ok(outcome(page_after_presence(bridge, page, |path| {
+            Ok(outcome(page_after_presence(bridge, page, |bridge, path| {
                 bridge.request("PUT", &format!("{path}/text"), Some(&body))
             })))
         }
@@ -287,7 +287,7 @@ pub(crate) fn call_tool(
             let page = page_arg(arguments)?;
             let regions = require_object_array(arguments, "regions")?;
             let body = Value::Array(regions.clone());
-            Ok(outcome(page_after_presence(bridge, page, |path| {
+            Ok(outcome(page_after_presence(bridge, page, |bridge, path| {
                 bridge.request("PUT", &format!("{path}/regions"), Some(&body))
             })))
         }
@@ -295,7 +295,7 @@ pub(crate) fn call_tool(
             let page = page_arg(arguments)?;
             let flow = require_object_array(arguments, "flow")?;
             let body = json!({ "flow": flow });
-            Ok(outcome(page_after_presence(bridge, page, |path| {
+            Ok(outcome(page_after_presence(bridge, page, |bridge, path| {
                 bridge.request("PUT", &format!("{path}/flow"), Some(&body))
             })))
         }
@@ -306,7 +306,7 @@ pub(crate) fn call_tool(
                 .filter(|value| value.is_object())
                 .ok_or_else(|| RpcError::invalid_params("missing object argument: edit"))?
                 .clone();
-            Ok(outcome(page_after_presence(bridge, page, |path| {
+            Ok(outcome(page_after_presence(bridge, page, |bridge, path| {
                 bridge.request("POST", &format!("{path}/edit"), Some(&edit))
             })))
         }
@@ -317,7 +317,7 @@ pub(crate) fn call_tool(
                 .filter(|value| value.is_object())
                 .ok_or_else(|| RpcError::invalid_params("missing object argument: rect"))?;
             let body = json!({ "rect": rect });
-            Ok(outcome(page_after_presence(bridge, page, |path| {
+            Ok(outcome(page_after_presence(bridge, page, |bridge, path| {
                 bridge.request("POST", &format!("{path}/text-box"), Some(&body))
             })))
         }
@@ -330,7 +330,7 @@ pub(crate) fn call_tool(
                 ));
             }
             let body = json!({ "status": status });
-            Ok(outcome(page_after_presence(bridge, page, |path| {
+            Ok(outcome(page_after_presence(bridge, page, |bridge, path| {
                 bridge.request("PUT", &format!("{path}/review"), Some(&body))
             })))
         }
@@ -373,12 +373,12 @@ fn outcome(result: Result<Value, String>) -> CallOutcome {
 }
 
 fn page_after_presence(
-    bridge: &Bridge,
+    bridge: &mut Bridge,
     page: u32,
-    call: impl FnOnce(&str) -> Result<Value, String>,
+    call: impl FnOnce(&mut Bridge, &str) -> Result<Value, String>,
 ) -> Result<Value, String> {
     bridge.presence(page)?;
-    call(&format!("/api/page/{page}"))
+    call(bridge, &format!("/api/page/{page}"))
 }
 
 fn require_integer(arguments: &Value, key: &str) -> Result<u64, RpcError> {

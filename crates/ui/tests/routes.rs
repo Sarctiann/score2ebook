@@ -275,3 +275,24 @@ fn the_browser_api_helper_identifies_as_user() {
     let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
     assert!(js.contains("\"X-S2E-Client\": \"user\""));
 }
+
+#[test]
+fn edit_mode_toggle_uses_view_state_not_server_read_only() {
+    let (_fixture, mut preview) = preview();
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    assert!(js.contains("state.editMode && !state.meta?.read_only"));
+    assert!(!js.contains("state.meta.read_only = !edit;"));
+}
+
+#[test]
+fn the_agent_badge_shows_connection_status_and_same_page() {
+    let (_fixture, mut preview) = preview();
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    let css = String::from_utf8_lossy(&preview.respond("/assets/app.css").body).into_owned();
+    assert!(js.contains("Agent · connected"));
+    assert!(js.contains(" · same page"));
+    assert!(js.contains("chip.dataset.status"));
+    assert!(css.contains(".presence-chip[data-status=\"working\"]"));
+    assert!(css.contains(".presence-chip[data-status=\"error\"]"));
+    assert!(css.contains(".presence-chip.same-page"));
+}

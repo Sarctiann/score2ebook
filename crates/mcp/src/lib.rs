@@ -30,7 +30,6 @@ impl RpcError {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn invalid_params(message: impl Into<String>) -> Self {
         Self {
             code: -32602,
@@ -38,7 +37,6 @@ impl RpcError {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn internal(message: impl Into<String>) -> Self {
         Self {
             code: -32603,
@@ -242,6 +240,7 @@ pub fn serve<R: BufRead, W: Write>(reader: R, writer: &mut W) -> anyhow::Result<
         };
         write_response(writer, &response)?;
     }
+    server.bridge.disconnect();
     Ok(())
 }
 

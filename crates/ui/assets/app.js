@@ -10,6 +10,7 @@ const state = {
   orientation: "portrait",
   viewportFit: false,
   editMode: true,
+  editorBound: false,
   display: null,
   displayKey: null,
   insTab: "text",
@@ -24,6 +25,7 @@ const state = {
   pollTimer: null,
   realtime: null,
   realtimeConnected: false,
+  presenceVersion: 0,
   realtimeReconnectTimer: null,
   realtimeBackoff: 250,
   metaRefreshTimer: null,
@@ -477,7 +479,7 @@ async function boot() {
       return;
     }
 
-    if (!editing() || state.meta.read_only) return;
+    if (!editing()) return;
 
     if (key === "n") {
       event.preventDefault();
@@ -602,11 +604,14 @@ async function boot() {
       (hasTauri() ? "(chosen on the first export)" : "(downloaded on export)");
   }
   updateAgentConnection();
-  if (!state.meta.read_only) bindEditor();
+  if (state.meta.editor && !state.editorBound) {
+    bindEditor();
+    state.editorBound = true;
+  }
 
   $("page-image").addEventListener("load", () => {
     fitPage();
-    if (!state.meta.read_only) renderOverlays();
+    if (editing()) renderOverlays();
   });
 
   if (state.meta.editor && readInspectorOpen()) toggleSidebar(true);
@@ -647,22 +652,63 @@ function renderPresence(presence) {
   const chip = $("presence-chip");
   const text = $("presence-text");
   if (!chip || !text) return;
+  chip.classList.remove("idle", "working", "error", "same-page");
   const agent = presence && presence.agent;
-  const agentPage = agent && agent.page;
-  const loaded =
-    Number.isInteger(agentPage) &&
-    state.meta?.pages?.some((page) => page.page === agentPage);
-  if (!loaded) {
+  if (!agent || agent.connected === false) {
     chip.hidden = true;
     chip.onclick = null;
+    chip.removeAttribute("data-status");
+    chip.dataset.jump = "false";
     return;
   }
-  text.textContent = `Agent · p. ${agentPage + 1}`;
+  const status = ["idle", "working", "error"].includes(agent.status)
+    ? agent.status
+    : "idle";
+  const agentPage = Number.isInteger(agent.page) ? agent.page : null;
+  const loaded =
+    agentPage !== null &&
+    state.meta?.pages?.some((page) => page.page === agentPage);
+  const samePage = loaded && state.current === agentPage;
+  let label = agentPage === null ? "Agent · connected" : `Agent · p. ${agentPage + 1}`;
+  if (samePage) label += " · same page";
+  text.textContent = label;
+  chip.dataset.status = status;
+  chip.classList.add(status);
+  if (samePage) chip.classList.add("same-page");
+  const statusTitle =
+    status === "working"
+      ? "Agent is making changes"
+      : status === "error"
+        ? "Agent reported an error"
+        : "Agent is idle";
+  chip.dataset.jump = String(loaded && !samePage);
+  chip.title = loaded
+    ? samePage
+      ? `${statusTitle} · You and the agent are on the same page`
+      : `${statusTitle} · Jump to the agent's page`
+    : `${statusTitle} · Agent connected`;
+  chip.setAttribute("aria-label", chip.title);
   chip.hidden = false;
-  chip.title = "Jump to the agent's page";
-  chip.onclick = () => {
-    if (state.current !== agentPage) selectPage(agentPage);
-  };
+  chip.onclick =
+    loaded && !samePage
+      ? () => {
+          if (state.current !== agentPage) selectPage(agentPage);
+        }
+      : null;
+}
+
+function adoptMeta(meta, presenceVersion) {
+  if (
+    presenceVersion !== undefined &&
+    presenceVersion !== state.presenceVersion &&
+    state.meta?.presence
+  ) {
+    meta.presence = state.meta.presence;
+  }
+  state.meta = meta;
+  renderProgress(meta.progress);
+  renderPresence(meta.presence);
+  updateAgentConnection();
 }
 
 function updateAgentConnection() {
@@ -716,11 +762,9 @@ async function pollSession() {
   state.pollInFlight = true;
   try {
     const previous = state.meta;
+    const presenceVersion = state.presenceVersion;
     const meta = await api("GET", "/api/meta");
-    state.meta = meta;
-    renderProgress(meta.progress);
-    renderPresence(meta.presence);
-    updateAgentConnection();
+    adoptMeta(meta, presenceVersion);
     if (meta.progress?.state === "detecting") {
       const before = previous.pages.find((page) => page.page === state.current);
       const after = meta.pages.find((page) => page.page === state.current);
@@ -872,11 +916,9 @@ function scheduleMetaRefresh() {
 
 async function refreshMeta() {
   const previous = state.meta;
+  const presenceVersion = state.presenceVersion;
   const meta = await api("GET", "/api/meta");
-  state.meta = meta;
-  renderProgress(meta.progress);
-  renderPresence(meta.presence);
-  updateAgentConnection();
+  adoptMeta(meta, presenceVersion);
   if (meta.settings) {
     if (isSettingsFieldActive()) {
       state.pendingSettingsRefresh = true;
@@ -966,11 +1008,9 @@ function connectRealtime() {
 
 async function resyncRealtime() {
   const previous = state.meta;
+  const presenceVersion = state.presenceVersion;
   const meta = await api("GET", "/api/meta");
-  state.meta = meta;
-  renderProgress(meta.progress);
-  renderPresence(meta.presence);
-  updateAgentConnection();
+  adoptMeta(meta, presenceVersion);
   if (meta.settings) {
     if (isSettingsFieldActive()) state.pendingSettingsRefresh = true;
     else fillSettings(meta.settings);
@@ -1017,6 +1057,7 @@ async function handleRealtimeEvent(event) {
       return;
     }
     case "presence-changed": {
+      state.presenceVersion += 1;
       if (state.meta) state.meta.presence = event.presence;
       renderPresence(event.presence);
       return;
@@ -1155,13 +1196,12 @@ function showTab(name) {
 }
 
 function editing() {
-  return Boolean(state.meta?.editor) && !state.meta?.read_only;
+  return Boolean(state.meta?.editor) && state.editMode && !state.meta?.read_only;
 }
 
 function applyMode(edit, push, persist = true) {
   if (!state.meta?.editor) return;
   state.editMode = edit;
-  state.meta.read_only = !edit;
   state.modePath = edit ? "/" : "/edit";
   const label = edit ? "Preview" : "Edit";
   const icon = edit ? EYE_ICON : PENCIL_ICON;
@@ -1597,10 +1637,11 @@ async function selectPage(index) {
 
     state.current = index;
     state.selectedId = null;
+    renderPresence(state.meta.presence);
     reportPresence(index);
     updateUrl();
     syncModeLinks();
-    if (!state.meta.read_only && editing() && entry.findings > 0 && entry.review === "pending") {
+    if (editing() && entry.findings > 0 && entry.review === "pending") {
       await setReviewStatus(index, "visited", true);
     }
     $("page-input").value = index + 1;
@@ -1619,7 +1660,7 @@ async function selectPage(index) {
     image.src = await assetUrl(`/pdf/${index}.png`);
     if (image.complete) {
       fitPage();
-      if (!state.meta.read_only) renderOverlays();
+      if (editing()) renderOverlays();
     }
 
     renderPreview();
@@ -2215,7 +2256,7 @@ function styleBox(element, rect) {
 }
 
 function renderOverlays() {
-  if (!state.page || state.meta.read_only) return;
+  if (!state.page || !editing()) return;
   const overlay = $("overlay");
   overlay.innerHTML = "";
 
@@ -2379,7 +2420,7 @@ function startRotate(event, region, element) {
 
 /// Text mode: drag a box and ask the server to recover what is written there.
 function startTextBox(event) {
-  if (!state.page || state.meta.read_only) return;
+  if (!state.page || !editing()) return;
   const start = point(event);
   event.preventDefault();
   event.stopPropagation();
@@ -2680,7 +2721,7 @@ function renderText() {
     const value = document.createElement("div");
     value.className = "text-value";
     value.textContent = block.text;
-    if (!state.meta.read_only) {
+    if (editing()) {
       value.contentEditable = "true";
       value.spellcheck = false;
       value.dataset.index = index;
@@ -2698,7 +2739,7 @@ function renderText() {
     row.append(kind, value);
     row.addEventListener("mouseenter", () => setHovered(index));
     row.addEventListener("mouseleave", () => setHovered(null));
-    if (!state.meta.read_only) {
+    if (editing()) {
       row.addEventListener("click", () => selectText(block.id));
     }
     attachFlowHandle(row, kind);
@@ -2722,14 +2763,14 @@ function renderText() {
     row.append(kind);
     row.addEventListener("mouseenter", () => setHoveredRegion(region.id, true));
     row.addEventListener("mouseleave", () => setHoveredRegion(region.id, false));
-    if (!state.meta.read_only) {
+    if (editing()) {
       row.addEventListener("click", () => selectRegion(region.id));
     }
     attachFlowHandle(row, kind);
     return row;
   };
 
-  if (!state.meta.read_only) {
+  if (editing()) {
     const hint = document.createElement("p");
     hint.className = "hint";
     hint.textContent =
@@ -2847,7 +2888,7 @@ function applyRowStacking() {
 }
 
 function attachFlowHandle(row, handle) {
-  if (state.meta.read_only) return;
+  if (!editing()) return;
   handle.addEventListener("pointerdown", (event) => startFlowRowDrag(event, row));
 }
 
@@ -2952,7 +2993,7 @@ function flowRowColor(kind, id) {
 let flowDrag = null;
 
 function startFlowRowDrag(event, row) {
-  if (event.button !== 0 || state.meta.read_only || flowDrag) return;
+  if (event.button !== 0 || !editing() || flowDrag) return;
   event.preventDefault();
   const origin = { x: event.clientX, y: event.clientY };
   let moved = false;
@@ -3105,7 +3146,7 @@ function setHoveredRegion(id, on) {
 }
 
 function selectRegionFromPreview(id) {
-  if (state.meta.read_only) return;
+  if (!editing()) return;
   state.selectedId = id;
   state.selectedText = null;
   renderOverlays();
@@ -3338,7 +3379,7 @@ function wirePreviewFlowDrag(doc) {
 }
 
 function focusBlock(index) {
-  if (state.meta.read_only || !state.page?.text[index]) return;
+  if (!editing() || !state.page?.text[index]) return;
   toggleSidebar(true);
   showTab("text");
   selectText(state.page.text[index].id);
@@ -3479,7 +3520,7 @@ function sameSettings(left, right) {
 }
 
 function updateSettingsButtons() {
-  if (state.meta.read_only) return;
+  if (!editing()) return;
   const current = settingsFromForm();
   $("save-settings").disabled = sameSettings(current, state.meta.settings);
   $("save-defaults").disabled = sameSettings(

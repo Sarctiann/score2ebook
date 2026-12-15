@@ -111,6 +111,12 @@ pub fn live_sessions_at(dir: &Path) -> Vec<SessionEntry> {
     sessions.into_iter().map(|(_, session)| session).collect()
 }
 
+/// Whether a process with this pid is still alive. Used to prune stale
+/// presence entries left by a crashed client on Unix.
+pub fn process_alive(pid: u32) -> bool {
+    pid_alive(pid)
+}
+
 pub fn is_live(entry: &SessionEntry) -> bool {
     if !pid_alive(entry.pid) {
         return false;

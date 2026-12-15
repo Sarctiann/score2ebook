@@ -88,7 +88,7 @@ impl ChangeLog {
 }
 
 /// Builds the journal entry for a successful mutating request.
-pub fn summarize(method: &str, path: &str, body: &[u8]) -> Option<ChangeSpec> {
+pub fn summarize(method: &str, path: &str, _body: &[u8]) -> Option<ChangeSpec> {
     if method.eq_ignore_ascii_case("GET") {
         return None;
     }
@@ -117,28 +117,6 @@ pub fn summarize(method: &str, path: &str, body: &[u8]) -> Option<ChangeSpec> {
         });
     }
     match path {
-        "/api/presence" => {
-            let value: Option<serde_json::Value> = serde_json::from_slice(body).ok();
-            let client = value
-                .as_ref()
-                .and_then(|value| value.get("client"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("client");
-            let page = value
-                .as_ref()
-                .and_then(|value| value.get("page"))
-                .and_then(serde_json::Value::as_u64)
-                .and_then(|page| u32::try_from(page).ok());
-            let summary = match page {
-                Some(page) => format!("presence updated for {client} (page index {page})"),
-                None => format!("presence updated for {client}"),
-            };
-            Some(ChangeSpec {
-                kind: "presence",
-                page,
-                summary,
-            })
-        }
         "/api/review/resolve" => Some(ChangeSpec {
             kind: "review.resolve",
             page: None,
@@ -153,11 +131,6 @@ pub fn summarize(method: &str, path: &str, body: &[u8]) -> Option<ChangeSpec> {
             kind: "settings.save",
             page: None,
             summary: "default settings saved".to_owned(),
-        }),
-        "/api/ui" => Some(ChangeSpec {
-            kind: "ui",
-            page: None,
-            summary: "view state changed".to_owned(),
         }),
         "/api/save" => Some(ChangeSpec {
             kind: "save",
@@ -306,7 +279,6 @@ mod tests {
             ("POST", "/api/review/resolve", &[], None, "review.resolve", "review queue resolved"),
             ("PUT", "/api/settings", &[], None, "settings.set", "settings changed"),
             ("POST", "/api/settings/save", &[], None, "settings.save", "default settings saved"),
-            ("PUT", "/api/ui", &[], None, "ui", "view state changed"),
             ("POST", "/api/save", &[], None, "save", "project saved"),
             ("POST", "/api/export", &[], None, "export", "output exported"),
             ("POST", "/api/detect", &[], None, "detect", "re-detection started"),
@@ -319,16 +291,8 @@ mod tests {
             assert_eq!(spec.summary, *summary);
         }
 
-        let presence = br#"{"client":"user","page":4}"#;
-        let spec = summarize("PUT", "/api/presence", presence).unwrap();
-        assert_eq!(spec.kind, "presence");
-        assert_eq!(spec.page, Some(4));
-        assert_eq!(spec.summary, "presence updated for user (page index 4)");
-
-        let spec = summarize("PUT", "/api/presence", b"not json").unwrap();
-        assert_eq!(spec.kind, "presence");
-        assert!(spec.summary.starts_with("presence updated for "));
-
+        assert!(summarize("PUT", "/api/presence", br#"{"client":"user","page":4}"#).is_none());
+        assert!(summarize("PUT", "/api/ui", b"{}").is_none());
         assert!(summarize("GET", "/api/page/3/text", &[]).is_none());
         assert!(summarize("POST", "/api/unknown", &[]).is_none());
     }
