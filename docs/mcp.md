@@ -53,6 +53,35 @@ server name (for example `s2e_connect` in OpenCode).
 Page tools report agent presence before editing, and all changes go through the
 live session's normal API (including its autosave and realtime updates).
 
+### Change notices before tool calls
+
+The live session keeps a small journal of successful edits, review changes,
+presence updates, settings/UI changes, saves, exports and detection requests,
+each with a short summary (for example `page index 12: text edited`). Requests
+are attributed through the optional `X-S2E-Client` header: the browser app sends
+`user`, each MCP bridge uses `mcp-<pid>`, and `s2e api` uses `api`.
+
+`GET /api/changes?since=<seq>` returns entries newer than `seq`, excluding the
+caller's own client, plus `latest` and `truncated` (true after the bounded
+256-entry journal drops older entries). A query without `since` returns the
+current `latest` with no entries.
+
+`connect` initializes the MCP cursor to the session's current `latest`. Before
+every connected tool call (`get_meta`, `get_page`, mutations, `save`, `export`,
+etc.), the bridge checks the journal. If a user or another client changed the
+session, the tool does **not** execute and returns a short notice instead:
+
+```text
+Something changed in the s2e session:
+- page index 12: text edited
+- project saved
+Re-read the affected state before retrying your tool call.
+```
+
+The cursor advances with the notice; re-read the affected state and retry the
+tool call. Changes made by the same MCP bridge are not announced back to it.
+`sessions_list` and `connect` do not perform this pre-check.
+
 The server also exposes:
 
 - the `connect` prompt, which OpenCode turns into `/s2e:connect <port>` (server
@@ -208,6 +237,9 @@ to stderr.
 - **Connection or edit errors:** tool errors include the HTTP status and the
   live session's message. If a port is dead or belongs to a non-editable
   session, `connect` reports it without attaching.
+- **A tool returned “Something changed” instead of its normal result:** the
+  agent or user changed the live session since your last call. Re-read meta or
+  the affected page, account for the change, and call the tool again.
 - **MCP skills do not appear:** your client may not implement the
   `io.modelcontextprotocol/skills` extension yet. Use the fallback
   `s2e --get-skills` installer and reload the client's skills.

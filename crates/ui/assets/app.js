@@ -76,9 +76,11 @@ async function api(method, url, body) {
   const mutating = method !== "GET";
   if (mutating) state.mutating += 1;
   try {
+    const headers = { "X-S2E-Client": "user" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(url, {
       method,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {

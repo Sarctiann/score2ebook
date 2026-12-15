@@ -268,3 +268,10 @@ fn the_inspector_offers_copyable_connect_command_and_mcp_docs_link() {
     assert!(js.contains("navigator.clipboard"));
     assert!(js.contains("agent-connect-command"));
 }
+
+#[test]
+fn the_browser_api_helper_identifies_as_user() {
+    let (_fixture, mut preview) = preview();
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    assert!(js.contains("\"X-S2E-Client\": \"user\""));
+}

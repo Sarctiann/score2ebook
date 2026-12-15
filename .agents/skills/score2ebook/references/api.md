@@ -89,6 +89,7 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/meta` | Pages, settings, paths, progress, unresolved count. |
+| `GET` | `/api/changes?since=<seq>` | Ordered journal of successful mutations after `seq`, excluding the caller's `X-S2E-Client`. |
 | `GET` | `/api/page/{index}` | Full page model and resolved flow. |
 | `GET` | `/api/page/{index}/preview` | Rendered page preview HTML. |
 | `GET` | `/pdf/{index}.png` | Page image as PNG. |
@@ -189,6 +190,29 @@ References must be unique and must name existing blocks or regions.
 ```
 
 Export reports `unresolved` but does not block on pending pages.
+
+## Live change journal
+
+Successful mutating requests append a short entry to an in-memory bounded log
+(256 entries). Each entry has `seq`, `at`, `client`, `kind`, `page` (zero-based
+or `null`) and `summary`, for example:
+
+```json
+{"seq": 4, "at": 1797359999999, "client": "user", "kind": "page.text", "page": 12, "summary": "page index 12: text edited"}
+```
+
+Requests may carry `X-S2E-Client` (`user` for the browser, `api` for `s2e api`,
+or an agent-specific id). `GET /api/changes?since=<seq>` returns:
+
+```json
+{"latest": 4, "truncated": false, "changes": [ /* entries with seq > since from other clients */ ]}
+```
+
+Omit `since` to get only `latest` (used to initialize an agent cursor). Invalid
+`since` returns `400`. `truncated: true` means older entries were evicted before
+`since`. The MCP bridge checks this route before every connected tool call and
+returns a notice without executing if unseen external changes exist; it
+excludes its own `mcp-<pid>` client so its edits are not re-announced.
 
 ## Presence
 

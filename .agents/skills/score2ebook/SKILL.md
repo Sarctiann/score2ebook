@@ -54,6 +54,11 @@ user who may navigate and edit pages.
    where the human is reviewing.
 4. **Inspect metadata.** Request `GET /api/meta`; verify `ok`, `status`, loaded
    pages, settings, and any detection failure.
+   When sharing the session with the user or another client, check for unseen
+   changes before acting: MCP tools do this automatically and may return a
+   short change notice instead of executing; raw HTTP/JSONL clients can send
+   `X-S2E-Client` and query `GET /api/changes?since=<seq>`. On a notice,
+   re-read the affected state and retry the action.
 5. **Inspect the page.** Request `GET /api/page/{index}` before editing. Verify
    the page exists and use the IDs and order returned by the API.
 6. **Inspect review state.** Request `GET /api/review` when findings may affect

@@ -76,6 +76,12 @@ Both sides share one live document, undo history, settings, save and export.
 The user can edit pages while the agent is working, and the browser refreshes
 the current page when the agent changes it.
 
+- Before acting, check for unseen changes from the user or other clients. MCP
+  tools do this automatically and may return a short change notice instead of
+  executing; re-read the affected state and retry after acting on it. Raw
+  JSONL/HTTP clients can send `X-S2E-Client` and query
+  `GET /api/changes?since=<seq>`; the journal summaries name the page or global
+  change.
 - Re-read `GET /api/page/{index}` and `GET /api/meta` immediately before every
   mutation. The browser edits happen in the same state; a stale page payload
   (text array, regions array, flow) overwrites the current state because the
