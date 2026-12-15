@@ -40,6 +40,7 @@ use std::io::Write;
 #[cfg(not(target_arch = "wasm32"))]
 use std::net::{SocketAddr, TcpListener};
 
+use crate::changes::{self, ChangeLog};
 use crate::presets_json;
 use crate::response::Response;
 use crate::progress::{Detection, State};
@@ -137,6 +138,8 @@ pub struct Editor {
     presence: HashMap<String, u32>,
     /// Realtime notifications produced by successful mutations; drained by the server loop.
     events: Vec<serde_json::Value>,
+    /// Ordered journal of successful mutations for agents and other clients.
+    changes: ChangeLog,
 }
 
 /// Where a project and its preferences are stored. The desktop app writes
@@ -197,6 +200,7 @@ impl Editor {
             source_bytes: Vec::new(),
             presence: HashMap::new(),
             events: Vec::new(),
+            changes: ChangeLog::default(),
         }
     }
 
@@ -349,12 +353,32 @@ impl Editor {
     }
 
     pub fn respond(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
-        let response = self.respond_inner(method, request_path, body);
+        self.respond_as(method, request_path, body, None)
+    }
+
+    pub fn respond_as(
+        &mut self,
+        method: &str,
+        request_path: &str,
+        body: &[u8],
+        client: Option<&str>,
+    ) -> Response {
+        let client = client
+            .map(str::trim)
+            .filter(|client| !client.is_empty())
+            .unwrap_or("local");
+        let response = self.respond_inner(method, request_path, body, client);
         let path = request_path
             .split(['?', '#'])
             .next()
             .unwrap_or(request_path);
         self.queue_response_events(method, path, response.status);
+        if method != "GET" && (200..300).contains(&response.status) {
+            if let Some(spec) = changes::summarize(method, path, body) {
+                self.changes
+                    .record(score2ebook_core::sessions::now_ms(), client, spec);
+            }
+        }
         response
     }
 
@@ -409,7 +433,13 @@ impl Editor {
         }
     }
 
-    fn respond_inner(&mut self, method: &str, request_path: &str, body: &[u8]) -> Response {
+    fn respond_inner(
+        &mut self,
+        method: &str,
+        request_path: &str,
+        body: &[u8],
+        client: &str,
+    ) -> Response {
         self.drain_detection();
         let path = request_path
             .split(['?', '#'])
@@ -426,6 +456,16 @@ impl Editor {
             }
             if let Some(query) = request_path.strip_prefix("/api/display?") {
                 return Response::json(crate::display::lookup(query));
+            }
+            if path == "/api/changes" {
+                let since = match parse_changes_since(request_path) {
+                    Ok(since) => since,
+                    Err(()) => return Response::text(400, "invalid since"),
+                };
+                let query = self.changes.query(since, Some(client));
+                return Response::json(
+                    serde_json::to_value(query).unwrap_or_else(|_| json!({})),
+                );
             }
         }
 
@@ -1878,6 +1918,18 @@ impl PageRoute {
             _ => None,
         }
     }
+}
+
+fn parse_changes_since(request_path: &str) -> Result<Option<u64>, ()> {
+    let Some((_, query)) = request_path.split_once('?') else {
+        return Ok(None);
+    };
+    for pair in query.split('&') {
+        if let Some(value) = pair.strip_prefix("since=") {
+            return value.parse::<u64>().map(Some).map_err(|_| ());
+        }
+    }
+    Ok(None)
 }
 
 /// BCP-47 in the shape the EPUB schema accepts: a two or three letter lowercase

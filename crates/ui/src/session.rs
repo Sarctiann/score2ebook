@@ -225,8 +225,8 @@ impl Session {
             _downloads,
         } = self;
         let broadcaster = server.broadcaster();
-        let result = server.run(|method, path, body| {
-            let response = editor.respond(method, path, body);
+        let result = server.run(|method, path, body, client| {
+            let response = editor.respond_as(method, path, body, client);
             for event in editor.take_events() {
                 broadcaster.broadcast_json(&event);
             }

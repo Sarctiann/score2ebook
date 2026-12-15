@@ -283,7 +283,7 @@ fn request_body(body: Option<Value>) -> Result<Vec<u8>> {
 
 fn execute(editor: &mut Editor, request: ApiRequest) -> Result<ApiResponse> {
     let body = request_body(request.body)?;
-    let response = editor.respond(&request.method, &request.path, &body);
+    let response = editor.respond_as(&request.method, &request.path, &body, Some("api"));
     Ok(encode_response(Some(request.id), response))
 }
 

@@ -2,6 +2,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ws;
+pub mod changes;
 pub mod display;
 pub mod editor;
 pub mod progress;

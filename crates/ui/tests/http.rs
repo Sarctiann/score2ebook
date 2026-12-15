@@ -38,7 +38,7 @@ fn a_slow_connection_does_not_block_another_client() {
     let client = server.client();
     let shutdown = server.shutdown_handle();
     let handle = std::thread::spawn(move || {
-        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+        server.run(|_, _, _, _| Response::json(serde_json::json!({ "ok": true })))
     });
 
     let mut slow = TcpStream::connect(addr).unwrap();
@@ -68,7 +68,7 @@ fn client_and_http_share_one_handler_state() {
     let shutdown = server.shutdown_handle();
     let handle = std::thread::spawn(move || {
         let mut count = 0;
-        server.run(move |_, _, _| {
+        server.run(move |_, _, _, _| {
             count += 1;
             Response::json(serde_json::json!({ "count": count }))
         })
@@ -91,7 +91,7 @@ fn shutdown_stops_the_owner_loop() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let server = http::Server::start(listener).unwrap();
     let shutdown = server.shutdown_handle();
-    let handle = std::thread::spawn(move || server.run(|_, _, _| Response::text(200, "ok")));
+    let handle = std::thread::spawn(move || server.run(|_, _, _, _| Response::text(200, "ok")));
     shutdown.shutdown();
     handle.join().unwrap().unwrap();
 }
@@ -155,7 +155,7 @@ fn websocket_upgrade_returns_101_and_hello() {
     let server = http::Server::start(listener).unwrap();
     let shutdown = server.shutdown_handle();
     let handle = std::thread::spawn(move || {
-        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+        server.run(|_, _, _, _| Response::json(serde_json::json!({ "ok": true })))
     });
 
     let (mut stream, head) = websocket_connect(addr, "/ws");
@@ -181,7 +181,7 @@ fn non_upgrade_ws_request_still_uses_http_handler() {
     let server = http::Server::start(listener).unwrap();
     let shutdown = server.shutdown_handle();
     let handle = std::thread::spawn(move || {
-        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+        server.run(|_, _, _, _| Response::json(serde_json::json!({ "ok": true })))
     });
 
     let (status, body) = raw_get(addr, "/ws");
@@ -200,7 +200,7 @@ fn broadcaster_reaches_upgraded_websocket_client() {
     let broadcaster = server.broadcaster();
     let shutdown = server.shutdown_handle();
     let handle = std::thread::spawn(move || {
-        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+        server.run(|_, _, _, _| Response::json(serde_json::json!({ "ok": true })))
     });
 
     let (mut stream, _) = websocket_connect(addr, "/ws");
@@ -229,7 +229,7 @@ fn a_stalled_websocket_client_does_not_block_http_requests() {
     let broadcaster = server.broadcaster();
     let shutdown = server.shutdown_handle();
     let handle = std::thread::spawn(move || {
-        server.run(|_, _, _| Response::json(serde_json::json!({ "ok": true })))
+        server.run(|_, _, _, _| Response::json(serde_json::json!({ "ok": true })))
     });
 
     let (stream, _) = websocket_connect(addr, "/ws");
@@ -244,6 +244,53 @@ fn a_stalled_websocket_client_does_not_block_http_requests() {
     assert_eq!(body, br#"{"ok":true}"#);
 
     drop(stream);
+    shutdown.shutdown();
+    handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn server_passes_the_client_header_to_the_handler() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = http::Server::start(listener).unwrap();
+    let shutdown = server.shutdown_handle();
+    let handle = std::thread::spawn(move || {
+        server.run(|_, _, _, client| {
+            Response::json(serde_json::json!({ "client": client }))
+        })
+    });
+
+    let mut stream = TcpStream::connect(addr).unwrap();
+    write!(
+        stream,
+        "GET /api/client HTTP/1.1\r\nHost: {addr}\r\nX-S2E-Client: user\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let body = response.split_once("\r\n\r\n").unwrap().1;
+    let value: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(value["client"], "user");
+
+    shutdown.shutdown();
+    handle.join().unwrap().unwrap();
+}
+
+#[test]
+fn in_process_client_identifies_as_api() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let server = http::Server::start(listener).unwrap();
+    let client = server.client();
+    let shutdown = server.shutdown_handle();
+    let handle = std::thread::spawn(move || {
+        server.run(|_, _, _, client| {
+            Response::json(serde_json::json!({ "client": client }))
+        })
+    });
+    let response = client.request("GET", "/api/meta", &[]).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(value["client"], "api");
+
     shutdown.shutdown();
     handle.join().unwrap().unwrap();
 }

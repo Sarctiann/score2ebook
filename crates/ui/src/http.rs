@@ -29,6 +29,7 @@ struct PendingRequest {
     method: String,
     path: String,
     body: Vec<u8>,
+    client: Option<String>,
     reply: Sender<Response>,
 }
 
@@ -46,6 +47,7 @@ impl Client {
                 method: method.to_owned(),
                 path: path.to_owned(),
                 body: body.to_vec(),
+                client: Some("api".to_owned()),
                 reply,
             }))
             .map_err(|_| anyhow!("the editor request loop stopped"))?;
@@ -107,7 +109,10 @@ impl Server {
         self.broadcaster.clone()
     }
 
-    pub fn run(self, mut handler: impl FnMut(&str, &str, &[u8]) -> Response) -> Result<()> {
+    pub fn run(
+        self,
+        mut handler: impl FnMut(&str, &str, &[u8], Option<&str>) -> Response,
+    ) -> Result<()> {
         let Server {
             events,
             client,
@@ -120,7 +125,12 @@ impl Server {
             match event {
                 Event::Shutdown => return Ok(()),
                 Event::Request(request) => {
-                    let response = handler(&request.method, &request.path, &request.body);
+                    let response = handler(
+                        &request.method,
+                        &request.path,
+                        &request.body,
+                        request.client.as_deref(),
+                    );
                     let _ = request.reply.send(response);
                 }
             }
@@ -167,12 +177,14 @@ fn handle_connection(
             return ws::handle_upgrade(stream, key, broadcaster.clone());
         }
     }
+    let client = header(&request.headers, "x-s2e-client").map(str::to_owned);
     let (reply, receiver) = mpsc::channel();
     if sender
         .send(Event::Request(PendingRequest {
             method: request.method,
             path: request.path,
             body: request.body,
+            client,
             reply,
         }))
         .is_err()
