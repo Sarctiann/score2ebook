@@ -17,6 +17,7 @@ anyhow = "1"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
 score2ebook-core = { path = "../crates/core" }
+score2ebook-mcp = { path = "../crates/mcp" }
 score2ebook-ui = { path = "../crates/ui" }
 tauri = { version = "2.13.0", features = [] }
 url = "2"

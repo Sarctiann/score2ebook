@@ -368,6 +368,11 @@ The portable agent instructions live in
 the complete protocol and route reference in
 [`references/api.md`](.agents/skills/score2ebook/references/api.md).
 
+For Model Context Protocol clients, `s2e mcp` (and the desktop app's `mcp`
+argument) attaches agents to live sessions, serves the `connect` prompt and
+exposes the portable skills over MCP. See [docs/mcp.md](docs/mcp.md) for client
+setup examples and the inspector's `/s2e:connect <port>` workflow.
+
 </details>
 
 <details>
@@ -450,7 +455,7 @@ Two artifacts share the same engine:
 
 - **`s2e` (CLI).** `cargo build --release -p s2e` writes
   `target/release/s2e`. `s2e --help` lists **convert**, **edit**, **gui**,
-  **bundle**, **preview** and **api**.
+  **bundle**, **preview**, **api** and **mcp**.
 - **`s2eUI` (desktop app).** `bunx tauri build` writes `s2eUI.app` under the
   Cargo target's `release/bundle/macos/`. `s2e gui [pdf] [out]` launches it;
   the launcher looks next to the CLI and in `/Applications`. The start screen
