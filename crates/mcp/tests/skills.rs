@@ -110,7 +110,10 @@ fn resources_list_and_read_return_embedded_bytes() {
         let text = content["text"].as_str().unwrap();
         assert_eq!(text.len() as u64, manifest[uri], "size mismatch for {uri}");
         if uri.ends_with("/SKILL.md") {
-            assert!(text.starts_with("---\n"), "{uri}");
+            assert!(
+                text.starts_with("---\n") || text.starts_with("---\r\n"),
+                "{uri}"
+            );
         }
     }
     let unknown = request(4, "resources/read", json!({"uri": "skill://nope/SKILL.md"}));
