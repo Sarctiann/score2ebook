@@ -242,3 +242,11 @@ fn the_shell_uses_websocket_events_with_safe_resync_and_reconnect() {
     assert!(js.contains("scheduleRealtimeReconnect"));
     assert!(js.contains("isLocalDraftActive"));
 }
+
+#[test]
+fn the_shell_guards_unsaved_settings_and_inflight_mutations_from_remote_meta_refresh() {
+    let (_fixture, mut preview) = preview();
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    assert!(js.contains("isSettingsFieldActive"));
+    assert!(js.contains("pendingSettingsRefresh = true"));
+}

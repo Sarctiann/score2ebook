@@ -533,10 +533,12 @@ async function boot() {
     input.addEventListener("input", updateSettingsButtons);
     input.addEventListener("change", updateSettingsButtons);
     input.addEventListener("blur", () => {
-      if (state.pendingSettingsRefresh) {
+      if (!state.pendingSettingsRefresh) return;
+      setTimeout(() => {
+        if (isSettingsFieldActive()) return;
         state.pendingSettingsRefresh = false;
         refreshMeta().catch((error) => setStatus(error.message, "error"));
-      }
+      }, 0);
     });
   });
   $("remote-notice-reload").addEventListener("mousedown", (event) => event.preventDefault());
@@ -708,16 +710,22 @@ async function pollSession() {
   }
 }
 
+function isSettingsFieldActive() {
+  const active = document.activeElement;
+  return Boolean(
+    active &&
+      active.closest?.("#settings") &&
+      ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)
+  );
+}
+
 function isLocalDraftActive() {
   const active = document.activeElement;
   if (!active) return false;
   if (active.closest?.(".text-value.editing") || active.isContentEditable && active.closest?.("#text")) {
     return true;
   }
-  if (active.closest?.("#settings") && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)) {
-    return true;
-  }
-  return false;
+  return isSettingsFieldActive();
 }
 
 function showRemoteNotice(page, revision) {
@@ -795,11 +803,22 @@ async function refreshMeta() {
   state.meta = meta;
   renderProgress(meta.progress);
   renderPresence(meta.presence);
-  if (meta.settings) fillSettings(meta.settings);
+  if (meta.settings) {
+    if (isSettingsFieldActive()) {
+      state.pendingSettingsRefresh = true;
+    } else {
+      fillSettings(meta.settings);
+    }
+  }
   const pageMeta = meta.pages?.find((page) => page.page === state.current);
   if (pageMeta && state.page && pageMeta.revision !== state.page.revision) {
-    if (isLocalDraftActive()) showRemoteNotice(state.current, pageMeta.revision);
-    else await refreshCurrentPage(false, pageMeta.revision);
+    if (state.mutating > 0) {
+      scheduleMetaRefresh();
+    } else if (isLocalDraftActive()) {
+      showRemoteNotice(state.current, pageMeta.revision);
+    } else {
+      await refreshCurrentPage(false, pageMeta.revision);
+    }
   }
   if (meta.unresolved !== previous?.unresolved) await loadReview();
 }
@@ -877,11 +896,14 @@ async function resyncRealtime() {
   state.meta = meta;
   renderProgress(meta.progress);
   renderPresence(meta.presence);
-  if (meta.settings) fillSettings(meta.settings);
+  if (meta.settings) {
+    if (isSettingsFieldActive()) state.pendingSettingsRefresh = true;
+    else fillSettings(meta.settings);
+  }
   if (editing()) await loadReview();
   if (state.current !== null && state.current !== undefined && state.page) {
     const pageMeta = meta.pages?.find((page) => page.page === state.current);
-    if (pageMeta && pageMeta.revision !== state.page.revision) {
+    if (pageMeta && pageMeta.revision !== state.page.revision && state.mutating === 0) {
       if (isLocalDraftActive()) showRemoteNotice(state.current, pageMeta.revision);
       else await refreshCurrentPage(false, pageMeta.revision);
     }
@@ -925,7 +947,7 @@ async function handleRealtimeEvent(event) {
       return;
     }
     case "settings-changed": {
-      if (isLocalDraftActive() && document.activeElement?.closest?.("#settings")) {
+      if (isSettingsFieldActive()) {
         state.pendingSettingsRefresh = true;
       } else {
         await refreshMeta();
