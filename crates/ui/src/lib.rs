@@ -22,6 +22,7 @@ use std::io::Write;
 #[cfg(not(target_arch = "wasm32"))]
 use std::net::{SocketAddr, TcpListener};
 
+#[cfg(not(target_arch = "wasm32"))]
 use anyhow::Result;
 use score2ebook_core::epub::{chapter_xhtml, EpubBook};
 use score2ebook_core::model::{Document, PageKind};

@@ -98,6 +98,29 @@ fn duplicate_coverage(a: Rect, b: Rect) -> f32 {
     (width * height) / smaller
 }
 
+fn journal_now_ms() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        score2ebook_core::sessions::now_ms()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::now() as u64
+    }
+}
+
+fn owner_process_alive(pid: u32) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        score2ebook_core::sessions::process_alive(pid)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = pid;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AgentStatus {
     Idle,
@@ -410,8 +433,7 @@ impl Editor {
         self.queue_response_events(method, path, response.status);
         if method != "GET" && (200..300).contains(&response.status) {
             if let Some(spec) = changes::summarize(method, path, body) {
-                self.changes
-                    .record(score2ebook_core::sessions::now_ms(), client, spec);
+                self.changes.record(journal_now_ms(), client, spec);
             }
         }
         response
@@ -658,7 +680,7 @@ impl Editor {
         let agent = self.agent.and_then(|agent| {
             if agent
                 .owner_pid
-                .is_some_and(|pid| !score2ebook_core::sessions::process_alive(pid))
+                .is_some_and(|pid| !owner_process_alive(pid))
             {
                 return None;
             }

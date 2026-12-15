@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 
+#[cfg(not(target_arch = "wasm32"))]
 use anyhow::Result;
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context;
@@ -19,6 +20,7 @@ use crate::model::Rect;
 use crate::pdf::Word;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::pdf::Gray8;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::raster::Raster;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::render::encode_png;
