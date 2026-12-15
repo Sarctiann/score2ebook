@@ -643,10 +643,16 @@ fn a_bundle_rejects_a_page_selection() {
     let bundle = dir.path().join("book.S2E");
     write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();
 
+    let config = dir.path().join("config");
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_s2e"))
         .args(["edit", bundle.to_str().unwrap(), "--pages", "1-2"])
+        .env("SCORE2EBOOK_CONFIG_DIR", &config)
         .output()
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--pages"));
+    assert!(
+        !config.join("recent.json").exists(),
+        "a failed edit must not insert the source into the recent list"
+    );
 }

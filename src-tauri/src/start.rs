@@ -64,12 +64,7 @@ pub fn pick_output(default: Option<String>) -> Option<String> {
 pub fn spawn_session(request: SessionRequest) -> Receiver<Result<u16>> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut recent = score2ebook_core::recent::load();
-        recent.remember(&request.source);
-        if let Some(parent) = request.source.parent() {
-            recent.remember_dir(parent);
-        }
-        let _ = recent.save();
+        let source = request.source.clone();
         let session =
             match Session::open_with_recent(request, score2ebook_core::recent::state_path()) {
                 Ok(session) => session,
@@ -78,6 +73,12 @@ pub fn spawn_session(request: SessionRequest) -> Receiver<Result<u16>> {
                     return;
                 }
             };
+        let mut recent = score2ebook_core::recent::load();
+        recent.remember(&source);
+        if let Some(parent) = source.parent() {
+            recent.remember_dir(parent);
+        }
+        let _ = recent.save();
         let listener = match TcpListener::bind(("127.0.0.1", 0)) {
             Ok(listener) => listener,
             Err(error) => {

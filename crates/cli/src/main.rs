@@ -591,14 +591,8 @@ fn edit(
     };
 
     let output = Some(out.unwrap_or_else(|| pdf_path.with_extension("epub")));
-    let mut recent = score2ebook_core::recent::load();
-    recent.remember(&pdf_path);
-    if let Some(parent) = pdf_path.parent() {
-        recent.remember_dir(parent);
-    }
-    let _ = recent.save();
     let request = SessionRequest {
-        source: pdf_path,
+        source: pdf_path.clone(),
         pages,
         project,
         output,
@@ -611,6 +605,14 @@ fn edit(
     };
     let session =
         Session::open_with_recent(request, score2ebook_core::recent::state_path())?;
+    // Record the source only after the session opened, so a rejected request
+    // never leaves a temporary or broken path in the recent list.
+    let mut recent = score2ebook_core::recent::load();
+    recent.remember(&pdf_path);
+    if let Some(parent) = pdf_path.parent() {
+        recent.remember_dir(parent);
+    }
+    let _ = recent.save();
     session.serve(addr)
 }
 

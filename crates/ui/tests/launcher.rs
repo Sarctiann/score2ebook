@@ -242,3 +242,27 @@ fn opening_a_path_records_it_and_removes_it() {
         .iter()
         .any(|entry| entry["path"] == stored["path"]));
 }
+
+#[test]
+fn a_failed_native_open_does_not_enter_recent() {
+    let _serial = serial();
+    isolated_config();
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("broken.pdf");
+    std::fs::write(&bad, b"not a pdf").unwrap();
+    let mut launcher = Launcher::new(true);
+    let request = format!("/api/open-path?path={}&pages=", bad.to_str().unwrap());
+    let response = launcher.respond("POST", &request, &[]);
+    assert_eq!(response.status, 400);
+    let recent: serde_json::Value =
+        serde_json::from_slice(&launcher.respond("GET", "/api/recent", &[]).body).unwrap();
+    let key = score2ebook_core::recent::canonical_key(&bad);
+    assert!(
+        !recent
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["path"] == key),
+        "failed open polluted recent: {recent}"
+    );
+}

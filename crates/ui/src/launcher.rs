@@ -101,14 +101,6 @@ impl Launcher {
             return Response::text(400, "choose a PDF or a .S2E bundle");
         };
         let pages = query_param(request_path, "pages").filter(|pages| !pages.is_empty());
-        // Remember before opening: the session reads the saved page from this
-        // entry, and `remember` keeps it.
-        let mut state = score2ebook_core::recent::load();
-        state.remember(&source);
-        if let Some(parent) = source.parent() {
-            state.remember_dir(parent);
-        }
-        let _ = state.save();
         self.start(
             SessionRequest {
                 source,
@@ -194,14 +186,7 @@ impl Launcher {
         std::thread::spawn(move || {
             // Keep the uploaded file and its working copy alive for the session.
             let _work = work;
-            if track {
-                let mut state = score2ebook_core::recent::load();
-                state.remember(&request.source);
-                if let Some(parent) = request.source.parent() {
-                    state.remember_dir(parent);
-                }
-                let _ = state.save();
-            }
+            let source = request.source.clone();
             let session =
                 match Session::open_with_recent(request, score2ebook_core::recent::state_path()) {
                     Ok(session) => session,
@@ -210,6 +195,14 @@ impl Launcher {
                         return;
                     }
                 };
+            if track {
+                let mut state = score2ebook_core::recent::load();
+                state.remember(&source);
+                if let Some(parent) = source.parent() {
+                    state.remember_dir(parent);
+                }
+                let _ = state.save();
+            }
             let listener = match TcpListener::bind(("127.0.0.1", 0)) {
                 Ok(listener) => listener,
                 Err(error) => {

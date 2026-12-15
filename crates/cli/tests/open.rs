@@ -105,6 +105,9 @@ fn edit_session_is_listed_printed_and_pruned_after_kill() {
         &config,
     );
     assert!(line.starts_with("edit: http://127.0.0.1:"), "{line:?}");
+    let recent = std::fs::read_to_string(config.join("recent.json"))
+        .expect("a successful edit records the source");
+    assert!(recent.contains("book.S2E"), "{recent}");
     let port = port_of_url(line.trim_start_matches("edit: "));
 
     let printed = open_print_when_ready(&config).expect("open --print");
