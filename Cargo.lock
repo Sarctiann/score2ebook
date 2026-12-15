@@ -1856,7 +1856,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "s2e"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -1884,7 +1884,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-core"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "image",
@@ -1901,7 +1901,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-mcp"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "score2ebook-core",
@@ -1911,7 +1911,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-testkit"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "mupdf",
@@ -1921,7 +1921,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-ui"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -1938,7 +1938,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-web"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2551,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "flate2",

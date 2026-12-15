@@ -3232,7 +3232,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "s2e-app"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "rfd",
@@ -3318,7 +3318,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "score2ebook-core"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "image",
@@ -3333,7 +3333,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-mcp"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "score2ebook-core",
@@ -3343,7 +3343,7 @@ dependencies = [
 
 [[package]]
 name = "score2ebook-ui"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
