@@ -1,7 +1,10 @@
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 
-use serde_json::Value;
+use score2ebook_testkit::{build_fixture, FixtureKind};
+use serde_json::{json, Value};
 
 #[test]
 fn cli_mcp_serves_discover_over_stdio() {
@@ -39,4 +42,342 @@ fn help_lists_mcp_subcommand() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("mcp"), "{stdout}");
+}
+
+struct ApiSession {
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    stderr: BufReader<ChildStderr>,
+    stderr_lines: Vec<String>,
+    address: String,
+}
+
+impl ApiSession {
+    fn start(source: &Path, config: &Path) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_s2e"));
+        command
+            .args([
+                "api",
+                "--source",
+                source.to_str().unwrap(),
+                "--mode",
+                "jsonl",
+            ])
+            .env("SCORE2EBOOK_CONFIG_DIR", config)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stderr = BufReader::new(child.stderr.take().unwrap());
+        let mut session = Self {
+            child: Some(child),
+            stdin: Some(stdin),
+            stderr,
+            stderr_lines: Vec::new(),
+            address: String::new(),
+        };
+        session.address = session.wait_for_editor_address();
+        session
+    }
+
+    fn wait_for_editor_address(&mut self) -> String {
+        loop {
+            let mut line = String::new();
+            let read = self.stderr.read_line(&mut line).unwrap();
+            assert!(
+                read > 0,
+                "stderr ended before the editor URL: {:?}",
+                self.stderr_lines
+            );
+            self.stderr_lines.push(line.clone());
+            if let Some(url) = line.trim().strip_prefix("editor: ") {
+                let address = url
+                    .trim_start_matches("http://")
+                    .split('/')
+                    .next()
+                    .unwrap()
+                    .to_owned();
+                return address;
+            }
+        }
+    }
+
+    fn port(&self) -> u16 {
+        self.address.rsplit(':').next().unwrap().parse().unwrap()
+    }
+
+    fn finish(mut self) -> std::process::Output {
+        drop(self.stdin.take());
+        let mut child = self.child.take().unwrap();
+        let status = child.wait().unwrap();
+        let mut rest = Vec::new();
+        self.stderr.read_to_end(&mut rest).unwrap();
+        let mut stderr = self.stderr_lines.join("").into_bytes();
+        stderr.extend_from_slice(&rest);
+        std::process::Output {
+            status,
+            stdout: Vec::new(),
+            stderr,
+        }
+    }
+}
+
+impl Drop for ApiSession {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+struct McpProcess {
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    stdout: BufReader<ChildStdout>,
+    stderr: Option<std::process::ChildStderr>,
+    next_id: u64,
+}
+
+impl McpProcess {
+    fn start(config: &Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_s2e"))
+            .arg("mcp")
+            .env("SCORE2EBOOK_CONFIG_DIR", config)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let stderr = child.stderr.take();
+        Self {
+            child: Some(child),
+            stdin: Some(stdin),
+            stdout,
+            stderr,
+            next_id: 1,
+        }
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        let line = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        {
+            let stdin = self.stdin.as_mut().unwrap();
+            writeln!(stdin, "{line}").unwrap();
+            stdin.flush().unwrap();
+        }
+        let mut response_line = String::new();
+        let read = self.stdout.read_line(&mut response_line).unwrap();
+        assert!(read > 0, "mcp stdout closed before response to {method}");
+        let response: Value = serde_json::from_str(&response_line)
+            .unwrap_or_else(|error| panic!("non-protocol stdout line {response_line:?}: {error}"));
+        assert_eq!(response["jsonrpc"], "2.0");
+        assert_eq!(response["id"], id, "{response}");
+        response
+    }
+
+    fn tool_raw(&mut self, name: &str, arguments: Value) -> Value {
+        let response = self.request(
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        );
+        assert!(
+            response.get("error").is_none(),
+            "tool {name} protocol error: {response}"
+        );
+        response["result"].clone()
+    }
+
+    fn tool(&mut self, name: &str, arguments: Value) -> Value {
+        let result = self.tool_raw(name, arguments);
+        let text = result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("tool {name} returned no text: {result}"));
+        assert_ne!(result["isError"], true, "tool {name} failed: {text}");
+        serde_json::from_str(text)
+            .unwrap_or_else(|error| panic!("tool {name} returned non-JSON text {text:?}: {error}"))
+    }
+
+    fn finish(mut self) -> (std::process::ExitStatus, String, String) {
+        drop(self.stdin.take());
+        let mut rest = String::new();
+        self.stdout.read_to_string(&mut rest).unwrap();
+        let mut child = self.child.take().unwrap();
+        let status = child.wait().unwrap();
+        let mut stderr = String::new();
+        if let Some(mut pipe) = self.stderr.take() {
+            pipe.read_to_string(&mut stderr).unwrap();
+        }
+        (status, rest, stderr)
+    }
+}
+
+impl Drop for McpProcess {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn http_get(address: &str, path: &str) -> (u16, String) {
+    let mut stream = TcpStream::connect(address).unwrap();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let split = response.find("\r\n\r\n").expect("response headers");
+    let status = response[..split]
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .unwrap();
+    (status, response[split + 4..].to_owned())
+}
+
+fn fixture_pdf(kind: FixtureKind) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(kind);
+    let pdf = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf).unwrap();
+    (dir, pdf)
+}
+
+#[test]
+fn mcp_connects_to_live_session_and_exposes_editing_tools() {
+    let (dir, pdf) = fixture_pdf(FixtureKind::VectorDiagram);
+    let config = dir.path().join("config");
+    let bundle = dir.path().join("book.S2E");
+    let epub = dir.path().join("book.epub");
+
+    let save_body = json!({"bundle": bundle}).to_string();
+    let output = Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "api",
+            "--source",
+            pdf.to_str().unwrap(),
+            "--method",
+            "POST",
+            "--path",
+            "/api/save",
+            "--body",
+            &save_body,
+        ])
+        .env("SCORE2EBOOK_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "preparing bundle failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(bundle.is_file());
+
+    let api = ApiSession::start(&bundle, &config);
+    let port = api.port();
+    let address = api.address.clone();
+    let mut mcp = McpProcess::start(&config);
+
+    let sessions = mcp.tool("sessions_list", json!({}));
+    let entries = sessions["sessions"].as_array().unwrap();
+    let entry = entries
+        .iter()
+        .find(|entry| entry["port"] == port)
+        .unwrap_or_else(|| panic!("session {port} missing from {sessions}"));
+    assert_eq!(entry["kind"], "api");
+    assert!(entry["url"].as_str().unwrap().contains(&port.to_string()));
+    assert!(entry["source"]
+        .as_str()
+        .unwrap()
+        .ends_with("book.S2E"));
+    assert!(entry["started_at"].as_u64().is_some());
+
+    let summary = mcp.tool("connect", json!({"port": port}));
+    assert_eq!(summary["port"], port);
+    assert!(summary["pages"].as_u64().unwrap() >= 1);
+    assert!(summary["bundle"].as_str().unwrap().ends_with("book.S2E"));
+    assert!(summary["unresolved"].as_u64().is_some());
+    assert!(summary.get("progress").is_some());
+
+    let meta = mcp.tool("get_meta", json!({}));
+    let page_count = meta["pages"].as_array().unwrap().len();
+    assert_eq!(summary["pages"].as_u64().unwrap(), page_count as u64);
+
+    let page = mcp.tool("get_page", json!({"page": 0}));
+    assert_eq!(page["page"], 0);
+    let texts: Vec<String> = page["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(!texts.is_empty());
+    assert!(!texts[0].contains("Edited via MCP."));
+    let meta = mcp.tool("get_meta", json!({}));
+    assert_eq!(meta["presence"]["agent"]["page"], 0);
+
+    let mut edited = texts.clone();
+    edited[0].push_str(" Edited via MCP.");
+    let updated = mcp.tool("update_text", json!({"page": 0, "texts": edited}));
+    assert_eq!(updated["text"][0]["text"], edited[0].as_str());
+    let (status, body) = http_get(&address, "/api/page/0");
+    assert_eq!(status, 200);
+    let live: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(live["text"][0]["text"], edited[0].as_str());
+
+    let review = mcp.tool("get_review", json!({}));
+    assert!(review.is_array());
+    assert!(
+        review
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["page"] == 0 && !item["findings"].as_array().unwrap().is_empty()),
+        "fixture should have a finding: {review}"
+    );
+    let marked = mcp.tool("set_review", json!({"page": 0, "status": "resolved"}));
+    assert_eq!(marked["page"], 0);
+    assert_eq!(marked["status"], "resolved");
+    let resolved = mcp.tool("resolve_review", json!({}));
+    assert!(resolved.is_array());
+
+    let saved = mcp.tool("save", json!({}));
+    assert_eq!(saved["path"], bundle.to_string_lossy().as_ref());
+    let exported = mcp.tool("export", json!({"output": epub}));
+    assert_eq!(exported["output"], epub.to_string_lossy().as_ref());
+    assert!(epub.is_file());
+    assert!(std::fs::metadata(&epub).unwrap().len() > 0);
+
+    let dead_port = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        port
+    };
+    let failed = mcp.tool_raw("connect", json!({"port": dead_port}));
+    assert_eq!(failed["isError"], true, "{failed}");
+    let message = failed["content"][0]["text"].as_str().unwrap();
+    assert!(message.contains(&dead_port.to_string()), "{message}");
+    // A failed connect must not switch away from the active session.
+    let meta = mcp.tool("get_meta", json!({}));
+    assert_eq!(meta["pages"].as_array().unwrap().len(), page_count);
+
+    let (status, rest, stderr) = mcp.finish();
+    assert!(status.success(), "{status:?} stderr: {stderr}");
+    assert!(rest.is_empty(), "stray stdout after closing stdin: {rest:?}");
+    let _ = api.finish();
 }

@@ -4,9 +4,13 @@ use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
+mod bridge;
 mod skills;
+mod tools;
 
+use bridge::Bridge;
 use skills::SkillCatalog;
+use tools::CallOutcome;
 
 pub const PROTOCOL_VERSION: &str = "2026-07-28";
 pub const SERVER_NAME: &str = "s2e";
@@ -45,7 +49,7 @@ impl RpcError {
 
 #[derive(Default)]
 pub(crate) struct Server {
-    // Later tasks add the session bridge here.
+    bridge: Bridge,
 }
 
 impl Server {
@@ -80,6 +84,43 @@ impl Server {
                 }))
             }
             "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({
+                "resultType": "complete",
+                "ttlMs": 300_000,
+                "cacheScope": "public",
+                "tools": tools::tool_definitions()
+            })),
+            "tools/call" => {
+                let name = params
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| RpcError::invalid_params("missing string parameter: name"))?;
+                let empty = Value::Object(serde_json::Map::new());
+                let arguments = params
+                    .get("arguments")
+                    .filter(|value| !value.is_null())
+                    .unwrap_or(&empty);
+                if !arguments.is_object() {
+                    return Err(RpcError::invalid_params("tool arguments must be an object"));
+                }
+                let outcome = tools::call_tool(&mut self.bridge, name, arguments)?;
+                Ok(match outcome {
+                    CallOutcome::Success(value) => json!({
+                        "content": [{ "type": "text", "text": value.to_string() }]
+                    }),
+                    CallOutcome::ToolError(message) => json!({
+                        "content": [{ "type": "text", "text": message }],
+                        "isError": true
+                    }),
+                })
+            }
+            "prompts/list" => Ok(json!({
+                "resultType": "complete",
+                "ttlMs": 300_000,
+                "cacheScope": "public",
+                "prompts": [tools::connect_prompt()]
+            })),
+            "prompts/get" => tools::prompt_get(params),
             "skills/list" => {
                 let catalog = SkillCatalog::embedded().map_err(rpc_internal)?;
                 Ok(skills::list_response(&catalog))
