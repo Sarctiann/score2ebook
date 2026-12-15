@@ -228,3 +228,17 @@ fn the_shell_has_agent_presence_and_session_polling() {
     assert!(js.contains("function pollSession"));
     assert!(js.contains("presence.agent"));
 }
+
+#[test]
+fn the_shell_uses_websocket_events_with_safe_resync_and_reconnect() {
+    let (_fixture, mut preview) = preview();
+    let js = String::from_utf8_lossy(&preview.respond("/assets/app.js").body).into_owned();
+    assert!(js.contains("/ws"));
+    assert!(js.contains("new WebSocket"));
+    assert!(js.contains("page-changed"));
+    assert!(js.contains("review-changed"));
+    assert!(js.contains("presence-changed"));
+    assert!(js.contains("settings-changed"));
+    assert!(js.contains("scheduleRealtimeReconnect"));
+    assert!(js.contains("isLocalDraftActive"));
+}

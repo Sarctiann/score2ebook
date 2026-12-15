@@ -22,6 +22,15 @@ const state = {
   mutating: 0,
   pollInFlight: false,
   pollTimer: null,
+  realtime: null,
+  realtimeConnected: false,
+  realtimeReconnectTimer: null,
+  realtimeBackoff: 250,
+  metaRefreshTimer: null,
+  pendingRemotePage: null,
+  pendingSettingsRefresh: false,
+  discardingLocalDraft: false,
+  unloading: false,
 };
 
 let uiSaveRunning = false;
@@ -307,7 +316,9 @@ async function boot() {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       checkDisplay();
-      if (state.meta) pollSession();
+      if (!state.meta) return;
+      if (state.realtimeConnected) resyncRealtime().catch((error) => setStatus(error.message, "error"));
+      else pollSession();
     }
   });
 
@@ -337,6 +348,12 @@ async function boot() {
     queueUiSave();
   };
   window.addEventListener("beforeunload", (event) => {
+    state.unloading = true;
+    try {
+      state.realtime?.close();
+    } catch {
+      // already closed
+    }
     if (!state.dirty) return;
     event.preventDefault();
     event.returnValue = "";
@@ -515,7 +532,17 @@ async function boot() {
   document.querySelectorAll("#settings input, #settings select").forEach((input) => {
     input.addEventListener("input", updateSettingsButtons);
     input.addEventListener("change", updateSettingsButtons);
+    input.addEventListener("blur", () => {
+      if (state.pendingSettingsRefresh) {
+        state.pendingSettingsRefresh = false;
+        refreshMeta().catch((error) => setStatus(error.message, "error"));
+      }
+    });
   });
+  $("remote-notice-reload").addEventListener("mousedown", (event) => event.preventDefault());
+  $("remote-notice-dismiss").addEventListener("mousedown", (event) => event.preventDefault());
+  $("remote-notice-reload").onclick = () => reloadPendingRemotePage();
+  $("remote-notice-dismiss").onclick = () => clearRemoteNotice();
   if (state.meta.editor) {
     $("settings-path").textContent = state.meta.settings_path || "(unavailable)";
     $("project-path").textContent =
@@ -546,6 +573,7 @@ async function boot() {
       state.meta.pages[0].page;
     await selectPage(wanted);
   }
+  if (state.meta.editor) connectRealtime();
 }
 
 function renderProgress(progress) {
@@ -595,15 +623,17 @@ function reportPresence(page) {
 
 function startSessionPoll() {
   if (state.pollTimer) return;
-  scheduleSessionPoll(750);
+  scheduleSessionPoll();
 }
 
 function scheduleSessionPoll(delay) {
   if (state.pollTimer) clearTimeout(state.pollTimer);
+  const wait =
+    delay === undefined ? (state.realtimeConnected ? 5000 : 1000) : delay;
   state.pollTimer = setTimeout(() => {
     state.pollTimer = null;
     pollSession();
-  }, delay);
+  }, wait);
 }
 
 async function pollSession() {
@@ -656,7 +686,11 @@ async function pollSession() {
         pageMeta.revision !== localRevision &&
         state.mutating === 0
       ) {
-        await refreshCurrentPage();
+        if (isLocalDraftActive()) {
+          showRemoteNotice(state.current, pageMeta.revision);
+        } else {
+          await refreshCurrentPage();
+        }
       }
       const reviewChanged =
         meta.unresolved !== previous?.unresolved ||
@@ -670,22 +704,239 @@ async function pollSession() {
     setStatus(error.message, "error");
   } finally {
     state.pollInFlight = false;
-    if (!document.hidden) scheduleSessionPoll(750);
+    if (!document.hidden) scheduleSessionPoll();
   }
 }
 
-async function refreshCurrentPage() {
-  if (state.current === null || state.current === undefined) return;
+function isLocalDraftActive() {
+  const active = document.activeElement;
+  if (!active) return false;
+  if (active.closest?.(".text-value.editing") || active.isContentEditable && active.closest?.("#text")) {
+    return true;
+  }
+  if (active.closest?.("#settings") && ["INPUT", "SELECT", "TEXTAREA"].includes(active.tagName)) {
+    return true;
+  }
+  return false;
+}
+
+function showRemoteNotice(page, revision) {
+  state.pendingRemotePage = { page, revision };
+  const notice = $("remote-notice");
+  const text = $("remote-notice-text");
+  if (!notice || !text) return;
+  text.textContent = `Page ${page + 1} changed remotely`;
+  notice.hidden = false;
+}
+
+function clearRemoteNotice() {
+  state.pendingRemotePage = null;
+  const notice = $("remote-notice");
+  if (notice) notice.hidden = true;
+}
+
+async function reloadPendingRemotePage() {
+  const pending = state.pendingRemotePage;
+  state.discardingLocalDraft = true;
   try {
-    const page = await api("GET", `/api/page/${state.current}`);
+    if (document.activeElement && typeof document.activeElement.blur === "function") {
+      document.activeElement.blur();
+    }
+    clearRemoteNotice();
+    await refreshCurrentPage(true, pending?.revision ?? null);
+  } finally {
+    state.discardingLocalDraft = false;
+  }
+}
+
+async function refreshCurrentPage(force = false, expectedRevision = null) {
+  if (state.current === null || state.current === undefined) return false;
+  if (!force && isLocalDraftActive()) return false;
+  const current = state.current;
+  try {
+    const page = await api("GET", `/api/page/${current}`);
+    if (state.current !== current) return false;
+    if (expectedRevision !== null && page.revision < expectedRevision) return false;
+    const selected = state.selectedId;
     adoptPage(page);
-    state.selectedId = null;
+    state.selectedId =
+      selected !== null && page.regions?.some((region) => region.id === selected)
+        ? selected
+        : null;
     state.selectedText = null;
     renderText();
     renderOverlays();
     renderPreview();
+    if (
+      state.pendingRemotePage &&
+      state.pendingRemotePage.page === current &&
+      page.revision >= state.pendingRemotePage.revision
+    ) {
+      clearRemoteNotice();
+    }
+    return true;
   } catch (error) {
     setStatus(error.message, "error");
+    return false;
+  }
+}
+
+function scheduleMetaRefresh() {
+  if (state.metaRefreshTimer) return;
+  state.metaRefreshTimer = setTimeout(() => {
+    state.metaRefreshTimer = null;
+    refreshMeta().catch((error) => setStatus(error.message, "error"));
+  }, 120);
+}
+
+async function refreshMeta() {
+  const previous = state.meta;
+  const meta = await api("GET", "/api/meta");
+  state.meta = meta;
+  renderProgress(meta.progress);
+  renderPresence(meta.presence);
+  if (meta.settings) fillSettings(meta.settings);
+  const pageMeta = meta.pages?.find((page) => page.page === state.current);
+  if (pageMeta && state.page && pageMeta.revision !== state.page.revision) {
+    if (isLocalDraftActive()) showRemoteNotice(state.current, pageMeta.revision);
+    else await refreshCurrentPage(false, pageMeta.revision);
+  }
+  if (meta.unresolved !== previous?.unresolved) await loadReview();
+}
+
+function scheduleRealtimeReconnect() {
+  if (state.unloading || !state.meta?.editor) return;
+  if (state.realtimeReconnectTimer) return;
+  const delay = state.realtimeBackoff;
+  const jitter = Math.floor(Math.random() * delay * 0.25);
+  state.realtimeBackoff = Math.min(5000, Math.max(250, state.realtimeBackoff * 2));
+  state.realtimeReconnectTimer = setTimeout(() => {
+    state.realtimeReconnectTimer = null;
+    connectRealtime();
+  }, delay + jitter);
+}
+
+function connectRealtime() {
+  if (!state.meta?.editor || typeof WebSocket === "undefined") return;
+  if (
+    state.realtime &&
+    (state.realtime.readyState === WebSocket.OPEN || state.realtime.readyState === WebSocket.CONNECTING)
+  ) {
+    return;
+  }
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  let socket;
+  try {
+    socket = new WebSocket(`${scheme}://${location.host}/ws`);
+  } catch {
+    scheduleRealtimeReconnect();
+    return;
+  }
+  state.realtime = socket;
+  socket.onopen = () => {
+    if (state.realtime !== socket) return;
+    state.realtimeConnected = true;
+    state.realtimeBackoff = 250;
+    resyncRealtime().catch((error) => setStatus(error.message, "error"));
+  };
+  socket.onmessage = (message) => {
+    if (state.realtime !== socket) return;
+    let event;
+    try {
+      event = JSON.parse(message.data);
+    } catch {
+      return;
+    }
+    if (!event || typeof event.type !== "string") return;
+    handleRealtimeEvent(event).catch((error) => setStatus(error.message, "error"));
+  };
+  const closed = () => {
+    if (state.realtime !== socket) return;
+    state.realtime = null;
+    state.realtimeConnected = false;
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onclose = null;
+    socket.onerror = null;
+    scheduleRealtimeReconnect();
+  };
+  socket.onclose = closed;
+  socket.onerror = () => {
+    try {
+      socket.close();
+    } catch {
+      // already closed
+    }
+    closed();
+  };
+}
+
+async function resyncRealtime() {
+  const previous = state.meta;
+  const meta = await api("GET", "/api/meta");
+  state.meta = meta;
+  renderProgress(meta.progress);
+  renderPresence(meta.presence);
+  if (meta.settings) fillSettings(meta.settings);
+  if (editing()) await loadReview();
+  if (state.current !== null && state.current !== undefined && state.page) {
+    const pageMeta = meta.pages?.find((page) => page.page === state.current);
+    if (pageMeta && pageMeta.revision !== state.page.revision) {
+      if (isLocalDraftActive()) showRemoteNotice(state.current, pageMeta.revision);
+      else await refreshCurrentPage(false, pageMeta.revision);
+    }
+  } else if (meta.unresolved !== previous?.unresolved) {
+    await loadReview();
+  }
+}
+
+async function handleRealtimeEvent(event) {
+  switch (event.type) {
+    case "hello":
+      return;
+    case "page-changed": {
+      const entry = state.meta?.pages?.find((page) => page.page === event.page);
+      if (entry && Number.isInteger(event.revision)) entry.revision = event.revision;
+      if (
+        event.page === state.current &&
+        state.page &&
+        event.revision !== state.page.revision &&
+        state.mutating === 0
+      ) {
+        if (isLocalDraftActive()) {
+          showRemoteNotice(event.page, event.revision);
+        } else {
+          const applied = await refreshCurrentPage(false, event.revision);
+          if (!applied && isLocalDraftActive()) showRemoteNotice(event.page, event.revision);
+        }
+      }
+      scheduleMetaRefresh();
+      return;
+    }
+    case "review-changed": {
+      if (typeof event.unresolved === "number") state.meta.unresolved = event.unresolved;
+      await loadReview();
+      scheduleMetaRefresh();
+      return;
+    }
+    case "presence-changed": {
+      if (state.meta) state.meta.presence = event.presence;
+      renderPresence(event.presence);
+      return;
+    }
+    case "settings-changed": {
+      if (isLocalDraftActive() && document.activeElement?.closest?.("#settings")) {
+        state.pendingSettingsRefresh = true;
+      } else {
+        await refreshMeta();
+      }
+      return;
+    }
+    case "meta-changed":
+      await refreshMeta();
+      return;
+    default:
+      return;
   }
 }
 
@@ -2342,6 +2593,7 @@ function renderText() {
       });
       value.addEventListener("blur", () => {
         value.classList.remove("editing");
+        if (state.discardingLocalDraft) return;
         saveText(index, value.textContent);
       });
     }
@@ -3035,6 +3287,15 @@ async function saveText(index, text) {
       state.page.text.map((item) => item.text)
     );
     adoptPage(page);
+    const entry = state.meta?.pages?.find((item) => item.page === state.current);
+    if (entry) entry.revision = page.revision;
+    if (
+      state.pendingRemotePage &&
+      state.pendingRemotePage.page === state.current &&
+      page.revision >= state.pendingRemotePage.revision
+    ) {
+      clearRemoteNotice();
+    }
     renderPreview();
     markDirty();
     setStatus("text saved", "success");

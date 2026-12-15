@@ -548,3 +548,31 @@ body.read-only #overlay { pointer-events: none; }
   animation: s2e-spin 0.8s linear infinite;
 }
 @keyframes s2e-spin { to { transform: rotate(360deg); } }
+
+.remote-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--warning);
+  border-radius: 8px;
+  padding: 8px 12px;
+  box-shadow: 0 6px 18px var(--shadow);
+  font-size: 13px;
+}
+.remote-notice[hidden] { display: none; }
+.remote-notice button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  border-radius: 5px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
