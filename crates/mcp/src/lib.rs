@@ -4,6 +4,10 @@ use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
+mod skills;
+
+use skills::SkillCatalog;
+
 pub const PROTOCOL_VERSION: &str = "2026-07-28";
 pub const SERVER_NAME: &str = "s2e";
 
@@ -41,9 +45,7 @@ impl RpcError {
 
 #[derive(Default)]
 pub(crate) struct Server {
-    // Later tasks add the session bridge and skill catalog here.
-    #[allow(dead_code)]
-    marker: (),
+    // Later tasks add the session bridge here.
 }
 
 impl Server {
@@ -78,9 +80,38 @@ impl Server {
                 }))
             }
             "ping" => Ok(json!({})),
+            "skills/list" => {
+                let catalog = SkillCatalog::embedded().map_err(rpc_internal)?;
+                Ok(skills::list_response(&catalog))
+            }
+            "skills/get" => {
+                let uri = required_uri(params)?;
+                let catalog = SkillCatalog::embedded().map_err(rpc_internal)?;
+                skills::get_response(&catalog, uri)
+            }
+            "resources/list" => {
+                let catalog = SkillCatalog::embedded().map_err(rpc_internal)?;
+                Ok(skills::resources_list_response(&catalog))
+            }
+            "resources/read" => {
+                let uri = required_uri(params)?;
+                let catalog = SkillCatalog::embedded().map_err(rpc_internal)?;
+                skills::resources_read_response(&catalog, uri)
+            }
             other => Err(RpcError::method_not_found(other)),
         }
     }
+}
+
+fn required_uri(params: &Value) -> Result<&str, RpcError> {
+    params
+        .get("uri")
+        .and_then(Value::as_str)
+        .ok_or_else(|| RpcError::invalid_params("missing string parameter: uri"))
+}
+
+fn rpc_internal(error: anyhow::Error) -> RpcError {
+    RpcError::internal(format!("{error:#}"))
 }
 
 fn capabilities() -> Value {
