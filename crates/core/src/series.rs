@@ -1,6 +1,7 @@
 //! Series metadata for slices ("tomos") of a larger project, plus the
 //! progressive slice planner and splitter.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{bail, Result};
@@ -552,4 +553,334 @@ pub fn split_project_with_names(
     }
 
     Ok(slices)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeConflict {
+    Error,
+    First,
+    Last,
+}
+
+impl Default for MergeConflict {
+    fn default() -> Self {
+        Self::Error
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeOptions {
+    pub force: bool,
+    pub on_conflict: MergeConflict,
+}
+
+#[derive(Debug, Clone)]
+pub struct MergeOutcome {
+    pub pdf: Vec<u8>,
+    pub project: Project,
+    pub warnings: Vec<String>,
+}
+
+struct MergeInput {
+    pdf: Vec<u8>,
+    project: Project,
+    file: String,
+}
+
+/// Merges ordered slices into one plain project, deduplicating overlaps with
+/// an explicit conflict policy and verifying the source PDF identity.
+pub fn merge_slices(
+    inputs: Vec<(Vec<u8>, Project)>,
+    files: &[String],
+    options: &MergeOptions,
+    now_ms: u64,
+) -> Result<MergeOutcome> {
+    if inputs.is_empty() {
+        bail!("at least one slice is required");
+    }
+
+    let mut entries: Vec<MergeInput> = inputs
+        .into_iter()
+        .enumerate()
+        .map(|(index, (pdf, project))| MergeInput {
+            pdf,
+            project,
+            file: files
+                .get(index)
+                .cloned()
+                .filter(|file| !file.is_empty())
+                .unwrap_or_else(|| format!("slice {}", index + 1)),
+        })
+        .collect();
+
+    // Rule 1: every input is a slice.
+    for entry in &entries {
+        if entry.project.series.is_none() {
+            bail!(
+                "{} is not a slice bundle (no series metadata); merge expects bundles created by s2e split",
+                entry.file
+            );
+        }
+    }
+
+    // Rule 2: same series, language and translation state.
+    let first_series = entries[0].project.series.as_ref().unwrap();
+    let first_id = first_series.id.clone();
+    let first_series_language = first_series.language.clone();
+    let first_settings_language = entries[0].project.settings.language.clone();
+    let first_translated = entries[0].project.translation.is_some();
+    let first_source_language = entries[0]
+        .project
+        .translation
+        .as_ref()
+        .map(|translation| translation.source_language.clone());
+    let first_target_language = entries[0]
+        .project
+        .translation
+        .as_ref()
+        .map(|translation| translation.target_language.clone());
+
+    for entry in entries.iter().skip(1) {
+        let series = entry.project.series.as_ref().unwrap();
+        if series.id != first_id {
+            bail!(
+                "slices belong to different series ({first_id} and {})",
+                series.id
+            );
+        }
+        if series.language != first_series_language
+            || entry.project.settings.language != first_settings_language
+        {
+            let (a, b) = if series.language != first_series_language {
+                (&first_series_language, &series.language)
+            } else {
+                (
+                    &first_settings_language,
+                    &entry.project.settings.language,
+                )
+            };
+            bail!("slices have different languages ({a} and {b})");
+        }
+        let translated = entry.project.translation.is_some();
+        if translated != first_translated {
+            bail!("cannot merge translated and untranslated slices");
+        }
+        if let Some(translation) = &entry.project.translation {
+            if Some(&translation.source_language) != first_source_language.as_ref() {
+                bail!(
+                    "slices have different translation source languages ({} and {})",
+                    first_source_language.as_deref().unwrap_or(""),
+                    translation.source_language
+                );
+            }
+            if Some(&translation.target_language) != first_target_language.as_ref() {
+                bail!(
+                    "slices have different translation target languages ({} and {})",
+                    first_target_language.as_deref().unwrap_or(""),
+                    translation.target_language
+                );
+            }
+        }
+    }
+
+    // Rule 3: order by slice index and check duplicates/gaps.
+    entries.sort_by_key(|entry| {
+        let series = entry.project.series.as_ref().unwrap();
+        (series.index, series.first_page)
+    });
+    for pair in entries.windows(2) {
+        let previous = pair[0].project.series.as_ref().unwrap();
+        let next = pair[1].project.series.as_ref().unwrap();
+        if previous.index == next.index {
+            bail!("duplicate slice index {} in {}", next.index, pair[1].file);
+        }
+    }
+    for pair in entries.windows(2) {
+        let previous = pair[0].project.series.as_ref().unwrap();
+        let next = pair[1].project.series.as_ref().unwrap();
+        if next.first_page > previous.last_page.saturating_add(1) {
+            bail!(
+                "slices leave a gap between pages {} and {}",
+                previous.last_page,
+                next.first_page
+            );
+        }
+    }
+
+    // Rule 4: source PDF identity check.
+    let first_pdf = entries[0].pdf.clone();
+    let first_sha = sha256_hex(&first_pdf);
+    let mut warnings = Vec::new();
+    for entry in entries.iter().skip(1) {
+        let sha = sha256_hex(&entry.pdf);
+        if sha != first_sha {
+            warnings.push(format!(
+                "warning: source PDF differs between {} (sha256 {}) and {} (sha256 {})",
+                entries[0].file, first_sha, entry.file, sha
+            ));
+        }
+    }
+    if !warnings.is_empty() && !options.force {
+        bail!(
+            "{}\nsource PDF mismatch; pass --force to merge with the first slice PDF",
+            warnings.join("\n")
+        );
+    }
+
+    let first_total_pages = entries[0]
+        .project
+        .series
+        .as_ref()
+        .unwrap()
+        .source
+        .total_pages;
+    let last_series_page = entries
+        .iter()
+        .map(|entry| entry.project.series.as_ref().unwrap().last_page)
+        .max()
+        .unwrap_or(0);
+    if first_total_pages == 0 || last_series_page >= first_total_pages {
+        bail!(
+            "source PDF cannot cover page {} (total pages {first_total_pages})",
+            last_series_page
+        );
+    }
+
+    // Rule 5: page dedup and overlap conflict policy.
+    let mut pages: BTreeMap<u32, (Page, u32)> = BTreeMap::new();
+    for entry in &entries {
+        let slice_index = entry.project.series.as_ref().unwrap().index;
+        for page in &entry.project.doc.pages {
+            if page.index >= first_total_pages {
+                bail!(
+                    "source PDF cannot cover page {} (total pages {first_total_pages})",
+                    page.index
+                );
+            }
+            match pages.get_mut(&page.index) {
+                None => {
+                    pages.insert(page.index, (page.clone(), slice_index));
+                }
+                Some(existing) => {
+                    if existing.0 == *page {
+                        continue;
+                    }
+                    match options.on_conflict {
+                        MergeConflict::Error => {
+                            bail!(
+                                "overlapping page {} differs between slice {} and slice {}; pass --on-conflict first or --on-conflict last to choose",
+                                page.index,
+                                existing.1,
+                                slice_index
+                            );
+                        }
+                        MergeConflict::First => {
+                            warnings.push(format!(
+                                "warning: overlap conflict on page {}: keeping slice {} copy",
+                                page.index, existing.1
+                            ));
+                        }
+                        MergeConflict::Last => {
+                            warnings.push(format!(
+                                "warning: overlap conflict on page {}: keeping slice {} copy",
+                                page.index, slice_index
+                            ));
+                            *existing = (page.clone(), slice_index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Rule 6: chapters union with the same conflict policy.
+    let mut chapters: BTreeMap<u32, (ChapterMark, u32)> = BTreeMap::new();
+    for entry in &entries {
+        let slice_index = entry.project.series.as_ref().unwrap().index;
+        for mark in &entry.project.doc.chapters {
+            if !pages.contains_key(&mark.page) {
+                continue;
+            }
+            match chapters.get_mut(&mark.page) {
+                None => {
+                    chapters.insert(mark.page, (mark.clone(), slice_index));
+                }
+                Some(existing) => {
+                    if existing.0.title == mark.title {
+                        continue;
+                    }
+                    match options.on_conflict {
+                        MergeConflict::Error => {
+                            bail!(
+                                "chapter mark on page {} differs between slice {} and slice {}",
+                                mark.page,
+                                existing.1,
+                                slice_index
+                            );
+                        }
+                        MergeConflict::First => {
+                            warnings.push(format!(
+                                "warning: chapter mark conflict on page {}: keeping slice {} copy",
+                                mark.page, existing.1
+                            ));
+                        }
+                        MergeConflict::Last => {
+                            warnings.push(format!(
+                                "warning: chapter mark conflict on page {}: keeping slice {} copy",
+                                mark.page, slice_index
+                            ));
+                            *existing = (mark.clone(), slice_index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let first = &entries[0];
+    let first_index = first.project.series.as_ref().unwrap().index;
+    for entry in entries.iter().skip(1) {
+        let slice_index = entry.project.series.as_ref().unwrap().index;
+        if entry.project.settings != first.project.settings {
+            warnings.push(format!(
+                "warning: slice {slice_index} settings differ; keeping slice {first_index} settings"
+            ));
+        }
+        if entry.project.ui != first.project.ui {
+            warnings.push(format!(
+                "warning: slice {slice_index} ui differ; keeping slice {first_index} ui"
+            ));
+        }
+    }
+
+    // Rule 7: translation state.
+    let translation = first
+        .project
+        .translation
+        .clone()
+        .map(|mut translation| {
+            translation.updated_at = now_ms;
+            translation
+        });
+
+    let project = Project {
+        version: PROJECT_VERSION,
+        doc: Document {
+            source: first.project.doc.source.clone(),
+            meta: first.project.doc.meta.clone(),
+            pages: pages.into_values().map(|(page, _)| page).collect(),
+            chapters: chapters.into_values().map(|(mark, _)| mark).collect(),
+        },
+        settings: first.project.settings.clone(),
+        ui: first.project.ui.clone(),
+        series: None,
+        translation,
+    };
+
+    Ok(MergeOutcome {
+        pdf: first_pdf,
+        project,
+        warnings,
+    })
 }
