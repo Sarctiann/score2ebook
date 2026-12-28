@@ -34,7 +34,10 @@ fn server_discover_returns_modern_capabilities_and_identity() {
         result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
         "s2e"
     );
-    assert!(!result["instructions"].as_str().unwrap().is_empty());
+    let instructions = result["instructions"].as_str().unwrap();
+    assert!(!instructions.is_empty());
+    assert!(instructions.contains("series"), "{instructions}");
+    assert!(instructions.contains("<<traducción>>"), "{instructions}");
     assert!(result["ttlMs"].is_number());
     assert_eq!(result["cacheScope"], "public");
 }

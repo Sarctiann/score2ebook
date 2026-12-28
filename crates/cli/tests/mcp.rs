@@ -3,6 +3,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 
+use score2ebook_core::bundle::read_bundle;
 use score2ebook_testkit::{build_fixture, FixtureKind};
 use serde_json::{json, Value};
 
@@ -636,4 +637,210 @@ fn mcp_connect_switches_and_cleans_presence_on_disconnect() {
     assert_eq!(presence(&address_b), Value::Null, "disconnect left presence");
     let _ = api_a.finish();
     let _ = api_b.finish();
+}
+
+#[test]
+fn mcp_slice_merge_translation_tools_work_on_live_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = build_fixture(FixtureKind::ProseOnly);
+    let pdf = dir.path().join("book.pdf");
+    std::fs::copy(fixture.path(), &pdf).unwrap();
+    let config = dir.path().join("config");
+    let pdf_bytes = std::fs::read(&pdf).unwrap();
+    let bundle = dir.path().join("book.S2E");
+    let save_body = json!({"bundle": bundle}).to_string();
+    let output = Command::new(env!("CARGO_BIN_EXE_s2e"))
+        .args([
+            "api",
+            "--source",
+            pdf.to_str().unwrap(),
+            "--method",
+            "POST",
+            "--path",
+            "/api/save",
+            "--body",
+            &save_body,
+        ])
+        .env("SCORE2EBOOK_CONFIG_DIR", &config)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "preparing bundle failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let api = ApiSession::start(&bundle, &config);
+    let port = api.port();
+    let mut mcp = McpProcess::start(&config);
+    let summary = mcp.tool("connect", json!({"port": port}));
+    assert_eq!(summary["port"], port);
+    let meta = mcp.tool("get_meta", json!({}));
+    assert!(meta["series"].is_null());
+    assert!(meta["translation"].is_null());
+
+    let out_dir = dir.path().join("slices");
+    let split = mcp.tool(
+        "split_project",
+        json!({"out_dir": out_dir, "pages_per_slice": 2}),
+    );
+    let series_id = split["series_id"].as_str().unwrap().to_owned();
+    let slices = split["slices"].as_array().unwrap();
+    assert_eq!(slices.len(), 1, "{split}");
+    let first = PathBuf::from(slices[0]["path"].as_str().unwrap());
+    assert!(first.is_file());
+    assert_eq!(slices[0]["index"], 1);
+    assert_eq!(slices[0]["total"], 1);
+
+    let merged = dir.path().join("merged.S2E");
+    let merge = mcp.tool(
+        "merge_projects",
+        json!({
+            "inputs": [first.display().to_string()],
+            "out": merged.display().to_string()
+        }),
+    );
+    assert_eq!(merge["path"], merged.display().to_string());
+    assert_eq!(merge["pages"], 1);
+    assert_eq!(merge["series_id"], series_id);
+    assert_eq!(merge["warnings"].as_array().unwrap().len(), 0);
+    let (merged_pdf, merged_project) = read_bundle(&merged).unwrap();
+    assert_eq!(merged_pdf, pdf_bytes);
+    assert!(merged_project.series.is_none());
+    let indices: Vec<u32> = merged_project
+        .doc
+        .pages
+        .iter()
+        .map(|page| page.index)
+        .collect();
+    assert_eq!(indices, vec![0]);
+
+    let slice_api = ApiSession::start(&first, &config);
+    let slice_port = slice_api.port();
+    let slice_address = slice_api.address.clone();
+    let connected = mcp.tool("connect", json!({"port": slice_port}));
+    assert_eq!(connected["port"], slice_port);
+    let meta = mcp.tool("get_meta", json!({}));
+    assert_eq!(meta["series"]["id"], series_id.as_str());
+    assert_eq!(meta["series"]["index"], 1);
+    assert_eq!(meta["series"]["total"], 1);
+    assert!(meta["translation"].is_null());
+
+    let translation = mcp.tool(
+        "update_translation",
+        json!({
+            "source_language": "es",
+            "target_language": "en",
+            "source_bundle": "book-slice-01.S2E",
+            "status": "in_progress"
+        }),
+    );
+    assert_eq!(translation["translation"]["target_language"], "en");
+    assert_eq!(translation["translation"]["status"], "in_progress");
+    assert_eq!(translation["settings"]["language"], "en");
+    assert_eq!(translation["series"]["language"], "en");
+    let meta = mcp.tool("get_meta", json!({}));
+    assert_eq!(meta["translation"]["source_language"], "es");
+    assert_eq!(meta["series"]["language"], "en");
+
+    let page = mcp.tool("get_page", json!({"page": 0}));
+    let block_id = page["text"][0]["id"].as_u64().unwrap();
+    let mut texts: Vec<String> = page["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect();
+    texts[0].push_str(" user edit");
+    let body = json!(texts).to_string();
+    let (status, response) = http_request(
+        &slice_address,
+        "PUT",
+        "/api/page/0/text",
+        Some(&body),
+        Some("user"),
+    );
+    assert_eq!(status, 200, "{response}");
+
+    let blocked = mcp.tool_raw(
+        "update_page_translation",
+        json!({"page": 0, "status": "translated", "blocks": [block_id]}),
+    );
+    assert_eq!(blocked["resultType"], "complete");
+    assert_eq!(blocked["isError"], Value::Null);
+    let notice = blocked["content"][0]["text"].as_str().unwrap();
+    assert!(
+        notice.starts_with("Something changed in the s2e session:"),
+        "{notice}"
+    );
+    assert!(notice.contains("- page index 0: text edited"), "{notice}");
+
+    let updated = mcp.tool(
+        "update_page_translation",
+        json!({"page": 0, "status": "translated", "blocks": [block_id]}),
+    );
+    assert_eq!(updated["translation"]["status"], "translated");
+    let block = updated["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|block| block["id"] == json!(block_id))
+        .unwrap();
+    assert_eq!(block["translation"]["language"], "en");
+    assert_eq!(block["translation"]["added"], false);
+
+    let marker = "<<traducción>> Synthetic caption";
+    let edited = mcp.tool(
+        "edit_page",
+        json!({
+            "page": 0,
+            "edit": {
+                "op": "add_translation",
+                "rect": {"x0": 40, "y0": 700, "x1": 300, "y1": 740},
+                "kind": "caption",
+                "text": marker,
+                "language": "en"
+            }
+        }),
+    );
+    let new_id = edited["focus"]["id"].as_u64().unwrap();
+    let added = edited["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|block| block["id"] == json!(new_id))
+        .expect("added translation block present");
+    assert_eq!(added["text"], marker);
+    assert_eq!(added["kind"], "caption");
+    assert_eq!(added["translation"]["added"], true);
+    let flow = edited["flow"].as_array().unwrap();
+    assert!(
+        flow.iter()
+            .any(|reference| reference == &json!({"kind": "text", "block": new_id})),
+        "{flow:?}"
+    );
+
+    let bad = mcp.tool_raw(
+        "update_page_translation",
+        json!({"page": 0, "status": "translated", "blocks": [9999]}),
+    );
+    assert_eq!(bad["isError"], true, "{bad}");
+    let message = bad["content"][0]["text"].as_str().unwrap();
+    assert!(message.contains("no text block 9999 on this page"), "{message}");
+
+    let bad_split = mcp.tool_raw(
+        "split_project",
+        json!({"out_dir": dir.path().join("again"), "pages_per_slice": 2}),
+    );
+    assert_eq!(bad_split["isError"], true, "{bad_split}");
+    assert!(bad_split["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("already a slice of series"));
+
+    let (status, rest, stderr) = mcp.finish();
+    assert!(status.success(), "{status:?} stderr: {stderr}");
+    assert!(rest.is_empty(), "stray stdout after closing stdin: {rest:?}");
+    let _ = api.finish();
+    let _ = slice_api.finish();
 }

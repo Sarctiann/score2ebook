@@ -25,6 +25,10 @@ const CONNECTED_TOOLS: &[&str] = &[
     "set_presence",
     "save",
     "export",
+    "split_project",
+    "merge_projects",
+    "update_translation",
+    "update_page_translation",
 ];
 
 fn schema(properties: Value, required: &[&str]) -> Value {
@@ -65,7 +69,7 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
         ),
         tool(
             "get_meta",
-            "Read metadata for the connected live session: pages, review counts, presence, progress, settings paths and source/bundle paths.",
+            "Read metadata for the connected live session: pages, review counts, presence, progress, settings paths, source/bundle paths, and slice/translation metadata (series and translation).",
             schema(json!({}), &[]),
         ),
         tool(
@@ -113,7 +117,7 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
         ),
         tool(
             "edit_page",
-            "Apply one structural page edit (merge, split or reclassify) to a zero-based page using the s2e Edit schema. Marks agent presence first.",
+            "Apply one structural page edit (merge, split, reclassify or add_translation) to a zero-based page using the s2e Edit schema. Marks agent presence first.",
             schema(
                 json!({
                     "page": page_schema(),
@@ -165,6 +169,65 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
             schema(
                 json!({"output": {"type": "string", "minLength": 1}}),
                 &["output"],
+            ),
+        ),
+        tool(
+            "split_project",
+            "Split the connected live project into progressive .S2E slices in out_dir. pages_per_slice is the target budget; count stops after N slices; start_page is a zero-based physical page; previous continues from a previous slice bundle.",
+            schema(
+                json!({
+                    "out_dir": {"type": "string", "minLength": 1},
+                    "pages_per_slice": {"type": "integer", "minimum": 1},
+                    "count": {"type": "integer", "minimum": 1},
+                    "start_page": {"type": "integer", "minimum": 0},
+                    "previous": {"type": "string", "minLength": 1}
+                }),
+                &["out_dir", "pages_per_slice"],
+            ),
+        ),
+        tool(
+            "merge_projects",
+            "Merge .S2E slice bundles into one plain .S2E project. Verifies series identity and source PDF hashes; force accepts a source mismatch and on_conflict chooses first or last for divergent overlap pages.",
+            schema(
+                json!({
+                    "inputs": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1
+                    },
+                    "out": {"type": "string", "minLength": 1},
+                    "force": {"type": "boolean"},
+                    "on_conflict": {"type": "string", "enum": ["error", "first", "last"]}
+                }),
+                &["inputs", "out"],
+            ),
+        ),
+        tool(
+            "update_translation",
+            "Set the connected slice's translation metadata (source and target BCP-47 languages, optional source bundle and status). Updates settings and series language to the target.",
+            schema(
+                json!({
+                    "source_language": {"type": "string", "minLength": 1},
+                    "target_language": {"type": "string", "minLength": 1},
+                    "source_bundle": {"type": "string", "minLength": 1},
+                    "status": {"type": "string", "enum": ["in_progress", "complete"]}
+                }),
+                &["source_language", "target_language"],
+            ),
+        ),
+        tool(
+            "update_page_translation",
+            "Set one zero-based page's translation status and optionally mark text block ids as translated for the project's target language. Marks agent presence first.",
+            schema(
+                json!({
+                    "page": page_schema(),
+                    "status": {"type": "string", "enum": ["pending", "in_progress", "translated"]},
+                    "blocks": {
+                        "type": "array",
+                        "items": {"type": "integer", "minimum": 0}
+                    }
+                }),
+                &["page", "status"],
             ),
         ),
     ]
@@ -361,6 +424,105 @@ pub(crate) fn call_tool(
                 bridge.request("POST", "/api/export", Some(&body)),
             ))
         }
+        "split_project" => {
+            let out_dir = require_string(arguments, "out_dir")?;
+            if out_dir.is_empty() {
+                return Err(RpcError::invalid_params("out_dir must not be empty"));
+            }
+            let pages_per_slice = require_integer(arguments, "pages_per_slice")?;
+            if pages_per_slice == 0 {
+                return Err(RpcError::invalid_params(
+                    "pages_per_slice must be at least 1",
+                ));
+            }
+            let pages_per_slice = u32::try_from(pages_per_slice)
+                .map_err(|_| RpcError::invalid_params("pages_per_slice is too large"))?;
+            let mut body = json!({
+                "out_dir": out_dir,
+                "pages_per_slice": pages_per_slice
+            });
+            if let Some(count) = optional_integer(arguments, "count")? {
+                if count == 0 {
+                    return Err(RpcError::invalid_params("count must be at least 1"));
+                }
+                let count = u32::try_from(count)
+                    .map_err(|_| RpcError::invalid_params("count is too large"))?;
+                body["count"] = json!(count);
+            }
+            if let Some(start_page) = optional_integer(arguments, "start_page")? {
+                let start_page = u32::try_from(start_page)
+                    .map_err(|_| RpcError::invalid_params("start_page is too large"))?;
+                body["start_page"] = json!(start_page);
+            }
+            if let Some(previous) = optional_string(arguments, "previous")? {
+                if previous.is_empty() {
+                    return Err(RpcError::invalid_params("previous must not be empty"));
+                }
+                body["previous"] = json!(previous);
+            }
+            Ok(outcome(bridge.request("POST", "/api/split", Some(&body))))
+        }
+        "merge_projects" => {
+            let inputs = require_string_array(arguments, "inputs")?;
+            if inputs.is_empty() {
+                return Err(RpcError::invalid_params("inputs must not be empty"));
+            }
+            let out = require_string(arguments, "out")?;
+            if out.is_empty() {
+                return Err(RpcError::invalid_params("out must not be empty"));
+            }
+            let mut body = json!({ "inputs": inputs, "out": out });
+            if let Some(force) = optional_bool(arguments, "force")? {
+                body["force"] = json!(force);
+            }
+            if let Some(on_conflict) = optional_string(arguments, "on_conflict")? {
+                if !matches!(on_conflict, "error" | "first" | "last") {
+                    return Err(RpcError::invalid_params(
+                        "on_conflict must be error, first or last",
+                    ));
+                }
+                body["on_conflict"] = json!(on_conflict);
+            }
+            Ok(outcome(bridge.request("POST", "/api/merge", Some(&body))))
+        }
+        "update_translation" => {
+            let source_language = require_string(arguments, "source_language")?;
+            let target_language = require_string(arguments, "target_language")?;
+            let mut body = json!({
+                "source_language": source_language,
+                "target_language": target_language
+            });
+            if let Some(source_bundle) = optional_string(arguments, "source_bundle")? {
+                body["source_bundle"] = json!(source_bundle);
+            }
+            if let Some(status) = optional_string(arguments, "status")? {
+                if !matches!(status, "in_progress" | "complete") {
+                    return Err(RpcError::invalid_params(
+                        "status must be in_progress or complete",
+                    ));
+                }
+                body["status"] = json!(status);
+            }
+            Ok(outcome(
+                bridge.request("PUT", "/api/translation", Some(&body)),
+            ))
+        }
+        "update_page_translation" => {
+            let page = page_arg(arguments)?;
+            let status = require_string(arguments, "status")?;
+            if !matches!(status, "pending" | "in_progress" | "translated") {
+                return Err(RpcError::invalid_params(
+                    "status must be pending, in_progress or translated",
+                ));
+            }
+            let mut body = json!({ "status": status });
+            if let Some(blocks) = optional_u32_array(arguments, "blocks")? {
+                body["blocks"] = json!(blocks);
+            }
+            Ok(outcome(page_after_presence(bridge, page, |bridge, path| {
+                bridge.request("PUT", &format!("{path}/translation"), Some(&body))
+            })))
+        }
         other => Err(RpcError::invalid_params(format!("unknown tool: {other}"))),
     }
 }
@@ -393,6 +555,75 @@ fn require_string<'a>(arguments: &'a Value, key: &str) -> Result<&'a str, RpcErr
         .get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| RpcError::invalid_params(format!("missing or invalid string argument: {key}")))
+}
+
+fn optional_integer(arguments: &Value, key: &str) -> Result<Option<u64>, RpcError> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| RpcError::invalid_params(format!("invalid integer argument: {key}"))),
+    }
+}
+
+fn optional_string<'a>(arguments: &'a Value, key: &str) -> Result<Option<&'a str>, RpcError> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.as_str())),
+        Some(_) => Err(RpcError::invalid_params(format!(
+            "invalid string argument: {key}"
+        ))),
+    }
+}
+
+fn optional_bool(arguments: &Value, key: &str) -> Result<Option<bool>, RpcError> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(RpcError::invalid_params(format!(
+            "invalid boolean argument: {key}"
+        ))),
+    }
+}
+
+fn require_string_array<'a>(arguments: &'a Value, key: &str) -> Result<Vec<&'a str>, RpcError> {
+    let array = arguments
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| RpcError::invalid_params(format!("missing array argument: {key}")))?;
+    let mut out = Vec::with_capacity(array.len());
+    for item in array {
+        let value = item
+            .as_str()
+            .ok_or_else(|| RpcError::invalid_params(format!("{key} must be an array of strings")))?;
+        out.push(value);
+    }
+    Ok(out)
+}
+
+fn optional_u32_array(arguments: &Value, key: &str) -> Result<Option<Vec<u32>>, RpcError> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(items)) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let value = item.as_u64().ok_or_else(|| {
+                    RpcError::invalid_params(format!(
+                        "{key} must be an array of non-negative integers"
+                    ))
+                })?;
+                let value = u32::try_from(value).map_err(|_| {
+                    RpcError::invalid_params(format!("{key} entry is too large"))
+                })?;
+                out.push(value);
+            }
+            Ok(Some(out))
+        }
+        Some(_) => Err(RpcError::invalid_params(format!(
+            "{key} must be an array of integers"
+        ))),
+    }
 }
 
 fn require_object_array<'a>(arguments: &'a Value, key: &str) -> Result<&'a Vec<Value>, RpcError> {
