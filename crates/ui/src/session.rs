@@ -278,11 +278,13 @@ fn open_pdf(
 
     let pdf = PdfDoc::open(source)?;
     let detecting = reused.is_none();
-    let (mut document, project_ui) = match reused {
-        Some(project) => (project.doc, project.ui),
+    let (mut document, project_ui, series, translation) = match reused {
+        Some(project) => (project.doc, project.ui, project.series, project.translation),
         None => (
             skeleton_document(&pdf, selection.as_ref())?,
             UiSettings::default(),
+            None,
+            None,
         ),
     };
     fill_metadata(&mut document, source);
@@ -304,6 +306,8 @@ fn open_pdf(
     let editor = Editor::new(pdf, document, settings, None, output)
         .with_selection(selection)
         .with_ui(ui)
+        .with_series(series)
+        .with_translation(translation)
         .with_session_page(page)
         .with_view_store(store)
         .with_download_dir(downloads.path().to_path_buf());
@@ -344,13 +348,15 @@ fn open_bundle(
         ui = project.ui.clone();
     }
     let project_path = temp.path().join("project.json");
+    let series = project.series.clone();
+    let translation = project.translation.clone();
     Project {
         version: PROJECT_VERSION,
         doc: document.clone(),
         settings: settings.clone(),
         ui: UiSettings::default(),
-        series: None,
-        translation: None,
+        series: series.clone(),
+        translation: translation.clone(),
     }
     .save(&project_path)?;
 
@@ -358,6 +364,8 @@ fn open_bundle(
     let editor = Editor::new(pdf, document, settings, Some(project_path), output)
         .with_selection(Some(selection))
         .with_ui(ui)
+        .with_series(series)
+        .with_translation(translation)
         .with_session_page(page)
         .with_view_store(store)
         .with_download_dir(downloads.path().to_path_buf())

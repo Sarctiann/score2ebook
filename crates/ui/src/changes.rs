@@ -88,7 +88,18 @@ impl ChangeLog {
 }
 
 /// Builds the journal entry for a successful mutating request.
-pub fn summarize(method: &str, path: &str, _body: &[u8]) -> Option<ChangeSpec> {
+pub fn summarize(method: &str, path: &str, body: &[u8]) -> Option<ChangeSpec> {
+    summarize_response(method, path, body, &[])
+}
+
+/// Builds the journal entry with the response payload available, so summaries
+/// that report how many slices were produced can use the real result.
+pub fn summarize_response(
+    method: &str,
+    path: &str,
+    body: &[u8],
+    response_body: &[u8],
+) -> Option<ChangeSpec> {
     if method.eq_ignore_ascii_case("GET") {
         return None;
     }
@@ -108,6 +119,7 @@ pub fn summarize(method: &str, path: &str, _body: &[u8]) -> Option<ChangeSpec> {
             "text-box" => ("page.text_box", "text recovered from box"),
             "undo" => ("page.undo", "undo"),
             "redo" => ("page.redo", "redo"),
+            "translation" => ("page.translation", "translation updated"),
             _ => return None,
         };
         return Some(ChangeSpec {
@@ -146,6 +158,41 @@ pub fn summarize(method: &str, path: &str, _body: &[u8]) -> Option<ChangeSpec> {
             kind: "detect",
             page: None,
             summary: "re-detection started".to_owned(),
+        }),
+        "/api/split" => {
+            let count = serde_json::from_slice::<serde_json::Value>(response_body)
+                .ok()
+                .and_then(|value| value.get("slices").and_then(serde_json::Value::as_array).map(Vec::len))
+                .or_else(|| {
+                    serde_json::from_slice::<serde_json::Value>(body)
+                        .ok()
+                        .and_then(|value| value.get("count").and_then(serde_json::Value::as_u64))
+                        .map(|count| count as usize)
+                })
+                .unwrap_or(0);
+            Some(ChangeSpec {
+                kind: "project.split",
+                page: None,
+                summary: format!("project split: {count} slice(s)"),
+            })
+        }
+        "/api/merge" => {
+            let count = serde_json::from_slice::<serde_json::Value>(body)
+                .ok()
+                .and_then(|value| {
+                    value.get("inputs").and_then(serde_json::Value::as_array).map(Vec::len)
+                })
+                .unwrap_or(0);
+            Some(ChangeSpec {
+                kind: "project.merge",
+                page: None,
+                summary: format!("projects merged: {count} slices"),
+            })
+        }
+        "/api/translation" => Some(ChangeSpec {
+            kind: "translation.set",
+            page: None,
+            summary: "translation metadata updated".to_owned(),
         }),
         _ => None,
     }
@@ -295,5 +342,49 @@ mod tests {
         assert!(summarize("PUT", "/api/ui", b"{}").is_none());
         assert!(summarize("GET", "/api/page/3/text", &[]).is_none());
         assert!(summarize("POST", "/api/unknown", &[]).is_none());
+    }
+
+    #[test]
+    fn summarize_covers_slice_merge_and_translation_routes() {
+        let split = summarize_response(
+            "POST",
+            "/api/split",
+            br#"{"out_dir":"/tmp/slices","pages_per_slice":2}"#,
+            br#"{"series_id":"s2e-test","slices":[{},{}],"warnings":[]}"#,
+        )
+        .expect("split summary");
+        assert_eq!(split.kind, "project.split");
+        assert_eq!(split.page, None);
+        assert_eq!(split.summary, "project split: 2 slice(s)");
+
+        let merge = summarize(
+            "POST",
+            "/api/merge",
+            br#"{"inputs":["/tmp/a.S2E","/tmp/b.S2E"],"out":"/tmp/book.S2E"}"#,
+        )
+        .expect("merge summary");
+        assert_eq!(merge.kind, "project.merge");
+        assert_eq!(merge.page, None);
+        assert_eq!(merge.summary, "projects merged: 2 slices");
+
+        let translation = summarize(
+            "PUT",
+            "/api/translation",
+            br#"{"source_language":"es","target_language":"en"}"#,
+        )
+        .expect("translation summary");
+        assert_eq!(translation.kind, "translation.set");
+        assert_eq!(translation.page, None);
+        assert_eq!(translation.summary, "translation metadata updated");
+
+        let page = summarize(
+            "PUT",
+            "/api/page/7/translation",
+            br#"{"status":"translated"}"#,
+        )
+        .expect("page translation summary");
+        assert_eq!(page.kind, "page.translation");
+        assert_eq!(page.page, Some(7));
+        assert_eq!(page.summary, "page index 7: translation updated");
     }
 }

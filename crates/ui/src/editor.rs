@@ -27,8 +27,9 @@ use score2ebook_core::pipeline::{
     build_epub, cbz_pages, figure_alt, render_all, render_page_crops,
 };
 use score2ebook_core::project::{
-    is_language_tag, PageHistory, Project, Settings, UiSettings, PROJECT_VERSION,
+    is_language_tag, PageHistory, Project, Settings, TranslationInfo, UiSettings, PROJECT_VERSION,
 };
+use score2ebook_core::series::SeriesInfo;
 use score2ebook_core::recent::ViewStore;
 use score2ebook_core::render::Image;
 use score2ebook_core::review::{page_severity, severity};
@@ -160,6 +161,8 @@ pub struct Editor {
     pdf: PdfDoc,
     doc: Document,
     settings: Settings,
+    series: Option<SeriesInfo>,
+    translation: Option<TranslationInfo>,
     project_path: Option<PathBuf>,
     out_path: Option<PathBuf>,
     settings_path: Option<PathBuf>,
@@ -237,6 +240,8 @@ impl Editor {
             pdf,
             doc,
             settings,
+            series: None,
+            translation: None,
             project_path,
             out_path,
             settings_path,
@@ -278,8 +283,8 @@ impl Editor {
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.project_ui(),
-            series: None,
-            translation: None,
+            series: self.series.clone(),
+            translation: self.translation.clone(),
         })
     }
 
@@ -297,6 +302,16 @@ impl Editor {
     pub fn with_bundle(mut self, path: PathBuf, source_pdf: PathBuf) -> Self {
         self.bundle_path = Some(path);
         self.source_pdf = Some(source_pdf);
+        self
+    }
+
+    pub fn with_series(mut self, series: Option<SeriesInfo>) -> Self {
+        self.series = series;
+        self
+    }
+
+    pub fn with_translation(mut self, translation: Option<TranslationInfo>) -> Self {
+        self.translation = translation;
         self
     }
 
@@ -436,7 +451,7 @@ impl Editor {
             .unwrap_or(request_path);
         self.queue_response_events(method, path, response.status);
         if method != "GET" && (200..300).contains(&response.status) {
-            if let Some(spec) = changes::summarize(method, path, body) {
+            if let Some(spec) = changes::summarize_response(method, path, body, &response.body) {
                 self.changes.record(journal_now_ms(), client, spec);
             }
         }
@@ -756,6 +771,8 @@ impl Editor {
             "unresolved": unresolved,
             "presets": presets_json(),
             "settings": self.settings,
+            "series": self.series,
+            "translation": self.translation,
             "saved_settings": self.saved,
             "ui": ui,
             "bundle": self.bundle_path.as_ref().map(|path| path.display().to_string()),
@@ -803,6 +820,7 @@ impl Editor {
             "findings": page.findings,
             "review": page.review,
             "flow": flow,
+            "translation": page.translation,
             "revision": self.revision(page.index),
             "history": self.history_counts(page.index),
         }))
@@ -1507,7 +1525,19 @@ impl Editor {
             return Response::text(400, "divider colour must be #rrggbb");
         }
 
+        let language_changed = self.settings.language != settings.language;
         self.settings = settings;
+        if language_changed {
+            let now = journal_now_ms();
+            if let Some(series) = &mut self.series {
+                series.language = self.settings.language.clone();
+                series.updated_at = now;
+            }
+            if let Some(translation) = &mut self.translation {
+                translation.target_language = self.settings.language.clone();
+                translation.updated_at = now;
+            }
+        }
         let pages: Vec<u32> = self.doc.pages.iter().map(|page| page.index).collect();
         for index in pages {
             self.bump_revision(index);
@@ -1834,8 +1864,8 @@ match self.render_to(&out_path) {
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.project_ui(),
-            series: None,
-            translation: None,
+            series: self.series.clone(),
+            translation: self.translation.clone(),
         };
         if let Some(store) = &self.persistence {
             store.save_project(&project)?;
@@ -1869,8 +1899,8 @@ match self.render_to(&out_path) {
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.project_ui(),
-            series: None,
-            translation: None,
+            series: self.series.clone(),
+            translation: self.translation.clone(),
         };
         score2ebook_core::bundle::write_bundle(bundle, &pdf, &project)
     }
@@ -1924,8 +1954,8 @@ match self.render_to(&out_path) {
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.project_ui(),
-            series: None,
-            translation: None,
+            series: self.series.clone(),
+            translation: self.translation.clone(),
         };
         if let Some(store) = &self.persistence {
             return store.save_project(&project);
