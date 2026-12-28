@@ -31,7 +31,7 @@ use score2ebook_core::project::{
     is_language_tag, PageHistory, Project, Settings, TranslationInfo, TranslationStatus,
     UiSettings, PROJECT_VERSION,
 };
-use score2ebook_core::series::SeriesInfo;
+use score2ebook_core::series::{MergeConflict, MergeOptions, SeriesInfo, SplitOptions};
 use score2ebook_core::recent::ViewStore;
 use score2ebook_core::render::Image;
 use score2ebook_core::review::{page_severity, severity};
@@ -511,7 +511,10 @@ impl Editor {
             self.events.push(serde_json::json!({ "type": "settings-changed" }));
             return;
         }
-        if matches!(path, "/api/detect" | "/api/save" | "/api/export") {
+        if matches!(
+            path,
+            "/api/detect" | "/api/save" | "/api/export" | "/api/split" | "/api/merge"
+        ) {
             self.events.push(serde_json::json!({ "type": "meta-changed" }));
         }
     }
@@ -584,6 +587,8 @@ impl Editor {
             ("POST", "/api/save") => self.save_now(body),
             ("POST", "/api/detect") => self.detect(),
             ("POST", "/api/export") => self.export(body),
+            ("POST", "/api/split") => self.split_project(body),
+            ("POST", "/api/merge") => self.merge_projects(body),
             ("GET", "/download/project") => self.download("project"),
             ("GET", "/download/output") => self.download("output"),
             _ if path.starts_with("/api/page/") => self.page_route(method, path, body),
@@ -1433,6 +1438,240 @@ impl Editor {
             return Response::text(500, format!("saving the project: {error:#}"));
         }
         self.page_json(index)
+    }
+
+    fn split_project(&mut self, body: &[u8]) -> Response {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = body;
+            return Response::text(400, "splitting to disk is not available in the browser");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.split_project_native(body)
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn split_project_native(&mut self, body: &[u8]) -> Response {
+        #[derive(serde::Deserialize)]
+        struct Request {
+            out_dir: String,
+            pages_per_slice: u32,
+            #[serde(default)]
+            count: Option<u32>,
+            #[serde(default)]
+            start_page: Option<u32>,
+            #[serde(default)]
+            previous: Option<String>,
+        }
+        let request: Request = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(error) => return Response::text(400, format!("invalid split request: {error}")),
+        };
+        if request.pages_per_slice == 0 {
+            return Response::text(400, "pages_per_slice must be at least 1");
+        }
+        if request.count == Some(0) {
+            return Response::text(400, "count must be at least 1");
+        }
+        let out_dir = PathBuf::from(&request.out_dir);
+        if out_dir.exists() && !out_dir.is_dir() {
+            return Response::text(400, "out_dir is not a directory");
+        }
+        if !out_dir.exists() {
+            if let Err(error) = std::fs::create_dir_all(&out_dir) {
+                return Response::text(
+                    500,
+                    format!("creating {}: {error:#}", out_dir.display()),
+                );
+            }
+        }
+        if request.previous.is_some() && request.start_page.is_some() {
+            return Response::text(400, "start_page cannot be combined with previous");
+        }
+        let previous = match &request.previous {
+            Some(path) => {
+                let path = PathBuf::from(path);
+                match score2ebook_core::bundle::read_bundle(&path) {
+                    Ok(pair) => Some(pair),
+                    Err(error) => return Response::text(400, format!("{error:#}")),
+                }
+            }
+            None => None,
+        };
+        let pdf = match self.source_pdf_bytes() {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return Response::text(500, format!("reading the source PDF: {error:#}"))
+            }
+        };
+        let project = match self.project() {
+            Ok(project) => project,
+            Err(error) => {
+                return Response::text(500, format!("reading the project: {error:#}"))
+            }
+        };
+        let options = SplitOptions {
+            pages_per_slice: request.pages_per_slice,
+            count: request.count,
+            start_page: request.start_page,
+            previous,
+        };
+        let parent_bundle = self
+            .bundle_path
+            .as_deref()
+            .and_then(|path| path.file_name())
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+            .or_else(|| {
+                Path::new(&project.doc.source)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "source.pdf".to_owned());
+        let previous_name = request.previous.as_deref().and_then(|path| {
+            Path::new(path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+        });
+        let total_pages = self.pdf.page_count().ok().map(|count| count as u32);
+        let slices = match score2ebook_core::series::split_project_with_names(
+            &pdf,
+            &project,
+            &options,
+            Some(&parent_bundle),
+            previous_name.as_deref(),
+            total_pages,
+            journal_now_ms(),
+        ) {
+            Ok(slices) => slices,
+            Err(error) => return Response::text(400, format!("{error:#}")),
+        };
+        if slices.is_empty() {
+            return Response::text(400, "document has no pages to split");
+        }
+        let mut entries = Vec::with_capacity(slices.len());
+        for slice in &slices {
+            let file = score2ebook_core::series::slice_file_name(&parent_bundle, slice.series.index);
+            let path = out_dir.join(file);
+            if let Err(error) =
+                score2ebook_core::bundle::write_bundle(&path, &pdf, &slice.project)
+            {
+                return Response::text(
+                    500,
+                    format!("writing {}: {error:#}", path.display()),
+                );
+            }
+            entries.push(json!({
+                "path": path.display().to_string(),
+                "index": slice.series.index,
+                "total": slice.series.total,
+                "first_page": slice.series.first_page,
+                "last_page": slice.series.last_page,
+                "overlap_next": slice.series.overlap_next,
+                "trailing_section": slice.series.trailing_section,
+            }));
+        }
+        let series_id = slices
+            .first()
+            .map(|slice| slice.series.id.clone())
+            .unwrap_or_default();
+        Response::json(json!({
+            "series_id": series_id,
+            "slices": entries,
+            "warnings": [],
+        }))
+    }
+
+    fn merge_projects(&mut self, body: &[u8]) -> Response {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = body;
+            return Response::text(400, "merging to a path is not available in the browser");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.merge_projects_native(body)
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn merge_projects_native(&mut self, body: &[u8]) -> Response {
+        #[derive(serde::Deserialize)]
+        struct Request {
+            inputs: Vec<String>,
+            out: String,
+            #[serde(default)]
+            force: bool,
+            #[serde(default)]
+            on_conflict: Option<MergeConflict>,
+        }
+        let request: Request = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(error) => return Response::text(400, format!("invalid merge request: {error}")),
+        };
+        let out = PathBuf::from(&request.out);
+        let valid_extension = out
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("s2e"));
+        if !valid_extension {
+            return Response::text(400, "out must end in .s2e");
+        }
+        if request.inputs.is_empty() {
+            return Response::text(400, "at least one slice is required");
+        }
+        let mut inputs = Vec::with_capacity(request.inputs.len());
+        let mut series_id = String::new();
+        for name in &request.inputs {
+            let path = Path::new(name);
+            let bytes = match std::fs::read(path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    return Response::text(
+                        500,
+                        format!("reading {}: {error}", path.display()),
+                    )
+                }
+            };
+            let (pdf, project) = match score2ebook_core::bundle::read_bundle_bytes(&bytes) {
+                Ok(pair) => pair,
+                Err(error) => return Response::text(400, format!("{error:#}")),
+            };
+            if series_id.is_empty() {
+                if let Some(series) = &project.series {
+                    series_id = series.id.clone();
+                }
+            }
+            inputs.push((pdf, project));
+        }
+        let options = MergeOptions {
+            force: request.force,
+            on_conflict: request.on_conflict.unwrap_or_default(),
+        };
+        let outcome = match score2ebook_core::series::merge_slices(
+            inputs,
+            &request.inputs,
+            &options,
+            journal_now_ms(),
+        ) {
+            Ok(outcome) => outcome,
+            Err(error) => return Response::text(400, format!("{error:#}")),
+        };
+        if let Err(error) =
+            score2ebook_core::bundle::write_bundle(&out, &outcome.pdf, &outcome.project)
+        {
+            return Response::text(500, format!("writing {}: {error:#}", out.display()));
+        }
+        Response::json(json!({
+            "path": out.display().to_string(),
+            "pages": outcome.project.doc.pages.len(),
+            "series_id": series_id,
+            "warnings": outcome.warnings,
+        }))
     }
 
     fn set_translation(&mut self, body: &[u8]) -> Response {
