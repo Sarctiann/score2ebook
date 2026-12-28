@@ -456,6 +456,13 @@ fn the_edit_ops_round_trip_through_the_json_the_client_sends() {
             block: 7,
             kind: BlockKind::Caption,
         },
+        Edit::AddTranslation {
+            rect: rect(40.0, 300.0, 320.0, 360.0),
+            text: "<<traducción>> Ejemplo 3-31".to_owned(),
+            kind: BlockKind::Caption,
+            language: "en".to_owned(),
+            after: Some(region_ref(3)),
+        },
     ];
     for edit in edits {
         let json = serde_json::to_value(&edit).unwrap();
@@ -477,6 +484,48 @@ fn the_edit_ops_round_trip_through_the_json_the_client_sends() {
     );
     let figure: Edit = serde_json::from_str(r#"{"op":"figure","block":7}"#).unwrap();
     assert_eq!(figure, Edit::Figure { block: 7 });
+
+    let add: Edit = serde_json::from_str(
+        r#"{
+            "op": "add_translation",
+            "rect": {"x0": 40, "y0": 300, "x1": 320, "y1": 360},
+            "text": "<<traducción>> Ejemplo 3-31",
+            "kind": "caption",
+            "language": "en"
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        add,
+        Edit::AddTranslation {
+            rect: rect(40.0, 300.0, 320.0, 360.0),
+            text: "<<traducción>> Ejemplo 3-31".to_owned(),
+            kind: BlockKind::Caption,
+            language: "en".to_owned(),
+            after: None,
+        }
+    );
+    let with_after: Edit = serde_json::from_str(
+        r#"{
+            "op": "add_translation",
+            "rect": {"x0": 40, "y0": 300, "x1": 320, "y1": 360},
+            "text": "<<traducción>> Ejemplo 3-31",
+            "kind": "caption",
+            "language": "en",
+            "after": {"kind": "region", "region": 3}
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        with_after,
+        Edit::AddTranslation {
+            rect: rect(40.0, 300.0, 320.0, 360.0),
+            text: "<<traducción>> Ejemplo 3-31".to_owned(),
+            kind: BlockKind::Caption,
+            language: "en".to_owned(),
+            after: Some(region_ref(3)),
+        }
+    );
 }
 
 #[test]

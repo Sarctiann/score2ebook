@@ -9,7 +9,9 @@
 use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::model::{BlockKind, FlowRef, Page, Rect, Region, RegionKind, RegionSource};
+use crate::model::{
+    BlockKind, FlowRef, Page, Rect, Region, RegionKind, RegionSource, TextBlock, TextTranslation,
+};
 use crate::textflow;
 
 /// Smallest half a cut may leave, in PDF points. Below this the halves are
@@ -86,6 +88,15 @@ pub enum Edit {
         block: u32,
         kind: BlockKind,
     },
+    /// Adds a text block carrying translated text from an image region.
+    AddTranslation {
+        rect: Rect,
+        text: String,
+        kind: BlockKind,
+        language: String,
+        #[serde(default)]
+        after: Option<FlowRef>,
+    },
 }
 
 /// Applies one edit and reports the item to select afterwards.
@@ -141,8 +152,131 @@ pub fn apply(page: &mut Page, edit: &Edit) -> Result<Option<ItemFocus>> {
             set_block_kind(page, *block, *kind)?;
             Some(ItemFocus::text(*block))
         }
+        Edit::AddTranslation {
+            rect,
+            text,
+            kind,
+            language,
+            after,
+        } => {
+            let id = add_translation(page, *rect, text, *kind, language, after.as_ref())?;
+            Some(ItemFocus::text(id))
+        }
     };
     Ok(focus)
+}
+
+/// Adds a translated block next to an existing block or region, without
+/// absorbing it into any image region.
+pub fn add_translation(
+    page: &mut Page,
+    rect: Rect,
+    text: &str,
+    kind: BlockKind,
+    language: &str,
+    after: Option<&FlowRef>,
+) -> Result<u32> {
+    let Some(suffix) = text.strip_prefix("<<traducción>>") else {
+        bail!("translation block must start with <<traducción>>");
+    };
+    if !suffix.chars().next().is_some_and(char::is_whitespace) || suffix.trim().is_empty() {
+        bail!("translation block must start with <<traducción>>");
+    }
+    if !matches!(
+        kind,
+        BlockKind::Prose | BlockKind::Caption | BlockKind::Note | BlockKind::Footnote
+    ) {
+        bail!("translation block kind must be prose, caption, note or footnote");
+    }
+    let (page_width, page_height) = page.size;
+    let finite = rect.x0.is_finite()
+        && rect.y0.is_finite()
+        && rect.x1.is_finite()
+        && rect.y1.is_finite();
+    if !finite
+        || rect.x1 <= rect.x0
+        || rect.y1 <= rect.y0
+        || rect.x0 < 0.0
+        || rect.y0 < 0.0
+        || rect.x1 > page_width
+        || rect.y1 > page_height
+    {
+        bail!("translation block must be placed outside image regions");
+    }
+    if page
+        .regions
+        .iter()
+        .any(|region| rect.intersects(&region.rect))
+    {
+        bail!("translation block must be placed outside image regions");
+    }
+    match after {
+        Some(FlowRef::Text { block }) if !page.text.iter().any(|item| item.id == *block) => {
+            bail!("no text block {block} on this page");
+        }
+        Some(FlowRef::Region { region }) if !page.regions.iter().any(|item| item.id == *region) => {
+            bail!("no region {region} on this page");
+        }
+        _ => {}
+    }
+
+    let new_id = next_text_id(page);
+    let source_block = match after {
+        Some(FlowRef::Text { block }) => Some(*block),
+        Some(FlowRef::Region { region }) => Some(*region),
+        None => None,
+    };
+
+    let order: Vec<usize> = (0..page.text.len()).collect();
+    let resolved = textflow::resolve_flow(&page.text, &page.regions, &order, page.flow.as_deref());
+    let mut flow: Vec<FlowRef> = resolved
+        .into_iter()
+        .map(|item| match item {
+            textflow::FlowItem::Text { block } => FlowRef::Text {
+                block: page.text[block].id,
+            },
+            textflow::FlowItem::Figure { region } => FlowRef::Region {
+                region: page.regions[region].id,
+            },
+        })
+        .collect();
+    let new_ref = FlowRef::Text { block: new_id };
+    match after {
+        Some(reference) => {
+            if let Some(position) = flow.iter().position(|item| item == reference) {
+                flow.insert(position + 1, new_ref);
+            } else {
+                flow.push(new_ref);
+            }
+        }
+        None => flow.push(new_ref),
+    }
+
+    page.text.push(TextBlock {
+        id: new_id,
+        rect,
+        text: text.to_owned(),
+        kind,
+        translation: Some(TextTranslation {
+            language: language.to_owned(),
+            added: true,
+            source_block,
+        }),
+    });
+    page.flow = Some(flow);
+    Ok(new_id)
+}
+
+/// Replaces the text strings of a page's blocks in place, preserving ids,
+/// geometry, kinds and translation flags.
+pub fn set_text(page: &mut Page, texts: &[String]) -> Result<()> {
+    if texts.len() != page.text.len() {
+        bail!("expected {} texts, got {}", page.text.len(), texts.len());
+    }
+    for (block, text) in page.text.iter_mut().zip(texts) {
+        block.text = text.clone();
+    }
+    Ok(())
 }
 
 /// Joins two text blocks of one page into the earlier one.

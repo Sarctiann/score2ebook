@@ -570,6 +570,7 @@ impl Default for MergeConflict {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MergeOptions {
     pub force: bool,
     pub on_conflict: MergeConflict,

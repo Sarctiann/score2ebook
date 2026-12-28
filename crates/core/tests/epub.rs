@@ -198,6 +198,25 @@ fn semantic_block(
 }
 
 #[test]
+fn translation_marker_renders_escaped_as_normal_caption_text() {
+    use score2ebook_core::epub::{chapter_xhtml, Chapter};
+
+    let chapter = Chapter {
+        title: "One".to_owned(),
+        items: vec![ChapterItem::Caption {
+            text: "<<traducción>> Ejemplo 3-31".to_owned(),
+            page: 0,
+        }],
+    };
+    let html = chapter_xhtml(&chapter, "en");
+    assert!(
+        html.contains("<p class=\"caption\">&lt;&lt;traducción&gt;&gt; Ejemplo 3-31</p>"),
+        "{html}"
+    );
+    assert!(!html.contains("<<traducción>>"), "{html}");
+}
+
+#[test]
 fn semantic_blocks_render_as_semantic_html() {
     use score2ebook_core::model::{BlockKind, Document, Meta, Page, PageKind};
 
