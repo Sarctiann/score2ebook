@@ -33,6 +33,7 @@ fn region(id: u32, rect: Rect, kind: RegionKind) -> Region {
         caption: None,
         source: RegionSource::Auto,
         angle_deg: None,
+        math: None,
     }
 }
 
@@ -74,6 +75,7 @@ fn page() -> Page {
         review: ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 

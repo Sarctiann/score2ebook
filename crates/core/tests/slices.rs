@@ -32,6 +32,7 @@ fn page(index: u32) -> Page {
         review: ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 
@@ -320,6 +321,7 @@ fn copying_preserves_pages_and_metadata() {
         caption: Some("Figure".to_owned()),
         source: RegionSource::Edited,
         angle_deg: Some(1.5),
+        math: None,
     });
     rich.absorbed.push(TextBlock {
         id: 7,

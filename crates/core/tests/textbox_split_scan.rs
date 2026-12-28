@@ -59,6 +59,7 @@ fn scanned_page() -> Page {
         review: ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 

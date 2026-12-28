@@ -87,6 +87,9 @@ pub enum BlockKind {
     RunningHeader,
     Caption,
     Footnote,
+    /// A code listing or preformatted technical block. Never translated;
+    /// preserves line breaks and indentation.
+    Code,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -155,6 +158,18 @@ pub enum RegionKind {
     Score,
     /// A figure, diagram or photo: an image that owns every block it covers.
     Figure,
+    /// A legible formula/expression segment: always an image, never prose.
+    Formula,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct MathInfo {
+    /// True for a display equation, false for an inline expression.
+    #[serde(default)]
+    pub display: bool,
+    /// Reserved for an optional later agent/translator-supplied LaTeX string.
+    #[serde(default)]
+    pub latex: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -170,6 +185,8 @@ pub struct Region {
     /// systems the region covers, which is 0 for a figure.
     #[serde(default)]
     pub angle_deg: Option<f32>,
+    #[serde(default)]
+    pub math: Option<MathInfo>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -269,6 +286,29 @@ pub struct Page {
     pub flow: Option<Vec<FlowRef>>,
     #[serde(default)]
     pub translation: Option<PageTranslation>,
+    #[serde(default)]
+    pub text_repair: Option<PageTextRepair>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageTextRepair {
+    pub version: u32,
+    pub blocks: Vec<RepairedText>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RepairedText {
+    pub block: u32,
+    pub original: String,
+    pub repaired: String,
+    pub rules: Vec<TextRepairRule>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextRepairRule {
+    MissingSpace,
+    Ligature,
 }
 
 /// Where a chapter starts and what its nav entry says.

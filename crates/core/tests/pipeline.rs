@@ -81,6 +81,7 @@ fn repeated_headings_do_not_become_chapters() {
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     };
 
     let doc = Document {
@@ -157,6 +158,7 @@ fn build_epub_splits_at_marks_and_keeps_front_matter() {
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     };
 
     let doc = Document {
@@ -231,6 +233,7 @@ fn a_mark_on_page_zero_titles_the_first_chapter() {
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -286,6 +289,7 @@ fn running_headers_never_reach_the_epub() {
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -571,6 +575,7 @@ fn region_alt(
         caption: caption.map(str::to_owned),
         source: RegionSource::Auto,
         angle_deg: None,
+        math: None,
     };
     let page = Page {
         index: 0,
@@ -587,6 +592,7 @@ fn region_alt(
         review: ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     };
     let doc = Document {
         source: String::new(),

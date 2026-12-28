@@ -2,7 +2,7 @@ use std::path::Path;
 
 use score2ebook_core::model::*;
 use score2ebook_core::project::{
-    Project, Settings, TranslationInfo, TranslationStatus, PROJECT_VERSION,
+    DetectionMode, Project, Settings, TranslationInfo, TranslationStatus, PROJECT_VERSION,
 };
 
 fn sample_document() -> Document {
@@ -42,6 +42,7 @@ fn sample_document() -> Document {
                     caption: None,
                     source: RegionSource::Auto,
                     angle_deg: None,
+                    math: None,
                 },
                 Region {
                     id: 2,
@@ -51,6 +52,7 @@ fn sample_document() -> Document {
                     caption: Some("Ejemplo 3-31".to_owned()),
                     source: RegionSource::Edited,
                     angle_deg: None,
+                    math: None,
                 },
             ],
             absorbed_blocks: 0,
@@ -60,6 +62,7 @@ fn sample_document() -> Document {
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -232,13 +235,23 @@ fn settings_default_and_round_trip() {
     project.settings.target_width_px = 800;
     project.settings.dpi = 200.0;
     project.settings.screen_px_height = 1200;
+    project.settings.detection_mode = DetectionMode::Book;
     project.save(&path).unwrap();
 
     let back = Project::load(&path).unwrap();
     assert_eq!(back.settings.target_width_px, 800);
     assert_eq!(back.settings.dpi, 200.0);
     assert_eq!(back.settings.screen_px_height, 1200);
+    assert_eq!(back.settings.detection_mode, DetectionMode::Book);
     assert_eq!(back.settings.to_options().target_width_px, 800);
+    assert_eq!(back.settings.to_options().detection_mode, DetectionMode::Book);
+}
+
+#[test]
+fn old_settings_load_detection_mode_auto() {
+    let settings: Settings =
+        serde_json::from_str(r#"{"target_width_px": 1400, "language": "es"}"#).unwrap();
+    assert_eq!(settings.detection_mode, DetectionMode::Auto);
 }
 
 #[test]

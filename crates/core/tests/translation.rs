@@ -51,6 +51,7 @@ fn fixture_page() -> Page {
             caption: Some("Figura".to_owned()),
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
         absorbed_blocks: 1,
         absorbed: vec![text(
@@ -64,6 +65,7 @@ fn fixture_page() -> Page {
         review: ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 
@@ -419,6 +421,7 @@ fn build_epub_renders_added_blocks_as_their_kind_in_flow_order() {
             review: ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         };
         edit::apply(
             &mut page,

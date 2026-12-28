@@ -425,6 +425,7 @@ fn absorb_returns_the_blocks_that_left_the_text_flow() {
         caption: None,
         source: RegionSource::Auto,
         angle_deg: None,
+        math: None,
     };
     let blocks = vec![
         TextBlock {
@@ -608,6 +609,7 @@ fn a_figure_absorbs_every_block_it_touches() {
         caption: None,
         source: RegionSource::Auto,
         angle_deg: None,
+        math: None,
     };
 
     let (kept, dropped) = absorb(blocks, &[figure]);
@@ -632,6 +634,7 @@ fn a_score_region_keeps_its_caption_as_text() {
         caption: None,
         source: RegionSource::Auto,
         angle_deg: None,
+        math: None,
     };
 
     let (kept, dropped) = absorb(blocks, &[score]);
@@ -881,6 +884,7 @@ fn a_recovered_block_enters_the_saved_flow_without_moving_anything() {
         caption: None,
         source: RegionSource::Auto,
         angle_deg: None,
+        math: None,
     };
     let blocks = vec![
         flow_block(1, "B", 100.0),

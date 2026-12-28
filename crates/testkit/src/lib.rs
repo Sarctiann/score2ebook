@@ -79,6 +79,10 @@ pub enum FixtureKind {
     ProsePhoto,
     /// A photo painted over two staves: its score overlap must win.
     PhotoOnStaves,
+    /// A prose page with a monospace code listing and a ruled table: no staves.
+    BookProse,
+    /// A full staff with barline evidence, plus prose: a music page.
+    MusicStaves,
 }
 
 impl FixtureKind {
@@ -111,6 +115,8 @@ impl FixtureKind {
         FixtureKind::FigurePanel,
         FixtureKind::ProsePhoto,
         FixtureKind::PhotoOnStaves,
+        FixtureKind::BookProse,
+        FixtureKind::MusicStaves,
     ];
 }
 
@@ -198,6 +204,14 @@ fn tilted_staff(content: &mut String, x0: f32, x1: f32, y_top: f32, degrees: f32
         content.push_str(&format!("{x0} {} m {x1} {} l S\n", y(x0), y(x1)));
     }
     content.push_str("Q\n");
+    // Barlines give the synthetic staff its musical evidence.
+    for fraction in [0.15_f32, 0.35, 0.65, 0.85] {
+        let x = x0 + (x1 - x0) * fraction;
+        let line_y = |base: f32| PAGE_HEIGHT - (base + (x - x0) * slope) - 1.0;
+        let top = line_y(y_top);
+        let bottom = line_y(y_top + 4.0 * STAFF_SPACE);
+        content.push_str(&format!("{x} {top} m {x} {bottom} l S\n"));
+    }
 }
 
 fn build_skewed(degrees: f32) -> Result<NamedTempFile> {
@@ -210,7 +224,7 @@ fn build_skewed(degrees: f32) -> Result<NamedTempFile> {
     spaced_text(&mut content, &title_font, 40.0, 40.0, 20.0, "CAPITULO UNO");
     text_sized(&mut content, &font, 40.0, 100.0, 11.0, FILLER);
     text_sized(&mut content, &font, 40.0, 120.0, 11.0, SHORT_FILLER);
-    staff(&mut content, 40.0, 440.0, 300.0);
+    scanned_staff(&mut content, 40.0, 440.0, 300.0);
     page.insert_contents(&mut source, content.as_bytes(), true)?;
 
     let scale = 200.0 / 72.0;
@@ -266,7 +280,7 @@ fn build_colour_scan() -> Result<NamedTempFile> {
     let mut content = String::new();
     spaced_text(&mut content, &title_font, 40.0, 40.0, 20.0, "CAPITULO UNO");
     text_sized(&mut content, &font, 40.0, 100.0, 11.0, FILLER);
-    staff(&mut content, 40.0, 440.0, 300.0);
+    scanned_staff(&mut content, 40.0, 440.0, 300.0);
     // A red patch over the staff, so a crop must keep it red.
     content.push_str("1 0 0 rg 60 520 120 60 re f\n");
     page.insert_contents(&mut source, content.as_bytes(), true)?;
@@ -305,7 +319,7 @@ fn build_scanned(blank: bool) -> Result<NamedTempFile> {
         spaced_text(&mut content, &title_font, 40.0, 40.0, 20.0, "CAPITULO UNO");
         text_sized(&mut content, &font, 40.0, 100.0, 11.0, FILLER);
         text_sized(&mut content, &font, 40.0, 120.0, 11.0, SHORT_FILLER);
-        staff(&mut content, 40.0, 440.0, 300.0);
+        scanned_staff(&mut content, 40.0, 440.0, 300.0);
     }
     page.insert_contents(&mut source, content.as_bytes(), true)?;
 
@@ -625,6 +639,73 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
             staff(&mut content, 40.0, 440.0, 300.0);
             staff(&mut content, 40.0, 440.0, 420.0);
         }
+        FixtureKind::BookProse => {
+            text_sized(
+                &mut content,
+                &title_font,
+                40.0,
+                60.0,
+                16.0,
+                "Chapter 3 Overview",
+            );
+            for (n, line) in [
+                "Prose explains how the pipeline works",
+                "and how pages are classified together",
+            ]
+            .iter()
+            .enumerate()
+            {
+                text_sized(
+                    &mut content,
+                    &font,
+                    COLUMN_LEFT,
+                    100.0 + n as f32 * 18.0,
+                    11.0,
+                    line,
+                );
+            }
+            for (n, line) in ["if value > 0 {", "    return value + 1;", "}"]
+                .iter()
+                .enumerate()
+            {
+                text_sized(
+                    &mut content,
+                    &title_font,
+                    COLUMN_LEFT,
+                    160.0 + n as f32 * 14.0,
+                    10.0,
+                    line,
+                );
+            }
+            for y in [260.0, 284.0, 308.0, 332.0, 356.0] {
+                rule(&mut content, 120.0, 480.0, y);
+            }
+            vrule(&mut content, 120.0, 260.0, 356.0);
+            vrule(&mut content, 480.0, 260.0, 356.0);
+            for (n, (x, label)) in [
+                (130.0, "Name"),
+                (300.0, "Value"),
+                (130.0, "alpha"),
+                (300.0, "42"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                text_sized(
+                    &mut content,
+                    &font,
+                    *x,
+                    280.0 + (n / 2) as f32 * 24.0,
+                    10.0,
+                    label,
+                );
+            }
+        }
+        FixtureKind::MusicStaves => {
+            text(&mut content, &font, COLUMN_LEFT, 100.0, FILLER);
+            staff(&mut content, 40.0, 440.0, 300.0);
+            text(&mut content, &font, COLUMN_LEFT, 380.0, SHORT_FILLER);
+        }
         FixtureKind::VectorDiagram => {
             text(&mut content, &font, COLUMN_LEFT, 100.0, FILLER);
             // Two boxes 10 pt apart: one figure only if the pieces merge.
@@ -701,6 +782,29 @@ fn vrule(content: &mut String, x: f32, y0_top: f32, y1_top: f32) {
 fn staff(content: &mut String, x0: f32, x1: f32, y_top: f32) {
     for line in 0..5 {
         rule(content, x0, x1, y_top + line as f32 * STAFF_SPACE);
+    }
+    // Solid notehead blobs centered on the second line are the musical
+    // evidence the auto classifier looks for. Eight keep at least four in each
+    // column of a gutter-spanning staff.
+    for fraction in [0.15_f32, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85] {
+        let x = x0 + (x1 - x0) * fraction;
+        let centre = y_top + STAFF_SPACE + 0.5;
+        let top = centre - 2.75;
+        let bottom = PAGE_HEIGHT - (top + 5.5);
+        content.push_str(&format!("{x} {bottom} 6 5.5 re f\n"));
+    }
+}
+
+/// A scanned-page staff with thin barlines as its musical evidence. Raster
+/// scans resample slightly, so these survive the scan without changing the
+/// page skew estimate.
+fn scanned_staff(content: &mut String, x0: f32, x1: f32, y_top: f32) {
+    for line in 0..5 {
+        rule(content, x0, x1, y_top + line as f32 * STAFF_SPACE);
+    }
+    for fraction in [0.15_f32, 0.35, 0.65, 0.85] {
+        let x = x0 + (x1 - x0) * fraction;
+        vrule(content, x, y_top, y_top + 4.0 * STAFF_SPACE);
     }
 }
 

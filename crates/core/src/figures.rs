@@ -134,6 +134,7 @@ pub fn detect_scanned_figures(
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         });
     }
     regions
@@ -415,6 +416,7 @@ mod tests {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         };
         let figures = detect_scanned_figures(&raster, (400.0, 400.0), &[], &[score], 2);
         assert!(figures.is_empty(), "{figures:?}");

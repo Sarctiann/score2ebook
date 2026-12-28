@@ -21,6 +21,7 @@ fn page(index: u32, blocks: Vec<TextBlock>) -> Page {
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 

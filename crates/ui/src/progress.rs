@@ -156,6 +156,7 @@ mod tests {
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         }
     }
 

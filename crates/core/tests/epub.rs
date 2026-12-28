@@ -247,6 +247,7 @@ fn semantic_blocks_render_as_semantic_html() {
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         }],
         chapters: Vec::new(),
     };
@@ -296,6 +297,7 @@ fn the_epub_follows_the_page_flow() {
             review: ReviewStatus::Pending,
             flow: Some(vec![FlowRef::Text { block: 2 }, FlowRef::Text { block: 1 }]),
             translation: None,
+            text_repair: None,
         }],
         chapters: Vec::new(),
     };

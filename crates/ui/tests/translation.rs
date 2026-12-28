@@ -64,6 +64,7 @@ fn synthetic_page(translated: bool) -> Page {
             caption: Some("Figure".to_owned()),
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
         absorbed_blocks: 1,
         absorbed: vec![text(
@@ -77,6 +78,7 @@ fn synthetic_page(translated: bool) -> Page {
         review: ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 

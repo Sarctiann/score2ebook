@@ -47,6 +47,7 @@ fn synthetic_project() -> Project {
                     status: PageTranslationStatus::Translated,
                     updated_at: 42,
                 }),
+                text_repair: None,
             }],
             chapters: vec![ChapterMark {
                 page: 0,

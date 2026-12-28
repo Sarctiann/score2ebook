@@ -505,6 +505,7 @@ pub fn block_to_figure(page: &mut Page, block: u32) -> Result<u32> {
         caption: None,
         source: RegionSource::Manual,
         angle_deg: None,
+        math: None,
     });
 
     textflow::reabsorb(page);

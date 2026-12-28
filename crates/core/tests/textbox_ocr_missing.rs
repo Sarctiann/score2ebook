@@ -27,6 +27,7 @@ fn a_missing_tesseract_is_a_clear_error() {
         review: ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     };
 
     let error = regroup(&pdf, &mut page, Rect::new(40.0, 90.0, 400.0, 140.0)).unwrap_err();

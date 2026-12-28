@@ -6,12 +6,13 @@ use crate::classify::{classify, probe};
 use crate::columns::detect_columns;
 use crate::epub::{Chapter, ChapterItem, EpubBook};
 use crate::model::{
-    BlockKind, ColorMode, Document, Meta, Page as ModelPage, PageKind, Rect, Region, RegionKind,
-    RegionSource, System, TextBlock,
+    BlockKind, ColorMode, Document, FindingKind, Meta, Page as ModelPage, PageKind, Rect, Region,
+    RegionKind, RegionSource, Staff, System, TextBlock,
 };
 use crate::ocr;
 use crate::pdf::{Gray8, PdfDoc, Rgb8};
-use crate::raster::page_raster;
+use crate::project::DetectionMode;
+use crate::raster::{page_raster, Raster};
 use crate::regions::{attach_captions, build_regions, staff_bounds};
 use crate::render::{
     apply_kaleido, crop_from_page, crop_from_page_color, crop_rotated_from_page,
@@ -32,6 +33,7 @@ pub struct Options {
     pub target_width_px: u32,
     pub screen_px_height: u32,
     pub color_mode: ColorMode,
+    pub detection_mode: DetectionMode,
 }
 
 impl Default for Options {
@@ -41,8 +43,16 @@ impl Default for Options {
             target_width_px: 1400,
             screen_px_height: 1872,
             color_mode: ColorMode::Grayscale,
+            detection_mode: DetectionMode::Auto,
         }
     }
+}
+
+/// The document plus the concrete mode the detection run resolved to.
+#[derive(Debug, Clone)]
+pub struct DetectedDocument {
+    pub doc: Document,
+    pub mode: DetectionMode,
 }
 /// Prose that sits beside a system, on its vertical band and outside its staves,
 /// is an annotation tied to the example: it renders as a note, not as body text.
@@ -104,6 +114,295 @@ pub fn detect_pages(
     detect_pages_streaming(pdf, opts, selection, &mut |_| {})
 }
 
+/// Maximum number of pages probed when auto-classifying a document.
+const AUTO_PROBE_PAGES: usize = 32;
+/// Share of the selected pages that must be plausible staff pages in a long
+/// document before it is classified as music.
+const AUTO_MUSIC_SHARE: f32 = 0.10;
+/// Private-use ratio that proves a music font is present in the text layer.
+const MUSIC_FONT_PRIVATE_USE_RATIO: f32 = 0.005;
+
+/// Chooses the concrete detection mode for a document. Explicit `Music`/`Book`
+/// wins unchanged; `Auto` probes up to 32 evenly spaced selected pages.
+pub fn resolve_detection_mode(
+    pdf: &PdfDoc,
+    selection: Option<&PageSelection>,
+    requested: DetectionMode,
+) -> Result<DetectionMode> {
+    if requested != DetectionMode::Auto {
+        return Ok(requested);
+    }
+    if let Some(selection) = selection {
+        selection.validate(pdf.page_count()? as u32)?;
+    }
+
+    let selected: Vec<usize> = (0..pdf.page_count()?)
+        .filter(|index| selection.is_none_or(|selection| selection.contains(*index as u32)))
+        .collect();
+    if selected.is_empty() {
+        return Ok(DetectionMode::Book);
+    }
+
+    let probes: Vec<usize> = if selected.len() <= AUTO_PROBE_PAGES {
+        selected
+    } else {
+        (0..AUTO_PROBE_PAGES)
+            .map(|step| {
+                let offset = step * (selected.len() - 1) / (AUTO_PROBE_PAGES - 1);
+                selected[offset]
+            })
+            .collect()
+    };
+
+    let mut plausible_pages = 0usize;
+    for &index in &probes {
+        let probed = probe(pdf, index)?;
+        let kind = classify(&probed);
+        let raster = if kind == PageKind::Scanned {
+            let probe_raster = page_raster(pdf, index, 100.0)?;
+            let skew_deg = scan::estimate_skew(&probe_raster);
+            scan::deskewed_raster(pdf, index, 200.0, skew_deg)?
+        } else {
+            page_raster(pdf, index, 200.0)?
+        };
+        let size = pdf.page(index)?.size();
+        let columns = detect_columns(&raster, size);
+        let band = if kind == PageKind::Scanned { 2 } else { 1 };
+        let private_use = probed.private_use_ratio > MUSIC_FONT_PRIVATE_USE_RATIO;
+
+        let mut plausible = false;
+        for column in &columns {
+            for staff in find_staves_with_band(&raster, *column, band) {
+                if plausible_staff(&raster, &staff, *column, private_use) {
+                    plausible = true;
+                    break;
+                }
+            }
+            if plausible {
+                break;
+            }
+        }
+        if plausible {
+            plausible_pages += 1;
+        }
+    }
+
+    let probed = probes.len();
+    let needed = if probed <= 4 {
+        1
+    } else {
+        ((probed as f32 * AUTO_MUSIC_SHARE).ceil() as usize).max(2)
+    };
+    Ok(if plausible_pages >= needed {
+        DetectionMode::Music
+    } else {
+        DetectionMode::Book
+    })
+}
+
+fn plausible_staff(raster: &Raster, staff: &Staff, column: Rect, private_use: bool) -> bool {
+    if staff.x1 - staff.x0 < column.width() * 0.5 {
+        return false;
+    }
+    let gaps: Vec<f32> = staff.ys.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let spacing = gaps.iter().sum::<f32>() / gaps.len() as f32;
+    if spacing <= 0.0
+        || gaps
+            .iter()
+            .any(|gap| (gap - spacing).abs() > spacing * 0.25)
+    {
+        return false;
+    }
+    if !clear_five_lines(raster, staff) {
+        return false;
+    }
+    if private_use {
+        return true;
+    }
+    if barline_strokes(raster, staff) >= 2 {
+        return true;
+    }
+    notehead_blobs(raster, staff, spacing) >= 4
+}
+
+/// Rejects a thick filled rule pretending to be five staff lines: the gap
+/// between adjacent lines must still be mostly blank.
+fn clear_five_lines(raster: &Raster, staff: &Staff) -> bool {
+    let x0 = (staff.x0 * raster.scale).floor().max(0.0) as u32;
+    let x1 = (staff.x1 * raster.scale).ceil().min(raster.width as f32) as u32;
+    if x1 <= x0 {
+        return false;
+    }
+    for pair in staff.ys.windows(2) {
+        let middle = ((pair[0] + pair[1]) / 2.0 * raster.scale).round() as i32;
+        if middle < 0 || middle >= raster.height as i32 {
+            continue;
+        }
+        let row = middle as u32;
+        let ink = (x0..x1).filter(|&x| raster.is_ink(x, row)).count() as f32;
+        if ink / (x1 - x0) as f32 >= 0.5 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Counts thin vertical strokes spanning at least 80% of the staff band.
+fn barline_strokes(raster: &Raster, staff: &Staff) -> usize {
+    let x0 = (staff.x0 * raster.scale).floor().max(0.0) as u32;
+    let x1 = (staff.x1 * raster.scale).ceil().min(raster.width as f32) as u32;
+    let y0 = (staff.ys[0] * raster.scale).floor().max(0.0) as u32;
+    let y1 = (staff.ys[4] * raster.scale)
+        .ceil()
+        .min(raster.height as f32) as u32;
+    if x1 <= x0 || y1 <= y0 {
+        return 0;
+    }
+    let height = (y1 - y0) as f32;
+    let max_stroke_px = (2.0 * raster.scale).max(2.0).ceil() as usize;
+    let min_rows = height * 0.80;
+
+    let mut strokes = 0usize;
+    let mut run_start: Option<u32> = None;
+    let finish = |start: u32, end: u32, strokes: &mut usize| {
+        if end - start <= max_stroke_px as u32 {
+            *strokes += 1;
+        }
+    };
+    for x in x0..x1 {
+        let ink = (y0..y1).filter(|&y| raster.is_ink(x, y)).count() as f32;
+        if ink >= min_rows {
+            run_start.get_or_insert(x);
+        } else if let Some(start) = run_start.take() {
+            finish(start, x, &mut strokes);
+        }
+    }
+    if let Some(start) = run_start {
+        finish(start, x1, &mut strokes);
+    }
+    strokes
+}
+
+/// Counts solid notehead-sized blobs inside the staff band, merging the halves
+/// a cleared staff line splits.
+fn notehead_blobs(raster: &Raster, staff: &Staff, spacing_pt: f32) -> usize {
+    let x0 = (staff.x0 * raster.scale).floor().max(0.0) as u32;
+    let x1 = (staff.x1 * raster.scale).ceil().min(raster.width as f32) as u32;
+    let y0 = (staff.ys[0] * raster.scale).floor().max(0.0) as u32;
+    let y1 = (staff.ys[4] * raster.scale)
+        .ceil()
+        .min(raster.height as f32) as u32;
+    if x1 <= x0 || y1 <= y0 {
+        return 0;
+    }
+    let width = (x1 - x0) as usize;
+    let height = (y1 - y0) as usize;
+    let spacing_px = spacing_pt * raster.scale;
+    let line_rows: Vec<bool> = (y0..y1)
+        .map(|y| {
+            let ink = (x0..x1).filter(|&x| raster.is_ink(x, y)).count() as f32;
+            ink / width as f32 >= 0.6
+        })
+        .collect();
+
+    let mut seen = vec![false; width * height];
+    let ink = |x: usize, y: usize| -> bool {
+        !line_rows[y] && raster.is_ink(x0 + x as u32, y0 + y as u32)
+    };
+    let mut components: Vec<(u32, u32, u32, u32, usize)> = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let index = y * width + x;
+            if seen[index] || !ink(x, y) {
+                continue;
+            }
+            seen[index] = true;
+            let mut stack = vec![(x, y)];
+            let (mut min_x, mut min_y, mut max_x, mut max_y) = (x, y, x, y);
+            let mut count = 0usize;
+            while let Some((cx, cy)) = stack.pop() {
+                count += 1;
+                min_x = min_x.min(cx);
+                min_y = min_y.min(cy);
+                max_x = max_x.max(cx);
+                max_y = max_y.max(cy);
+                for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
+                    let nx = cx as i32 + dx;
+                    let ny = cy as i32 + dy;
+                    if nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32 {
+                        continue;
+                    }
+                    let next = ny as usize * width + nx as usize;
+                    if !seen[next] && ink(nx as usize, ny as usize) {
+                        seen[next] = true;
+                        stack.push((nx as usize, ny as usize));
+                    }
+                }
+            }
+            components.push((
+                min_x as u32,
+                min_y as u32,
+                max_x as u32,
+                max_y as u32,
+                count,
+            ));
+        }
+    }
+
+    // Merge the parts one staff line split apart.
+    let merge_gap = (spacing_px * 0.5).max(2.0);
+    let mut changed = true;
+    while changed {
+        changed = false;
+        'merge: for i in 0..components.len() {
+            for j in (i + 1)..components.len() {
+                let a = components[i];
+                let b = components[j];
+                let overlap = a.2.min(b.2) as f32 - a.0.max(b.0) as f32;
+                let tighter = (a.2 - a.0).min(b.2 - b.0) as f32;
+                if tighter <= 0.0 || overlap < tighter * 0.5 {
+                    continue;
+                }
+                let vertical_gap = if a.3 < b.1 {
+                    (b.1 - a.3) as f32
+                } else if b.3 < a.1 {
+                    (a.1 - b.3) as f32
+                } else {
+                    0.0
+                };
+                if vertical_gap > merge_gap {
+                    continue;
+                }
+                let merged = (
+                    a.0.min(b.0),
+                    a.1.min(b.1),
+                    a.2.max(b.2),
+                    a.3.max(b.3),
+                    a.4 + b.4,
+                );
+                components[i] = merged;
+                components.remove(j);
+                changed = true;
+                break 'merge;
+            }
+        }
+    }
+
+    let min_side = spacing_px * 0.6;
+    let max_side = spacing_px * 1.8;
+    components
+        .iter()
+        .filter(|(cx0, cy0, cx1, cy1, pixels)| {
+            let w = (cx1 - cx0 + 1) as f32;
+            let h = (cy1 - cy0 + 1) as f32;
+            if w < min_side || w > max_side || h < min_side || h > max_side {
+                return false;
+            }
+            (*pixels as f32) / (w * h) >= 0.45
+        })
+        .count()
+}
+
 /// A document with every selected page in place but nothing detected yet.
 pub fn skeleton_document(pdf: &PdfDoc, selection: Option<&PageSelection>) -> Result<Document> {
     if let Some(selection) = selection {
@@ -131,6 +430,7 @@ pub fn skeleton_document(pdf: &PdfDoc, selection: Option<&PageSelection>) -> Res
             review: crate::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         });
     }
     Ok(Document {
@@ -152,9 +452,22 @@ pub fn detect_pages_streaming(
     selection: Option<&PageSelection>,
     on_page: &mut dyn FnMut(&ModelPage),
 ) -> Result<Document> {
+    Ok(detect_pages_resolved(pdf, opts, selection, on_page)?.doc)
+}
+
+/// The full detection pipeline, returning both the document and the concrete
+/// mode the run resolved `Auto` to.
+pub fn detect_pages_resolved(
+    pdf: &PdfDoc,
+    opts: &Options,
+    selection: Option<&PageSelection>,
+    on_page: &mut dyn FnMut(&ModelPage),
+) -> Result<DetectedDocument> {
     if let Some(selection) = selection {
         selection.validate(pdf.page_count()? as u32)?;
     }
+    let mode = resolve_detection_mode(pdf, selection, opts.detection_mode)?;
+    let book = mode == DetectionMode::Book;
 
     let mut pages = Vec::new();
     let mut filled_fractions = Vec::new();
@@ -188,58 +501,63 @@ pub fn detect_pages_streaming(
         let px_per_pt = opts.target_width_px as f32 / columns.first().map_or(1.0, |c| c.width());
 
         let mut systems = Vec::new();
-        let gap = if kind == PageKind::Scanned {
-            SCAN_GROUP_GAP_STAFF_HEIGHTS
-        } else {
-            GROUP_GAP_STAFF_HEIGHTS
-        };
-        for column in &columns {
-            let staves = find_staves_with_band(&raster, *column, band);
-            systems.extend(group_systems_with_gap(staves, *column, &raster, gap));
+        if !book {
+            let gap = if kind == PageKind::Scanned {
+                SCAN_GROUP_GAP_STAFF_HEIGHTS
+            } else {
+                GROUP_GAP_STAFF_HEIGHTS
+            };
+            for column in &columns {
+                let staves = find_staves_with_band(&raster, *column, band);
+                systems.extend(group_systems_with_gap(staves, *column, &raster, gap));
+            }
+            systems = merge_across_gutter(systems);
         }
-        systems = merge_across_gutter(systems);
 
         let mut raw_blocks = build_blocks(words, size);
         if kind == PageKind::Scanned {
             crate::review::repair_drop_caps(&mut raw_blocks, &raster);
         }
-        systems = merge_short_systems(systems, opts.screen_px_height, px_per_pt, &raw_blocks);
-        mark_side_notes(&mut raw_blocks, &systems);
 
-        // One region per system. A system that crosses the gutter gets the union
-        // of the columns it touches, not a single column's clamp.
         let mut regions: Vec<Region> = Vec::new();
-        for (index, system) in systems.iter().enumerate() {
-            let (cx, _) = system.rect.centre();
-            let column = columns
-                .iter()
-                .find(|column| cx >= column.x0 && cx <= column.x1)
-                .or_else(|| columns.first())
-                .copied()
-                .unwrap_or(Rect::new(0.0, 0.0, size.0, size.1));
+        if !book {
+            systems = merge_short_systems(systems, opts.screen_px_height, px_per_pt, &raw_blocks);
+            mark_side_notes(&mut raw_blocks, &systems);
 
-            let staffs = staff_bounds(system);
-            let up_limit = index
-                .checked_sub(1)
-                .and_then(|prev| systems.get(prev))
-                .map(|prev| (staff_bounds(prev).y1 + staffs.y0) / 2.0);
-            let down_limit = systems
-                .get(index + 1)
-                .map(|next| (staffs.y1 + staff_bounds(next).y0) / 2.0);
+            // One region per system. A system that crosses the gutter gets the union
+            // of the columns it touches, not a single column's clamp.
+            for (index, system) in systems.iter().enumerate() {
+                let (cx, _) = system.rect.centre();
+                let column = columns
+                    .iter()
+                    .find(|column| cx >= column.x0 && cx <= column.x1)
+                    .or_else(|| columns.first())
+                    .copied()
+                    .unwrap_or(Rect::new(0.0, 0.0, size.0, size.1));
 
-            let system_slice = std::slice::from_ref(system);
-            for mut region in build_regions(system_slice, &raw_blocks, column, &raster) {
-                region.id = regions.len() as u32 + 1;
-                // `build_regions` sees a one-system slice, so its index is
-                // always 0; the page-level system index is this loop's.
-                region.system_ids = vec![index as u32];
-                region.rect = Rect::new(
-                    region.rect.x0,
-                    up_limit.map_or(region.rect.y0, |limit| region.rect.y0.max(limit)),
-                    region.rect.x1,
-                    down_limit.map_or(region.rect.y1, |limit| region.rect.y1.min(limit)),
-                );
-                regions.push(region);
+                let staffs = staff_bounds(system);
+                let up_limit = index
+                    .checked_sub(1)
+                    .and_then(|prev| systems.get(prev))
+                    .map(|prev| (staff_bounds(prev).y1 + staffs.y0) / 2.0);
+                let down_limit = systems
+                    .get(index + 1)
+                    .map(|next| (staffs.y1 + staff_bounds(next).y0) / 2.0);
+
+                let system_slice = std::slice::from_ref(system);
+                for mut region in build_regions(system_slice, &raw_blocks, column, &raster) {
+                    region.id = regions.len() as u32 + 1;
+                    // `build_regions` sees a one-system slice, so its index is
+                    // always 0; the page-level system index is this loop's.
+                    region.system_ids = vec![index as u32];
+                    region.rect = Rect::new(
+                        region.rect.x0,
+                        up_limit.map_or(region.rect.y0, |limit| region.rect.y0.max(limit)),
+                        region.rect.x1,
+                        down_limit.map_or(region.rect.y1, |limit| region.rect.y1.min(limit)),
+                    );
+                    regions.push(region);
+                }
             }
         }
 
@@ -281,6 +599,7 @@ pub fn detect_pages_streaming(
             review: crate::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         };
 
         // A book's first page is its cover: one image, never cropped text.
@@ -294,6 +613,7 @@ pub fn detect_pages_streaming(
                 caption: None,
                 source: RegionSource::Auto,
                 angle_deg: None,
+                math: None,
             };
             let mut blocks = std::mem::take(&mut page_model.text);
             blocks.extend(std::mem::take(&mut page_model.absorbed));
@@ -329,7 +649,7 @@ pub fn detect_pages_streaming(
     if let Some(end) = front_matter_end {
         for page in &mut pages[..end] {
             page.findings
-                .retain(|finding| finding.kind != crate::model::FindingKind::PossibleFigure);
+                .retain(|finding| finding.kind != FindingKind::PossibleFigure);
         }
     }
     image_fallbacks(&mut pages, &filled_fractions, front_matter_end.unwrap_or(0));
@@ -353,8 +673,20 @@ pub fn detect_pages_streaming(
             .collect()
     };
     crate::review::attach_invariants(&mut pages);
+    if book {
+        for page in &mut pages {
+            page.findings.retain(|finding| {
+                !matches!(
+                    finding.kind,
+                    FindingKind::ZeroRegions
+                        | FindingKind::NotationOutsideRegion
+                        | FindingKind::RegionAspectOutlier
+                )
+            });
+        }
+    }
 
-    Ok(Document {
+    let doc = Document {
         source: String::new(),
         meta: Meta {
             title: String::new(),
@@ -362,7 +694,8 @@ pub fn detect_pages_streaming(
         },
         pages,
         chapters,
-    })
+    };
+    Ok(DetectedDocument { doc, mode })
 }
 
 /// A scanned page with almost no text and a large filled panel is a shaded
@@ -394,6 +727,7 @@ fn image_fallbacks(pages: &mut [ModelPage], filled: &[f32], start: usize) {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         };
         let mut blocks = std::mem::take(&mut page.text);
         blocks.extend(std::mem::take(&mut page.absorbed));
@@ -685,6 +1019,10 @@ pub fn build_epub(doc: &Document, crops: &[(u32, Image)], language: &str) -> Res
                             text: block.text.clone(),
                             page: page.index,
                         }),
+                        BlockKind::Code => current.items.push(ChapterItem::Code {
+                            text: block.text.clone(),
+                            page: page.index,
+                        }),
                         _ => current.items.push(ChapterItem::Paragraph {
                             text: block.text.clone(),
                             page: page.index,
@@ -753,6 +1091,13 @@ pub fn figure_alt(region: &Region, language: &str) -> String {
                 "Music staff"
             }
         }
+        RegionKind::Formula => {
+            if spanish {
+                "Fórmula"
+            } else {
+                "Formula"
+            }
+        }
     }
     .to_owned()
 }
@@ -799,6 +1144,7 @@ mod tests {
             review: ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         }
     }
 
@@ -836,6 +1182,7 @@ mod tests {
             caption: None,
             source: crate::model::RegionSource::Manual,
             angle_deg: None,
+            math: None,
         };
         assert_eq!(region_angle(&page(), &region), 0.0);
     }

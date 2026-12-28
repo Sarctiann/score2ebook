@@ -33,6 +33,7 @@ fn page(systems: Vec<System>, regions: Vec<score2ebook_core::model::Region>) -> 
         review: ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 
@@ -309,6 +310,7 @@ fn a_full_page_figure_is_not_an_aspect_outlier() {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
     );
     attach_invariants(std::slice::from_mut(&mut p));
@@ -329,6 +331,7 @@ fn a_narrow_single_staff_example_is_not_an_aspect_outlier() {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
     );
     attach_invariants(std::slice::from_mut(&mut p));
@@ -349,6 +352,7 @@ fn a_chord_label_outside_every_region_is_a_finding() {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
     );
     p.text = vec![TextBlock {
@@ -379,6 +383,7 @@ fn a_separate_sentence_with_a_chord_is_not_a_notation_label() {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
     );
     p.text = vec![TextBlock {
@@ -451,6 +456,7 @@ fn page_layouts_are_image_text_and_mixed() {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
     );
     assert_eq!(score2ebook_core::review::layout(&cover), PageLayout::Image);
@@ -540,6 +546,7 @@ fn score_region() -> score2ebook_core::model::Region {
         caption: None,
         source: score2ebook_core::model::RegionSource::Auto,
         angle_deg: None,
+        math: None,
     }
 }
 
@@ -635,6 +642,7 @@ fn a_full_page_image_scan_is_not_flagged_as_illegible() {
         caption: None,
         source: score2ebook_core::model::RegionSource::Auto,
         angle_deg: None,
+        math: None,
     }];
 
     attach_invariants(std::slice::from_mut(&mut p));

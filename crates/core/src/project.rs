@@ -12,6 +12,17 @@ use crate::series::SeriesInfo;
 
 pub const PROJECT_VERSION: u32 = 1;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DetectionMode {
+    /// Resolve against the selected PDF pages: music if plausible staves are
+    /// found, otherwise book. Never stored as the result of a detection run.
+    #[default]
+    Auto,
+    Music,
+    Book,
+}
+
 /// BCP-47 in the shape the EPUB schema accepts: a two or three letter lowercase
 /// primary subtag, then dotless alphanumeric subtags, e.g. `es`, `en`, `pt-BR`.
 pub fn is_language_tag(tag: &str) -> bool {
@@ -185,6 +196,8 @@ pub struct Settings {
     /// documents. A project setting because it is book metadata the user knows.
     pub language: String,
     pub text: TextStyle,
+    #[serde(default)]
+    pub detection_mode: DetectionMode,
 }
 
 impl Default for Settings {
@@ -196,6 +209,7 @@ impl Default for Settings {
             color_mode: ColorMode::Grayscale,
             language: "es".to_owned(),
             text: TextStyle::default(),
+            detection_mode: DetectionMode::Auto,
         }
     }
 }
@@ -212,6 +226,7 @@ impl Settings {
             target_width_px: self.target_width_px,
             screen_px_height: self.screen_px_height,
             color_mode: self.color_mode,
+            detection_mode: self.detection_mode,
         }
     }
 }

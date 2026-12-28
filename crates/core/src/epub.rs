@@ -56,6 +56,10 @@ pub enum ChapterItem {
         text: String,
         page: u32,
     },
+    Code {
+        text: String,
+        page: u32,
+    },
     Image {
         id: String,
         png: Vec<u8>,
@@ -75,6 +79,7 @@ impl ChapterItem {
             | ChapterItem::Note { page, .. }
             | ChapterItem::Footnote { page, .. }
             | ChapterItem::Caption { page, .. }
+            | ChapterItem::Code { page, .. }
             | ChapterItem::Image { page, .. } => *page,
         }
     }
@@ -158,6 +163,8 @@ pub fn style_sheet(style: &crate::project::TextStyle) -> String {
     css.push_str(&entry_rule("aside.note", &style.note, &style.divider));
     css.push_str(&entry_rule("p.footnote", &style.footnote, &style.divider));
     css.push_str(&entry_rule("p.caption", &style.caption, &style.divider));
+    css.push_str("pre { margin: .8em 0; white-space: pre-wrap; }\n");
+    css.push_str("pre code { font-family: monospace; font-size: 0.9em; }\n");
     css.push_str("ul { margin: .6em 0 .4em 1.1em; padding: 0; }\n");
     css.push_str("li { margin: .25em 0; text-align: left; }\n");
     css.push_str("img { width: 100%; height: auto; }\n");
@@ -340,6 +347,9 @@ pub fn chapter_xhtml(chapter: &Chapter, language: &str) -> String {
             }
             ChapterItem::Caption { text, .. } => {
                 body.push_str(&format!("    <p class=\"caption\">{}</p>\n", escape(text)));
+            }
+            ChapterItem::Code { text, .. } => {
+                body.push_str(&format!("    <pre><code>{}</code></pre>\n", escape(text)));
             }
             ChapterItem::Image { id, alt, .. } => {
                 body.push_str(&format!(

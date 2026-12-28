@@ -24,6 +24,7 @@ fn region(rect: Rect) -> Region {
         caption: None,
         source: RegionSource::Auto,
         angle_deg: None,
+        math: None,
     }
 }
 
@@ -49,6 +50,7 @@ fn document(text: Vec<TextBlock>, regions: Vec<Region>) -> Document {
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
+            text_repair: None,
         }],
         chapters: Vec::<ChapterMark>::new(),
     }

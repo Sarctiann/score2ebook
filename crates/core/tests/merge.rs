@@ -32,6 +32,7 @@ fn page(index: u32) -> Page {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
         absorbed_blocks: 0,
         absorbed: Vec::new(),
@@ -43,6 +44,7 @@ fn page(index: u32) -> Page {
         review: ReviewStatus::Visited,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 

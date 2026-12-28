@@ -18,6 +18,7 @@ fn page(index: u32, kind: PageKind) -> Page {
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
         translation: None,
+        text_repair: None,
     }
 }
 

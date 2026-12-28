@@ -1,4 +1,17 @@
 {
+  "BookProse": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [],
+        "systems": []
+      }
+    ]
+  },
   "ChapterPage": {
     "chapters": [
       {
@@ -152,6 +165,38 @@
       }
     ]
   },
+  "MusicStaves": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 0,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              39.96,
+              256.12,
+              442.08,
+              371.53
+            ],
+            "system_ids": [
+              0
+            ]
+          }
+        ],
+        "systems": [
+          {
+            "angle_deg": -0.0,
+            "staves": 1
+          }
+        ]
+      }
+    ]
+  },
   "Outline": {
     "chapters": [
       {
@@ -278,27 +323,8 @@
         "findings": 0,
         "index": 0,
         "kind": "Vector",
-        "regions": [
-          {
-            "angle_deg": null,
-            "caption": null,
-            "rect": [
-              39.96,
-              456.28,
-              182.16,
-              572.6
-            ],
-            "system_ids": [
-              0
-            ]
-          }
-        ],
-        "systems": [
-          {
-            "angle_deg": -0.0,
-            "staves": 1
-          }
-        ]
+        "regions": [],
+        "systems": []
       }
     ]
   },

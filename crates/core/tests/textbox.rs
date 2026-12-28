@@ -60,6 +60,7 @@ fn page() -> Page {
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         }],
         absorbed_blocks: 0,
         absorbed: Vec::new(),
@@ -68,6 +69,7 @@ fn page() -> Page {
         review: ReviewStatus::Pending,
         flow: Some(vec![FlowRef::Text { block: 2 }, FlowRef::Text { block: 1 }]),
         translation: None,
+        text_repair: None,
     }
 }
 

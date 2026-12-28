@@ -135,6 +135,7 @@ pub fn build_regions(
             caption: None,
             source: RegionSource::Auto,
             angle_deg: None,
+            math: None,
         });
     }
 
