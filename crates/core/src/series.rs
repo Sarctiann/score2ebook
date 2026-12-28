@@ -1,7 +1,15 @@
-//! Series metadata for slices ("tomos") of a larger project.
+//! Series metadata for slices ("tomos") of a larger project, plus the
+//! progressive slice planner and splitter.
 
+use std::path::Path;
+
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use crate::chapters;
+use crate::model::{BlockKind, ChapterMark, Document, Page};
+use crate::project::{Project, PROJECT_VERSION};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SeriesInfo {
@@ -78,4 +86,470 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 pub fn series_id_for(sha256: &str) -> String {
     let prefix: String = sha256.chars().take(16).collect();
     format!("s2e-{prefix}")
+}
+
+/// Options for planning and splitting a project.
+#[derive(Debug, Clone, Default)]
+pub struct SplitOptions {
+    pub pages_per_slice: u32,
+    pub count: Option<u32>,
+    pub start_page: Option<u32>,
+    pub previous: Option<(Vec<u8>, Project)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SlicePlan {
+    pub index: u32,
+    pub first_page: u32,
+    pub last_page: u32,
+    pub overlap_previous: Option<PageRange>,
+    pub overlap_next: Option<PageRange>,
+    pub trailing_section: Option<TrailingSection>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SplitSlice {
+    pub series: SeriesInfo,
+    pub project: Project,
+}
+
+/// The file name convention for a generated slice bundle.
+pub fn slice_file_name(parent_bundle: &str, index: u32) -> String {
+    let stem = Path::new(parent_bundle)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("book");
+    format!("{stem}-slice-{index:02}.S2E")
+}
+
+fn source_file_name(source: &str) -> String {
+    Path::new(source)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| "source.pdf".to_owned())
+}
+
+fn heading_marks(doc: &Document) -> Vec<ChapterMark> {
+    doc.pages
+        .iter()
+        .filter_map(|page| {
+            let titles: Vec<&str> = page
+                .text
+                .iter()
+                .filter(|block| block.kind == BlockKind::Heading)
+                .map(|block| block.text.trim())
+                .filter(|title| !title.is_empty())
+                .collect();
+            if titles.is_empty() {
+                None
+            } else {
+                Some(ChapterMark {
+                    page: page.index,
+                    title: titles.join(" — "),
+                })
+            }
+        })
+        .collect()
+}
+
+fn derived_marks(doc: &Document) -> Vec<ChapterMark> {
+    let mut marks = if !doc.chapters.is_empty() {
+        doc.chapters.clone()
+    } else {
+        let legacy = chapters::legacy_marks(doc);
+        if legacy.is_empty() {
+            heading_marks(doc)
+        } else {
+            legacy
+        }
+    };
+    marks.sort_by_key(|mark| mark.page);
+    marks
+}
+
+/// Section starts inside `[first, last]`, with the slice's first page as an
+/// implicit fallback start when no mark exists at or before it.
+pub fn section_starts(doc: &Document, first: u32, last: u32) -> Vec<ChapterMark> {
+    let all = derived_marks(doc);
+    let has_mark_at_or_before = all.iter().any(|mark| mark.page <= first);
+    let mut marks: Vec<ChapterMark> = all
+        .into_iter()
+        .filter(|mark| mark.page >= first && mark.page <= last)
+        .collect();
+    if !has_mark_at_or_before {
+        marks.push(ChapterMark {
+            page: first,
+            title: String::new(),
+        });
+    }
+    marks.sort_by_key(|mark| mark.page);
+    marks
+}
+
+fn title_option(title: &str) -> Option<String> {
+    (!title.trim().is_empty()).then(|| title.to_owned())
+}
+
+fn title_at(marks: &[ChapterMark], page: u32) -> Option<String> {
+    marks
+        .iter()
+        .find(|mark| mark.page == page)
+        .and_then(|mark| title_option(&mark.title))
+}
+
+fn trailing_section(
+    marks: &[ChapterMark],
+    start: u32,
+    last_page: u32,
+    incomplete: bool,
+) -> TrailingSection {
+    match marks
+        .iter()
+        .filter(|mark| mark.page >= start && mark.page <= last_page)
+        .max_by_key(|mark| mark.page)
+    {
+        Some(mark) => TrailingSection {
+            page: mark.page,
+            title: title_option(&mark.title),
+            incomplete,
+        },
+        None => TrailingSection {
+            page: start,
+            title: None,
+            incomplete,
+        },
+    }
+}
+
+/// Plans progressive, section-aware slices without touching the pages.
+pub fn plan_slices(
+    doc: &Document,
+    _total_pages: u32,
+    options: &SplitOptions,
+    _now_ms: u64,
+) -> Result<Vec<SlicePlan>> {
+    if options.pages_per_slice == 0 {
+        bail!("pages_per_slice must be at least 1");
+    }
+    if options.count == Some(0) {
+        bail!("count must be at least 1");
+    }
+    if options.previous.is_some() && options.start_page.is_some() {
+        bail!("start_page cannot be combined with previous");
+    }
+
+    let Some(first_available) = doc.pages.iter().map(|page| page.index).min() else {
+        return Ok(Vec::new());
+    };
+    let last_doc_page = doc
+        .pages
+        .iter()
+        .map(|page| page.index)
+        .max()
+        .expect("non-empty pages checked above");
+
+    let mut index = 1u32;
+    let mut start = first_available;
+    let mut pending_overlap: Option<PageRange> = None;
+
+    if let Some((_pdf, previous)) = &options.previous {
+        let Some(previous_series) = &previous.series else {
+            bail!("previous slice is not a slice bundle (no series metadata)");
+        };
+        index = previous_series.index.saturating_add(1);
+        start = previous_series
+            .overlap_next
+            .map(|range| range.first_page)
+            .unwrap_or_else(|| previous_series.last_page.saturating_add(1));
+        pending_overlap = previous_series.overlap_next;
+    } else if let Some(requested) = options.start_page {
+        if requested > last_doc_page || requested < first_available {
+            bail!(
+                "start page {requested} is outside the document pages {first_available}..={last_doc_page}"
+            );
+        }
+        start = requested;
+    }
+
+    let n = options.pages_per_slice;
+    let mut plans: Vec<SlicePlan> = Vec::new();
+
+    while start <= last_doc_page {
+        if options
+            .count
+            .is_some_and(|count| plans.len() >= count as usize)
+        {
+            break;
+        }
+
+        let overlap_previous = pending_overlap;
+        let is_completion =
+            overlap_previous.is_some_and(|range| range.first_page == start);
+        let starts = section_starts(doc, start, last_doc_page);
+
+        let (last_page, next_start, overlap_next, trailing) = if is_completion {
+            let next_section = starts
+                .iter()
+                .filter(|mark| mark.page > start)
+                .map(|mark| mark.page)
+                .min()
+                .unwrap_or_else(|| last_doc_page.saturating_add(1));
+            let last_page = next_section.saturating_sub(1).min(last_doc_page);
+            (
+                last_page,
+                next_section,
+                None,
+                TrailingSection {
+                    page: start,
+                    title: title_at(&starts, start),
+                    incomplete: false,
+                },
+            )
+        } else if last_doc_page - start + 1 <= n {
+            (
+                last_doc_page,
+                last_doc_page.saturating_add(1),
+                None,
+                trailing_section(&starts, start, last_doc_page, false),
+            )
+        } else {
+            let budget_end = start.saturating_add(n);
+            let candidate = starts
+                .iter()
+                .filter(|mark| mark.page > start && mark.page <= budget_end)
+                .map(|mark| mark.page)
+                .max();
+            if let Some(section_start) = candidate {
+                let last_page = section_start - 1;
+                (
+                    last_page,
+                    section_start,
+                    None,
+                    trailing_section(&starts, start, last_page, false),
+                )
+            } else {
+                let last_page = start + n - 1;
+                let t = trailing_section(&starts, start, last_page, true);
+                let overlap = PageRange {
+                    first_page: t.page,
+                    last_page,
+                };
+                (last_page, t.page, Some(overlap), t)
+            }
+        };
+
+        if last_page < start {
+            bail!("split did not advance past page {start}");
+        }
+        if let Some(previous_plan) = plans.last() {
+            if last_page <= previous_plan.last_page {
+                bail!("split did not advance past page {}", previous_plan.last_page);
+            }
+        }
+
+        plans.push(SlicePlan {
+            index,
+            first_page: start,
+            last_page,
+            overlap_previous,
+            overlap_next,
+            trailing_section: Some(trailing),
+        });
+
+        if last_page >= last_doc_page {
+            break;
+        }
+        pending_overlap = overlap_next;
+        start = next_start;
+        index = index.saturating_add(1);
+    }
+
+    Ok(plans)
+}
+
+/// Splits a project into slices using the source PDF bytes for identity.
+pub fn split_project(
+    pdf: &[u8],
+    project: &Project,
+    options: &SplitOptions,
+    now_ms: u64,
+) -> Result<Vec<SplitSlice>> {
+    split_project_with_names(pdf, project, options, None, None, None, now_ms)
+}
+
+/// Splits a project with explicit caller-known bundle names and PDF page
+/// count, so the CLI/API can record the actual input file name, previous slice
+/// file name and physical page count.
+pub fn split_project_with_names(
+    pdf: &[u8],
+    project: &Project,
+    options: &SplitOptions,
+    parent_bundle: Option<&str>,
+    previous_bundle: Option<&str>,
+    total_pages: Option<u32>,
+    now_ms: u64,
+) -> Result<Vec<SplitSlice>> {
+    if let Some(series) = &project.series {
+        let source = if project.doc.source.trim().is_empty() {
+            "project"
+        } else {
+            project.doc.source.as_str()
+        };
+        bail!(
+            "{source} is already a slice of series {}; merge it into a plain project before splitting again",
+            series.id
+        );
+    }
+    if options.pages_per_slice == 0 {
+        bail!("pages_per_slice must be at least 1");
+    }
+    if options.count == Some(0) {
+        bail!("count must be at least 1");
+    }
+    if options.previous.is_some() && options.start_page.is_some() {
+        bail!("start_page cannot be combined with previous");
+    }
+
+    let sha256 = sha256_hex(pdf);
+    let byte_size = pdf.len() as u64;
+    let mut series_id = series_id_for(&sha256);
+    let mut parent = parent_bundle
+        .map(str::to_owned)
+        .unwrap_or_else(|| source_file_name(&project.doc.source));
+    let mut created_at = now_ms;
+    let mut explicit_previous = previous_bundle.map(str::to_owned);
+
+    if let Some((_previous_pdf, previous)) = &options.previous {
+        let Some(previous_series) = &previous.series else {
+            bail!("previous slice is not a slice bundle (no series metadata)");
+        };
+        if previous_series.source.sha256 != sha256 {
+            bail!(
+                "previous source PDF does not match the input (sha256 {} vs {})",
+                previous_series.source.sha256,
+                sha256
+            );
+        }
+        let expected_id = series_id_for(&sha256);
+        if previous_series.id != expected_id {
+            bail!(
+                "previous slice belongs to series {}, expected {}",
+                previous_series.id,
+                expected_id
+            );
+        }
+        series_id = previous_series.id.clone();
+        parent = previous_series.parent_bundle.clone();
+        created_at = previous_series.created_at;
+        if explicit_previous.is_none() {
+            explicit_previous = Some(slice_file_name(&parent, previous_series.index));
+        }
+    }
+
+    let last_doc_page = project
+        .doc
+        .pages
+        .iter()
+        .map(|page| page.index)
+        .max()
+        .unwrap_or(0);
+    let total_pages = total_pages
+        .unwrap_or_else(|| last_doc_page.saturating_add(1));
+    let plans = plan_slices(&project.doc, total_pages, options, now_ms)?;
+    if plans.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let complete = plans
+        .last()
+        .is_some_and(|plan| plan.last_page >= last_doc_page);
+    let total = complete.then(|| plans.last().map(|plan| plan.index)).flatten();
+    let first_plan_index = plans[0].index;
+    let language = project
+        .translation
+        .as_ref()
+        .map(|translation| translation.target_language.clone())
+        .unwrap_or_else(|| project.settings.language.clone());
+    let derived = derived_marks(&project.doc);
+
+    let mut slices = Vec::with_capacity(plans.len());
+    for plan in plans {
+        let series = SeriesInfo {
+            id: series_id.clone(),
+            index: plan.index,
+            total,
+            parent_bundle: parent.clone(),
+            previous_bundle: if plan.index == 1 {
+                None
+            } else if plan.index == first_plan_index && explicit_previous.is_some() {
+                explicit_previous.clone()
+            } else {
+                Some(slice_file_name(&parent, plan.index - 1))
+            },
+            source: SeriesSource {
+                sha256: sha256.clone(),
+                byte_size,
+                total_pages,
+            },
+            first_page: plan.first_page,
+            last_page: plan.last_page,
+            overlap_previous: plan.overlap_previous,
+            overlap_next: plan.overlap_next,
+            trailing_section: plan.trailing_section,
+            language: language.clone(),
+            created_at,
+            updated_at: now_ms,
+        };
+
+        let mut pages: Vec<Page> = project
+            .doc
+            .pages
+            .iter()
+            .filter(|page| page.index >= plan.first_page && page.index <= plan.last_page)
+            .cloned()
+            .collect();
+        pages.sort_by_key(|page| page.index);
+
+        let mut chapters: Vec<ChapterMark> = project
+            .doc
+            .chapters
+            .iter()
+            .filter(|mark| mark.page >= plan.first_page && mark.page <= plan.last_page)
+            .cloned()
+            .collect();
+        chapters.sort_by_key(|mark| mark.page);
+        if !chapters.iter().any(|mark| mark.page == plan.first_page) {
+            if let Some(mark) = derived
+                .iter()
+                .find(|mark| mark.page == plan.first_page)
+                .filter(|mark| !mark.title.trim().is_empty())
+            {
+                chapters.push(mark.clone());
+                chapters.sort_by_key(|mark| mark.page);
+            }
+        }
+
+        let slice_project = Project {
+            version: PROJECT_VERSION,
+            doc: Document {
+                source: project.doc.source.clone(),
+                meta: project.doc.meta.clone(),
+                pages,
+                chapters,
+            },
+            settings: project.settings.clone(),
+            ui: project.ui.clone(),
+            series: Some(series.clone()),
+            translation: project.translation.clone(),
+        };
+        slices.push(SplitSlice {
+            series,
+            project: slice_project,
+        });
+    }
+
+    Ok(slices)
 }
