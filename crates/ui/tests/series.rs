@@ -2,7 +2,7 @@ use std::path::Path;
 
 use score2ebook_core::bundle::{read_bundle, read_bundle_bytes, write_bundle};
 use score2ebook_core::model::{
-    Document, PageTranslation, PageTranslationStatus, TextTranslation,
+    PageTranslation, PageTranslationStatus, TextTranslation,
 };
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages, Options};
@@ -79,7 +79,7 @@ fn slice_project(path: &Path, pdf: &[u8]) -> Project {
     }
 }
 
-fn open(dir: &Path, bundle: &Path, pdf: &[u8]) -> Session {
+fn open(_dir: &Path, bundle: &Path, pdf: &[u8]) -> Session {
     if !bundle.exists() {
         let project = slice_project(bundle, pdf);
         write_bundle(bundle, pdf, &project).unwrap();

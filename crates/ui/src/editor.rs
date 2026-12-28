@@ -19,15 +19,17 @@ use score2ebook_core::epub::{escape, style_sheet};
 #[allow(unused_imports)]
 use score2ebook_core::epub::write_epub;
 use score2ebook_core::model::{
-    BlockKind, Document, FindingKind, FlowRef, Page as ModelPage, PageKind, Rect, Region,
-    RegionKind, RegionSource, ReviewStatus,
+    BlockKind, Document, FindingKind, FlowRef, Page as ModelPage, PageKind,
+    PageTranslation, PageTranslationStatus, Rect, Region, RegionKind, RegionSource,
+    ReviewStatus, TextTranslation,
 };
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{
     build_epub, cbz_pages, figure_alt, render_all, render_page_crops,
 };
 use score2ebook_core::project::{
-    is_language_tag, PageHistory, Project, Settings, TranslationInfo, UiSettings, PROJECT_VERSION,
+    is_language_tag, PageHistory, Project, Settings, TranslationInfo, TranslationStatus,
+    UiSettings, PROJECT_VERSION,
 };
 use score2ebook_core::series::SeriesInfo;
 use score2ebook_core::recent::ViewStore;
@@ -497,6 +499,11 @@ impl Editor {
             }
             return;
         }
+        if path == "/api/translation" {
+            self.events.push(serde_json::json!({ "type": "meta-changed" }));
+            self.events.push(serde_json::json!({ "type": "settings-changed" }));
+            return;
+        }
         if matches!(
             path,
             "/api/settings" | "/api/settings/save" | "/api/ui"
@@ -570,6 +577,7 @@ impl Editor {
             ("GET", "/api/review") => Response::json(self.review_list()),
             ("POST", "/api/review/resolve") => self.resolve_review(body),
             ("PUT", "/api/settings") => self.set_settings(body),
+            ("PUT", "/api/translation") => self.set_translation(body),
             ("PUT", "/api/ui") => self.set_ui(body),
             ("PUT", "/api/presence") => self.set_presence(body, client),
             ("POST", "/api/settings/save") => self.save_preferences(),
@@ -599,6 +607,7 @@ impl Editor {
             ("PUT", PageRoute::Text(index)) => self.set_text(index, body),
             ("PUT", PageRoute::Review(index)) => self.set_review(index, body),
             ("PUT", PageRoute::Flow(index)) => self.set_flow(index, body),
+            ("PUT", PageRoute::Translation(index)) => self.set_page_translation(index, body),
             ("POST", PageRoute::Edit(index)) => self.edit(index, body),
             ("POST", PageRoute::TextBox(index)) => self.recover_text_box(index, body),
             ("POST", PageRoute::Undo(index)) => self.step_history(index, false),
@@ -877,6 +886,19 @@ impl Editor {
             Ok(edit) => edit,
             Err(error) => return Response::text(400, format!("invalid edit: {error}")),
         };
+        if let Edit::AddTranslation { language, .. } = &edit {
+            if let Some(translation) = &self.translation {
+                if language != &translation.target_language {
+                    return Response::text(
+                        400,
+                        format!(
+                            "translation block language {language} does not match target language {}",
+                            translation.target_language
+                        ),
+                    );
+                }
+            }
+        }
         let (focus, before) = {
             let Ok(page) = self.page_mut(index) else {
                 return Response::text(404, "page not loaded");
@@ -1406,6 +1428,139 @@ impl Editor {
         }
         self.remember(index, before);
 
+        self.bump_revision(index);
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        self.page_json(index)
+    }
+
+    fn set_translation(&mut self, body: &[u8]) -> Response {
+        #[derive(serde::Deserialize)]
+        struct Request {
+            source_language: String,
+            target_language: String,
+            #[serde(default)]
+            source_bundle: Option<String>,
+            #[serde(default)]
+            status: Option<TranslationStatus>,
+        }
+        let request: Request = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(error) => return Response::text(400, format!("invalid translation: {error}")),
+        };
+        if self.series.is_none() {
+            return Response::text(
+                400,
+                "translation requires a slice bundle with series metadata; run s2e split first",
+            );
+        }
+        if !is_language_tag(&request.source_language) {
+            return Response::text(
+                400,
+                "source_language must be a BCP-47 tag such as es or pt-BR",
+            );
+        }
+        if !is_language_tag(&request.target_language) {
+            return Response::text(
+                400,
+                "target_language must be a BCP-47 tag such as es or pt-BR",
+            );
+        }
+        if request.source_language == request.target_language {
+            return Response::text(400, "source_language and target_language must differ");
+        }
+        let status = request.status.unwrap_or_else(|| {
+            self.translation
+                .as_ref()
+                .map_or(TranslationStatus::InProgress, |translation| {
+                    translation.status
+                })
+        });
+        let source_bundle = request.source_bundle.or_else(|| {
+            self.translation
+                .as_ref()
+                .and_then(|translation| translation.source_bundle.clone())
+        });
+        let now = journal_now_ms();
+        self.translation = Some(TranslationInfo {
+            source_language: request.source_language,
+            target_language: request.target_language.clone(),
+            source_bundle,
+            status,
+            updated_at: now,
+        });
+        self.settings.language = request.target_language.clone();
+        if let Some(series) = &mut self.series {
+            series.language = request.target_language;
+            series.updated_at = now;
+        }
+        let pages: Vec<u32> = self.doc.pages.iter().map(|page| page.index).collect();
+        for index in pages {
+            self.bump_revision(index);
+        }
+        if let Err(error) = self.save_project() {
+            return Response::text(500, format!("saving the project: {error:#}"));
+        }
+        Response::json(json!({
+            "translation": self.translation,
+            "settings": self.settings,
+            "series": self.series,
+        }))
+    }
+
+    fn set_page_translation(&mut self, index: u32, body: &[u8]) -> Response {
+        #[derive(serde::Deserialize)]
+        struct Request {
+            status: PageTranslationStatus,
+            #[serde(default)]
+            blocks: Option<Vec<u32>>,
+        }
+        let request: Request = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(error) => {
+                return Response::text(400, format!("invalid page translation: {error}"))
+            }
+        };
+        let Some(translation) = self.translation.as_ref() else {
+            return Response::text(
+                400,
+                "translation metadata is missing; set it with PUT /api/translation first",
+            );
+        };
+        let language = translation.target_language.clone();
+        let Ok(page) = self.page_mut(index) else {
+            return Response::text(404, "page not loaded");
+        };
+        let blocks = request.blocks.unwrap_or_default();
+        for id in &blocks {
+            if !page.text.iter().any(|block| block.id == *id) {
+                return Response::text(400, format!("no text block {id} on this page"));
+            }
+        }
+        let before = page.clone();
+        for id in blocks {
+            if let Some(block) = page.text.iter_mut().find(|block| block.id == id) {
+                let added = block
+                    .translation
+                    .as_ref()
+                    .is_some_and(|translation| translation.added);
+                let source_block = block
+                    .translation
+                    .as_ref()
+                    .and_then(|translation| translation.source_block);
+                block.translation = Some(TextTranslation {
+                    language: language.clone(),
+                    added,
+                    source_block,
+                });
+            }
+        }
+        page.translation = Some(PageTranslation {
+            status: request.status,
+            updated_at: journal_now_ms(),
+        });
+        self.remember(index, before);
         self.bump_revision(index);
         if let Err(error) = self.save_project() {
             return Response::text(500, format!("saving the project: {error:#}"));
@@ -2039,6 +2194,7 @@ enum PageRoute {
     Text(u32),
     Review(u32),
     Flow(u32),
+    Translation(u32),
     Edit(u32),
     TextBox(u32),
     Undo(u32),
@@ -2055,6 +2211,7 @@ impl PageRoute {
             | Self::Text(index)
             | Self::Review(index)
             | Self::Flow(index)
+            | Self::Translation(index)
             | Self::Edit(index)
             | Self::TextBox(index)
             | Self::Undo(index)
@@ -2074,6 +2231,7 @@ impl PageRoute {
             Some("text") => Some(Self::Text(index)),
             Some("review") => Some(Self::Review(index)),
             Some("flow") => Some(Self::Flow(index)),
+            Some("translation") => Some(Self::Translation(index)),
             Some("edit") => Some(Self::Edit(index)),
             Some("text-box") => Some(Self::TextBox(index)),
             Some("undo") => Some(Self::Undo(index)),
