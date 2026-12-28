@@ -20,6 +20,7 @@ fn page(index: u32, blocks: Vec<TextBlock>) -> Page {
         findings: Vec::new(),
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
+        translation: None,
     }
 }
 
@@ -29,6 +30,7 @@ fn block(text: &str, kind: BlockKind, y: f32) -> TextBlock {
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind,
+        translation: None,
     }
 }
 
@@ -38,6 +40,7 @@ fn sized_block(text: &str, kind: BlockKind, y: f32, height: f32) -> TextBlock {
         rect: Rect::new(40.0, y, 300.0, y + height),
         text: text.to_owned(),
         kind,
+        translation: None,
     }
 }
 
@@ -208,12 +211,14 @@ fn a_split_title_line_is_joined() {
                 rect: Rect::new(40.0, 30.0, 150.0, 50.0),
                 text: "Acordes".to_owned(),
                 kind: BlockKind::Subheading,
+                translation: None,
             },
             TextBlock {
                 id: 1,
                 rect: Rect::new(155.0, 30.0, 300.0, 50.0),
                 text: "de tres voces".to_owned(),
                 kind: BlockKind::RunningHeader,
+                translation: None,
             },
         ],
     )];

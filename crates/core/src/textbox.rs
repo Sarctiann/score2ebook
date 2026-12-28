@@ -208,6 +208,7 @@ pub fn regroup(pdf: &PdfDoc, page: &mut Page, rect: Rect) -> Result<Group> {
         rect: group_rect,
         text: group_text,
         kind: group_kind,
+        translation: None,
     });
     page.text = kept_text;
     page.absorbed = kept_absorbed;

@@ -51,6 +51,8 @@ fn detected(pdf: &Path) -> Project {
         doc: document,
         settings: Default::default(),
         ui: Default::default(),
+        series: None,
+        translation: None,
     }
 }
 
@@ -484,6 +486,8 @@ fn re_detecting_a_bundle_keeps_its_page_range() {
         doc: document,
         settings: Default::default(),
         ui: Default::default(),
+        series: None,
+        translation: None,
     };
     let bundle = dir.path().join("book.s2e");
     write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();

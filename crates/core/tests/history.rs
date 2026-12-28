@@ -14,6 +14,7 @@ fn page() -> Page {
             rect: Rect::new(40.0, 60.0, 555.0, 96.0),
             text: "La armonía funcional".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         }],
         systems: Vec::new(),
         regions: vec![Region {
@@ -31,6 +32,7 @@ fn page() -> Page {
         findings: Vec::new(),
         review: ReviewStatus::Pending,
         flow: Some(vec![FlowRef::Text { block: 1 }]),
+        translation: None,
     }
 }
 

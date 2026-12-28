@@ -11,6 +11,7 @@ fn block(x0: f32, y0: f32, x1: f32, y1: f32) -> TextBlock {
         rect: Rect::new(x0, y0, x1, y1),
         text: "texto".to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     }
 }
 
@@ -47,6 +48,7 @@ fn document(text: Vec<TextBlock>, regions: Vec<Region>) -> Document {
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
+            translation: None,
         }],
         chapters: Vec::<ChapterMark>::new(),
     }

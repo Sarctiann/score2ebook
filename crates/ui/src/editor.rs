@@ -26,7 +26,9 @@ use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{
     build_epub, cbz_pages, figure_alt, render_all, render_page_crops,
 };
-use score2ebook_core::project::{PageHistory, Project, Settings, UiSettings, PROJECT_VERSION};
+use score2ebook_core::project::{
+    is_language_tag, PageHistory, Project, Settings, UiSettings, PROJECT_VERSION,
+};
 use score2ebook_core::recent::ViewStore;
 use score2ebook_core::render::Image;
 use score2ebook_core::review::{page_severity, severity};
@@ -276,6 +278,8 @@ impl Editor {
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.project_ui(),
+            series: None,
+            translation: None,
         })
     }
 
@@ -1830,6 +1834,8 @@ match self.render_to(&out_path) {
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.project_ui(),
+            series: None,
+            translation: None,
         };
         if let Some(store) = &self.persistence {
             store.save_project(&project)?;
@@ -1863,6 +1869,8 @@ match self.render_to(&out_path) {
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.project_ui(),
+            series: None,
+            translation: None,
         };
         score2ebook_core::bundle::write_bundle(bundle, &pdf, &project)
     }
@@ -1916,6 +1924,8 @@ match self.render_to(&out_path) {
             doc: self.doc.clone(),
             settings: self.settings.clone(),
             ui: self.project_ui(),
+            series: None,
+            translation: None,
         };
         if let Some(store) = &self.persistence {
             return store.save_project(&project);
@@ -2067,20 +2077,6 @@ fn parse_changes_since(request_path: &str) -> Result<Option<u64>, ()> {
 fn page_index_from_path(path: &str) -> Option<u32> {
     let rest = path.strip_prefix("/api/page/")?;
     rest.split('/').next()?.parse().ok()
-}
-
-fn is_language_tag(tag: &str) -> bool {
-    let mut parts = tag.split('-');
-    let Some(primary) = parts.next() else {
-        return false;
-    };
-    if !(2..=3).contains(&primary.len()) || !primary.chars().all(|ch| ch.is_ascii_lowercase()) {
-        return false;
-    }
-    tag.len() <= 35
-        && parts.all(|part| {
-            (1..=8).contains(&part.len()) && part.chars().all(|ch| ch.is_ascii_alphanumeric())
-        })
 }
 
 fn is_hex_color(value: &str) -> bool {

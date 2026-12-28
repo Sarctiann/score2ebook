@@ -353,6 +353,7 @@ mod tests {
             rect,
             text: text.to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         }
     }
 

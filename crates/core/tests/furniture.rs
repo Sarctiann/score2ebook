@@ -16,6 +16,7 @@ fn page(index: u32, blocks: Vec<TextBlock>) -> Page {
         findings: Vec::new(),
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
+        translation: None,
     }
 }
 
@@ -25,6 +26,7 @@ fn block(text: &str, y: f32) -> TextBlock {
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     }
 }
 

@@ -434,6 +434,8 @@ fn convert(
             doc: document.clone(),
             settings,
             ui,
+            series: None,
+            translation: None,
         };
         let pdf = std::fs::read(&pdf_path)?;
         write_bundle(&path, &pdf, &project)?;
@@ -514,6 +516,8 @@ fn bundle(
         doc: document,
         settings,
         ui,
+        series: None,
+        translation: None,
     };
     let bytes = std::fs::read(&pdf_path)?;
     write_bundle(&out, &bytes, &project)

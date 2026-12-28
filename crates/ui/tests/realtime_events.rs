@@ -24,6 +24,7 @@ fn page(index: u32, findings: Vec<Finding>) -> Page {
             rect: Rect::new(40.0, 80.0, 200.0, 95.0),
             text: "Synthetic paragraph".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         }],
         systems: Vec::new(),
         regions: Vec::new(),
@@ -33,6 +34,7 @@ fn page(index: u32, findings: Vec<Finding>) -> Page {
         findings,
         review: ReviewStatus::Pending,
         flow: None,
+        translation: None,
     }
 }
 

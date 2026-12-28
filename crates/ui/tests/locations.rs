@@ -17,6 +17,7 @@ fn page(index: u32, kind: PageKind) -> Page {
         findings: Vec::new(),
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
+        translation: None,
     }
 }
 

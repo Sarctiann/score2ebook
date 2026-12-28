@@ -57,12 +57,14 @@ fn repeated_headings_do_not_become_chapters() {
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind: BlockKind::Heading,
+        translation: None,
     };
     let paragraph = |text: &str, y: f32| TextBlock {
         id: 0,
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     };
     let page = |index: u32, blocks: Vec<TextBlock>| Page {
         index,
@@ -78,6 +80,7 @@ fn repeated_headings_do_not_become_chapters() {
         findings: Vec::new(),
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
+        translation: None,
     };
 
     let doc = Document {
@@ -130,12 +133,14 @@ fn build_epub_splits_at_marks_and_keeps_front_matter() {
         rect: Rect::new(40.0, y, 300.0, y + 10.0),
         text: text.to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     };
     let heading = |text: &str| TextBlock {
         id: 0,
         rect: Rect::new(40.0, 30.0, 300.0, 52.0),
         text: text.to_owned(),
         kind: BlockKind::Heading,
+        translation: None,
     };
     let page = |index: u32, blocks: Vec<TextBlock>| Page {
         index,
@@ -151,6 +156,7 @@ fn build_epub_splits_at_marks_and_keeps_front_matter() {
         findings: Vec::new(),
         review: score2ebook_core::model::ReviewStatus::Pending,
         flow: None,
+        translation: None,
     };
 
     let doc = Document {
@@ -214,6 +220,7 @@ fn a_mark_on_page_zero_titles_the_first_chapter() {
                 rect: Rect::new(40.0, 30.0, 300.0, 52.0),
                 text: "One".to_owned(),
                 kind: BlockKind::Heading,
+                translation: None,
             }],
             systems: vec![],
             regions: vec![],
@@ -223,6 +230,7 @@ fn a_mark_on_page_zero_titles_the_first_chapter() {
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
+            translation: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -259,12 +267,14 @@ fn running_headers_never_reach_the_epub() {
                     rect: Rect::new(40.0, 20.0, 300.0, 29.0),
                     text: "C A P I T U L O".to_owned(),
                     kind: BlockKind::RunningHeader,
+                    translation: None,
                 },
                 TextBlock {
                     id: 0,
                     rect: Rect::new(40.0, 100.0, 300.0, 110.0),
                     text: "prose".to_owned(),
                     kind: BlockKind::Prose,
+                    translation: None,
                 },
             ],
             systems: vec![],
@@ -275,6 +285,7 @@ fn running_headers_never_reach_the_epub() {
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
+            translation: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -575,6 +586,7 @@ fn region_alt(
         findings: Vec::new(),
         review: ReviewStatus::Pending,
         flow: None,
+        translation: None,
     };
     let doc = Document {
         source: String::new(),

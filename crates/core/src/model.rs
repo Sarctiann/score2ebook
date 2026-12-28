@@ -90,6 +90,18 @@ pub enum BlockKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextTranslation {
+    pub language: String,
+    /// True only for a block added to carry translated text from an image
+    /// (text trapped inside a crop, a figure caption in the image). Such text
+    /// starts with the literal `<<traducción>>` prefix.
+    pub added: bool,
+    /// Original block or region context id for an added block, when known.
+    #[serde(default)]
+    pub source_block: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextBlock {
     /// Stable per page; assigned by `build_blocks`, preserved by region edits.
     #[serde(default)]
@@ -97,6 +109,8 @@ pub struct TextBlock {
     pub rect: Rect,
     pub text: String,
     pub kind: BlockKind,
+    #[serde(default)]
+    pub translation: Option<TextTranslation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -213,6 +227,20 @@ pub enum FlowRef {
     Region { region: u32 },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageTranslationStatus {
+    Pending,
+    InProgress,
+    Translated,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageTranslation {
+    pub status: PageTranslationStatus,
+    pub updated_at: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub index: u32,
@@ -239,6 +267,8 @@ pub struct Page {
     /// Explicit page flow; `None` uses the derived order.
     #[serde(default)]
     pub flow: Option<Vec<FlowRef>>,
+    #[serde(default)]
+    pub translation: Option<PageTranslation>,
 }
 
 /// Where a chapter starts and what its nav entry says.

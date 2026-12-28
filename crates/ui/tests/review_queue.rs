@@ -27,6 +27,7 @@ fn page(index: u32, findings: Vec<Finding>) -> Page {
         findings,
         review: ReviewStatus::Pending,
         flow: None,
+        translation: None,
     }
 }
 

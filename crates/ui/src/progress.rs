@@ -155,6 +155,7 @@ mod tests {
             findings: vec![],
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
+            translation: None,
         }
     }
 

@@ -8,8 +8,25 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{ColorMode, Document, Page};
 use crate::pipeline::Options;
+use crate::series::SeriesInfo;
 
 pub const PROJECT_VERSION: u32 = 1;
+
+/// BCP-47 in the shape the EPUB schema accepts: a two or three letter lowercase
+/// primary subtag, then dotless alphanumeric subtags, e.g. `es`, `en`, `pt-BR`.
+pub fn is_language_tag(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let Some(primary) = parts.next() else {
+        return false;
+    };
+    if !(2..=3).contains(&primary.len()) || !primary.chars().all(|ch| ch.is_ascii_lowercase()) {
+        return false;
+    }
+    tag.len() <= 35
+        && parts.all(|part| {
+            (1..=8).contains(&part.len()) && part.chars().all(|ch| ch.is_ascii_alphanumeric())
+        })
+}
 
 /// Fills the document's source and title from the input path when they are
 /// still empty; a project that already carries them keeps its values.
@@ -229,6 +246,22 @@ impl UiSettings {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TranslationInfo {
+    pub source_language: String,
+    pub target_language: String,
+    pub source_bundle: Option<String>,
+    pub status: TranslationStatus,
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranslationStatus {
+    InProgress,
+    Complete,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub version: u32,
     pub doc: Document,
@@ -236,6 +269,10 @@ pub struct Project {
     pub settings: Settings,
     #[serde(default)]
     pub ui: UiSettings,
+    #[serde(default)]
+    pub series: Option<SeriesInfo>,
+    #[serde(default)]
+    pub translation: Option<TranslationInfo>,
 }
 
 impl Project {

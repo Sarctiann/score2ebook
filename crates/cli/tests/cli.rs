@@ -603,6 +603,8 @@ fn bundle_rejects_a_bundle_source() {
         },
         settings: Default::default(),
         ui: Default::default(),
+        series: None,
+        translation: None,
     };
     write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();
 
@@ -639,6 +641,8 @@ fn a_bundle_rejects_a_page_selection() {
         },
         settings: Default::default(),
         ui: Default::default(),
+        series: None,
+        translation: None,
     };
     let bundle = dir.path().join("book.S2E");
     write_bundle(&bundle, &std::fs::read(&pdf).unwrap(), &project).unwrap();

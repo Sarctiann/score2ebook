@@ -32,6 +32,7 @@ fn page(systems: Vec<System>, regions: Vec<score2ebook_core::model::Region>) -> 
         findings: Vec::new(),
         review: ReviewStatus::Pending,
         flow: None,
+        translation: None,
     }
 }
 
@@ -185,6 +186,7 @@ fn lowercase_page() -> Page {
         rect: Rect::new(100.0, 100.0, 300.0, 120.0),
         text: "e tenido una idea".to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     }];
     p
 }
@@ -354,6 +356,7 @@ fn a_chord_label_outside_every_region_is_a_finding() {
         rect: Rect::new(320.0, 130.0, 380.0, 140.0),
         text: "G7b9".to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     }];
     attach_invariants(std::slice::from_mut(&mut p));
     assert!(p
@@ -383,6 +386,7 @@ fn a_separate_sentence_with_a_chord_is_not_a_notation_label() {
         rect: Rect::new(320.0, 130.0, 500.0, 140.0),
         text: "El acorde de G7b9 suena así".to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     }];
     attach_invariants(std::slice::from_mut(&mut p));
     assert!(!p
@@ -416,12 +420,14 @@ fn a_reading_order_that_returns_to_an_earlier_column_is_a_finding() {
             rect: Rect::new(350.0, 100.0, 450.0, 112.0),
             text: "derecha".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         },
         TextBlock {
             id: 1,
             rect: Rect::new(50.0, 200.0, 150.0, 212.0),
             text: "izquierda".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         },
     ];
     attach_invariants(std::slice::from_mut(&mut p));
@@ -455,6 +461,7 @@ fn page_layouts_are_image_text_and_mixed() {
         rect: Rect::new(40.0, 100.0, 300.0, 112.0),
         text: "texto".to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     }];
     assert_eq!(score2ebook_core::review::layout(&text), PageLayout::Text);
 
@@ -520,6 +527,7 @@ fn prose(id: u32, text: &str) -> score2ebook_core::model::TextBlock {
         rect: Rect::new(40.0, 100.0, 400.0, 112.0),
         text: text.to_owned(),
         kind: score2ebook_core::model::BlockKind::Prose,
+        translation: None,
     }
 }
 

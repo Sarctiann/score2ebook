@@ -1894,6 +1894,7 @@ dependencies = [
  "score2ebook-testkit",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "wasm-bindgen",
  "zip",

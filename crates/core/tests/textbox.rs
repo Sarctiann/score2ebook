@@ -25,6 +25,7 @@ fn block(id: u32, rect: Rect, text: &str, kind: BlockKind) -> TextBlock {
         rect,
         text: text.to_owned(),
         kind,
+        translation: None,
     }
 }
 
@@ -66,6 +67,7 @@ fn page() -> Page {
         findings: Vec::new(),
         review: ReviewStatus::Pending,
         flow: Some(vec![FlowRef::Text { block: 2 }, FlowRef::Text { block: 1 }]),
+        translation: None,
     }
 }
 

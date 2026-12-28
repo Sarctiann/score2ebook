@@ -46,6 +46,7 @@ fn editor_with_joined_lines() -> (tempfile::TempDir, Editor, TextBlock) {
         rect: lines[0].rect.union(&lines[1].rect),
         text: format!("{} {}", lines[0].text, lines[1].text),
         kind: BlockKind::Prose,
+        translation: None,
     };
     doc.pages[0].text = vec![joined.clone()];
     doc.pages[0].flow = None;

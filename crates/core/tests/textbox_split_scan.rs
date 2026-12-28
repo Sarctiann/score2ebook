@@ -48,6 +48,7 @@ fn scanned_page() -> Page {
             rect: Rect::new(40.0, 90.0, 400.0, 140.0),
             text: "viejo texto".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         }],
         systems: Vec::new(),
         regions: Vec::new(),
@@ -57,6 +58,7 @@ fn scanned_page() -> Page {
         findings: Vec::new(),
         review: ReviewStatus::Pending,
         flow: None,
+        translation: None,
     }
 }
 

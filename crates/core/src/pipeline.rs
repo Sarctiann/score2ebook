@@ -130,6 +130,7 @@ pub fn skeleton_document(pdf: &PdfDoc, selection: Option<&PageSelection>) -> Res
             findings: Vec::new(),
             review: crate::model::ReviewStatus::Pending,
             flow: None,
+            translation: None,
         });
     }
     Ok(Document {
@@ -279,6 +280,7 @@ pub fn detect_pages_streaming(
             findings: Vec::new(),
             review: crate::model::ReviewStatus::Pending,
             flow: None,
+            translation: None,
         };
 
         // A book's first page is its cover: one image, never cropped text.
@@ -786,6 +788,7 @@ mod tests {
                 rect: Rect::new(10.0, 20.0, 90.0, 30.0),
                 text: "uno dos tres cuatro cinco".to_owned(),
                 kind: BlockKind::Prose,
+                translation: None,
             }],
             systems: Vec::new(),
             regions: Vec::new(),
@@ -795,6 +798,7 @@ mod tests {
             findings: Vec::new(),
             review: ReviewStatus::Pending,
             flow: None,
+            translation: None,
         }
     }
 

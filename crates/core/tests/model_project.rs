@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use score2ebook_core::model::*;
-use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
+use score2ebook_core::project::{
+    Project, Settings, TranslationInfo, TranslationStatus, PROJECT_VERSION,
+};
 
 fn sample_document() -> Document {
     Document {
@@ -20,6 +22,7 @@ fn sample_document() -> Document {
                 rect: Rect::new(40.0, 60.0, 200.0, 72.0),
                 text: "Prose".to_owned(),
                 kind: BlockKind::Prose,
+                translation: None,
             }],
             systems: vec![System {
                 rect: Rect::new(40.0, 300.0, 440.0, 328.0),
@@ -56,6 +59,7 @@ fn sample_document() -> Document {
             findings: Vec::new(),
             review: score2ebook_core::model::ReviewStatus::Pending,
             flow: None,
+            translation: None,
         }],
         chapters: vec![ChapterMark {
             page: 0,
@@ -98,6 +102,8 @@ fn round_trips_project_through_json() {
         doc,
         settings: Default::default(),
         ui: Default::default(),
+        series: None,
+        translation: None,
     }
     .save(&path)
     .unwrap();
@@ -185,6 +191,8 @@ fn findings_and_review_status_round_trip_and_old_projects_default_them() {
         doc,
         settings: Default::default(),
         ui: Default::default(),
+        series: None,
+        translation: None,
     }
     .save(&path)
     .unwrap();
@@ -218,6 +226,8 @@ fn settings_default_and_round_trip() {
         doc: sample_document(),
         settings: Default::default(),
         ui: Default::default(),
+        series: None,
+        translation: None,
     };
     project.settings.target_width_px = 800;
     project.settings.dpi = 200.0;
@@ -325,6 +335,8 @@ fn a_page_flow_round_trips_and_old_projects_default_to_none() {
         doc,
         settings: Default::default(),
         ui: Default::default(),
+        series: None,
+        translation: None,
     }
     .save(&path)
     .unwrap();
@@ -386,4 +398,82 @@ fn ui_mode_round_trips_and_empty_detection_works() {
     assert_eq!(back.mode.as_deref(), Some("preview"));
     assert!(!back.is_empty());
     assert!(UiSettings::default().is_empty());
+}
+
+#[test]
+fn project_version_stays_one() {
+    assert_eq!(PROJECT_VERSION, 1);
+}
+
+#[test]
+fn page_and_block_translation_flags_round_trip_through_json() {
+    let mut doc = sample_document();
+    doc.pages[0].text[0].id = 1;
+    doc.pages[0].translation = Some(PageTranslation {
+        status: PageTranslationStatus::InProgress,
+        updated_at: 123,
+    });
+    doc.pages[0].text[0].translation = Some(TextTranslation {
+        language: "en".to_owned(),
+        added: false,
+        source_block: None,
+    });
+    let project = Project {
+        version: PROJECT_VERSION,
+        doc,
+        settings: Default::default(),
+        ui: Default::default(),
+        series: None,
+        translation: Some(TranslationInfo {
+            source_language: "es".to_owned(),
+            target_language: "en".to_owned(),
+            source_bundle: None,
+            status: TranslationStatus::InProgress,
+            updated_at: 999,
+        }),
+    };
+    let bytes = project.to_bytes().unwrap();
+    let back = Project::from_bytes(&bytes).unwrap();
+    assert_eq!(back, project);
+    assert_eq!(
+        back.doc.pages[0].translation.as_ref().unwrap().status,
+        PageTranslationStatus::InProgress
+    );
+    assert_eq!(
+        back.doc.pages[0].text[0].translation.as_ref().unwrap(),
+        &TextTranslation {
+            language: "en".to_owned(),
+            added: false,
+            source_block: None,
+        }
+    );
+}
+
+#[test]
+fn old_json_defaults_page_and_block_translation_to_none() {
+    let raw = br#"{
+        "version": 1,
+        "doc": {
+            "source": "",
+            "meta": {"title": "T", "author": null},
+            "pages": [{
+                "index": 0,
+                "size": [595.0, 842.0],
+                "kind": "vector",
+                "columns": [],
+                "text": [{
+                    "id": 1,
+                    "rect": {"x0": 0, "y0": 0, "x1": 10, "y1": 10},
+                    "text": "hello",
+                    "kind": "prose"
+                }],
+                "systems": [],
+                "regions": [],
+                "absorbed_blocks": 0
+            }]
+        }
+    }"#;
+    let project = Project::from_bytes(raw).unwrap();
+    assert!(project.doc.pages[0].translation.is_none());
+    assert!(project.doc.pages[0].text[0].translation.is_none());
 }

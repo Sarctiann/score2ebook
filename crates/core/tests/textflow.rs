@@ -432,12 +432,14 @@ fn absorb_returns_the_blocks_that_left_the_text_flow() {
             rect: Rect::new(50.0, 50.0, 100.0, 60.0),
             text: "G-7".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         },
         TextBlock {
             id: 0,
             rect: Rect::new(50.0, 200.0, 100.0, 210.0),
             text: "prose".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         },
     ];
 
@@ -488,18 +490,21 @@ fn a_single_caption_in_the_margin_does_not_lead_the_page() {
             rect: Rect::new(30.0, 400.0, 120.0, 414.0),
             text: "Ejemplo 1-1".to_owned(),
             kind: BlockKind::Caption,
+            translation: None,
         },
         TextBlock {
             id: 0,
             rect: Rect::new(310.0, 100.0, 550.0, 114.0),
             text: "heading".to_owned(),
             kind: BlockKind::Heading,
+            translation: None,
         },
         TextBlock {
             id: 0,
             rect: Rect::new(310.0, 140.0, 550.0, 154.0),
             text: "body".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         },
     ];
 
@@ -585,12 +590,14 @@ fn a_figure_absorbs_every_block_it_touches() {
             rect: Rect::new(10.0, 10.0, 60.0, 20.0),
             text: "Ejemplo 9-9".to_owned(),
             kind: BlockKind::Caption,
+            translation: None,
         },
         TextBlock {
             id: 0,
             rect: Rect::new(10.0, 30.0, 60.0, 40.0),
             text: "prosa".to_owned(),
             kind: BlockKind::Prose,
+            translation: None,
         },
     ];
     let figure = Region {
@@ -615,6 +622,7 @@ fn a_score_region_keeps_its_caption_as_text() {
         rect: Rect::new(10.0, 10.0, 60.0, 20.0),
         text: "Ejemplo 9-9".to_owned(),
         kind: BlockKind::Caption,
+        translation: None,
     }];
     let score = Region {
         id: 1,
@@ -823,6 +831,7 @@ fn flow_block(id: u32, text: &str, y0: f32) -> TextBlock {
         rect: Rect::new(40.0, y0, 200.0, y0 + 10.0),
         text: text.to_owned(),
         kind: BlockKind::Prose,
+        translation: None,
     }
 }
 

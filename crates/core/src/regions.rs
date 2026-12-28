@@ -853,6 +853,7 @@ mod tests {
             rect: Rect::new(x0, y0, x1, y1),
             text: "texto".to_owned(),
             kind,
+            translation: None,
         }
     }
 

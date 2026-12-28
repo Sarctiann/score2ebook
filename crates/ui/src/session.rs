@@ -349,6 +349,8 @@ fn open_bundle(
         doc: document.clone(),
         settings: settings.clone(),
         ui: UiSettings::default(),
+        series: None,
+        translation: None,
     }
     .save(&project_path)?;
 

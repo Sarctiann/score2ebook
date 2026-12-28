@@ -75,6 +75,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
                     rect,
                     text,
                     kind,
+                    translation: None,
                 },
                 text_height,
             )

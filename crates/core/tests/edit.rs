@@ -20,6 +20,7 @@ fn text(id: u32, rect: Rect, content: &str, kind: BlockKind) -> TextBlock {
         rect,
         text: content.to_owned(),
         kind,
+        translation: None,
     }
 }
 
@@ -72,6 +73,7 @@ fn page() -> Page {
         findings: Vec::new(),
         review: ReviewStatus::Pending,
         flow: None,
+        translation: None,
     }
 }
 
@@ -358,6 +360,8 @@ fn the_edits_survive_a_save_and_a_reopen() {
         },
         settings: Settings::default(),
         ui: UiSettings::default(),
+        series: None,
+        translation: None,
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.score2ebook.json");

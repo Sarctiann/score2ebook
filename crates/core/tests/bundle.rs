@@ -28,6 +28,8 @@ fn project() -> Project {
             reading_theme: Some("dark".to_owned()),
             mode: Some("preview".to_owned()),
         },
+        series: None,
+        translation: None,
     }
 }
 

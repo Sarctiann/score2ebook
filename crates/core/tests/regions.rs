@@ -49,6 +49,7 @@ fn parts_of(path: &Path) -> PageParts {
                 rect: word.rect,
                 text: word.text,
                 kind: BlockKind::Prose,
+                translation: None,
             });
         }
     }
