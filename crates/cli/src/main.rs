@@ -17,6 +17,7 @@ use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides};
 mod api;
 mod open;
 mod skills;
+mod slices;
 
 #[derive(Parser)]
 #[command(
@@ -145,6 +146,58 @@ enum Command {
     Api(api::ApiOptions),
     /// Serve the Model Context Protocol over stdio for live sessions.
     Mcp,
+    /// Split a PDF or plain .S2E project into progressive .S2E slices.
+    Split {
+        /// Source PDF, or a plain .S2E project bundle.
+        #[arg(value_name = "INPUT")]
+        input: PathBuf,
+        /// Directory that receives the slice bundles.
+        #[arg(long, value_name = "DIR")]
+        out_dir: Option<PathBuf>,
+        /// Target pages per slice.
+        #[arg(long, value_name = "N")]
+        pages_per_slice: u32,
+        /// 1-based physical page where the first slice starts.
+        #[arg(long, value_name = "PAGE")]
+        start_page: Option<u32>,
+        /// Previous slice bundle when continuing a progressive split.
+        #[arg(long, value_name = "SLICE.S2E")]
+        previous: Option<PathBuf>,
+        /// Stop after this many slices.
+        #[arg(long, value_name = "N")]
+        count: Option<u32>,
+        /// Detect only these physical pages, e.g. 1-10 or 12,40,45-48.
+        /// Not used with a .S2E bundle.
+        #[arg(long)]
+        pages: Option<String>,
+        /// Render dpi for crops; defaults to the project's setting or 300.
+        #[arg(long)]
+        dpi: Option<f32>,
+        /// Target crop width in pixels; defaults to 1400.
+        #[arg(long)]
+        target_width: Option<u32>,
+        /// Screen height that drives the system merge budget; defaults to 1872.
+        #[arg(long)]
+        screen_height: Option<u32>,
+        /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
+        #[arg(long, value_enum)]
+        color_mode: Option<ColorArg>,
+    },
+    /// Merge .S2E slices back into one plain .S2E project.
+    Merge {
+        /// Slice bundles produced by `s2e split`.
+        #[arg(value_name = "SLICE", required = true)]
+        slices: Vec<PathBuf>,
+        /// Output plain .S2E bundle.
+        #[arg(long, value_name = "BUNDLE.S2E")]
+        out: PathBuf,
+        /// What to do when overlapping pages differ.
+        #[arg(long, value_enum, default_value_t = ConflictArg::Error)]
+        on_conflict: ConflictArg,
+        /// Merge even when the slices carry different source PDFs.
+        #[arg(long)]
+        force: bool,
+    },
     /// Serve a local, read-only two-pane preview of a PDF or .S2E bundle.
     Preview {
         /// Source PDF, or a .S2E project bundle that already carries the decisions.
@@ -177,6 +230,23 @@ enum ColorArg {
     Grayscale,
     Srgb,
     Kaleido3,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum ConflictArg {
+    Error,
+    First,
+    Last,
+}
+
+impl From<ConflictArg> for score2ebook_core::series::MergeConflict {
+    fn from(value: ConflictArg) -> Self {
+        match value {
+            ConflictArg::Error => Self::Error,
+            ConflictArg::First => Self::First,
+            ConflictArg::Last => Self::Last,
+        }
+    }
 }
 
 impl From<ColorArg> for ColorMode {
@@ -302,6 +372,48 @@ fn run() -> Result<ExitCode> {
             score2ebook_mcp::run_stdio()?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Split {
+            input,
+            out_dir,
+            pages_per_slice,
+            start_page,
+            previous,
+            count,
+            pages,
+            dpi,
+            target_width,
+            screen_height,
+            color_mode,
+        } => {
+            slices::split(slices::SplitRequest {
+                input,
+                out_dir,
+                pages_per_slice,
+                count,
+                start_page,
+                previous,
+                pages,
+                dpi,
+                target_width,
+                screen_height,
+                color_mode: color_mode.map(Into::into),
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Merge {
+            slices,
+            out,
+            on_conflict,
+            force,
+        } => {
+            slices::merge(slices::MergeRequest {
+                slices,
+                out,
+                on_conflict: on_conflict.into(),
+                force,
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Preview {
             pdf,
             pages,
@@ -319,7 +431,17 @@ fn is_bare_subcommand(path: &Path) -> bool {
     path.components().count() == 1
         && matches!(
             path.to_string_lossy().as_ref(),
-            "convert" | "bundle" | "edit" | "gui" | "open" | "api" | "mcp" | "preview" | "help"
+            "convert"
+                | "bundle"
+                | "edit"
+                | "gui"
+                | "open"
+                | "api"
+                | "mcp"
+                | "split"
+                | "merge"
+                | "preview"
+                | "help"
         )
 }
 
