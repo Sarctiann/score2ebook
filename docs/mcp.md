@@ -36,22 +36,42 @@ server name (for example `s2e_connect` in OpenCode).
 | --- | --- |
 | `sessions_list` | List live s2e sessions on this machine (port, URL, kind, source). |
 | `connect` | Attach to a live session by localhost `port` and return a project summary. |
-| `get_meta` | Read pages, review counts, presence, progress, settings and paths. |
+| `get_meta` | Read pages, review counts, presence, progress, settings, paths, `series` and `translation` metadata. |
 | `get_review` | Read the review queue and its findings. |
 | `get_page` | Read one zero-based page and report agent presence on it. |
 | `update_text` | Replace a page's full text array. |
 | `update_regions` | Replace a page's full region array. |
 | `update_flow` | Replace a page's reading-flow array. |
-| `edit_page` | Apply one structural page edit (merge, split, reclassify). |
+| `edit_page` | Apply one structural page edit (merge, split, reclassify, `add_translation`). |
 | `text_box` | Recover text inside a rectangle on a page. |
 | `set_review` | Set a page's review status (`pending`, `visited`, `resolved`). |
 | `resolve_review` | Resolve pending review pages, optionally by finding kind. |
 | `set_presence` | Report the agent's current page. |
 | `save` | Save the live session's project bundle. |
 | `export` | Render the live session to an EPUB/CBZ output path. |
+| `split_project` | Split the live project into progressive `.S2E` slices in `out_dir`. |
+| `merge_projects` | Merge slice bundles into one plain `.S2E` project. |
+| `update_translation` | Set the slice's translation metadata (source/target languages, status). |
+| `update_page_translation` | Set one page's translation status and mark translated text blocks. |
 
 Page tools report agent presence before editing, and all changes go through the
 live session's normal API (including its autosave and realtime updates).
+`split_project` and `merge_projects` are project/file operations and do not
+update page presence; `update_page_translation` reports presence first.
+`split_project` takes `out_dir`, `pages_per_slice` and optional `count`,
+`start_page` (zero-based physical page) and `previous`; `merge_projects` takes
+`inputs`, `out` and optional `force` and `on_conflict` (`error`, `first`,
+`last`). `update_translation` takes `source_language`, `target_language` and
+optional `source_bundle` and `status` (`in_progress`, `complete`).
+
+A slice carries `series` metadata in its project (`meta.series`); merging
+produces a plain project with `series: null`. Translation state is exposed as
+`meta.translation`, page `translation` and per-block `translation`; translated
+text is written with `update_text` and flagged with `update_page_translation`.
+Text trapped inside an image or crop stays there: add a normal text block with
+`edit_page` using `{"op":"add_translation", ...}`, whose text starts with the
+literal `<<traducción>>` marker. `absorbed` blocks and region pixels are never
+translated.
 
 ### Change notices before tool calls
 
@@ -105,14 +125,17 @@ The server also exposes:
 - the embedded s2e skills through the `io.modelcontextprotocol/skills`
   extension, so clients that support MCP skills can discover them as
   `s2e:score2ebook`, `s2e:score2ebook-collab`, `s2e:score2ebook-quality-review`,
-  `s2e:score2ebook-text-review` and `s2e:score2ebook-visual-review`. Their files
-  are served as `skill://<skill-name>/...` resources.
+  `s2e:score2ebook-text-review`, `s2e:score2ebook-visual-review`,
+  `s2e:score2ebook-slices`, `s2e:score2ebook-merge` and
+  `s2e:score2ebook-translate`. Their files are served as
+  `skill://<skill-name>/...` resources.
 
 Clients without MCP skills support can keep using the existing installer as a
 fallback: `s2e --get-skills` writes the same portable skill files to
-`.agents/skills` or the global OpenCode skills directory. If you previously
-installed the s2e skills into `~/.config/opencode/skills` and now use the MCP
-server, those four skill folders can be removed safely.
+`.agents/skills` or the global OpenCode skills directory, including
+`score2ebook-slices`, `score2ebook-merge` and `score2ebook-translate`. If you
+previously installed the s2e skills into `~/.config/opencode/skills` and now use
+the MCP server, those skill folders can be removed safely.
 
 ## Command paths
 

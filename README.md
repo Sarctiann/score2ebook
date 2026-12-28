@@ -309,12 +309,60 @@ The desktop version is `s2eUI`; see Distributables.
 </details>
 
 <details>
+<summary><strong>Slices (tomos), merge and translation</strong></summary>
+
+Long books can be split into progressive `.S2E` slices that carry a `series`
+record in `project.json` (source PDF SHA-256/size/pages, 1-based slice index and
+total, zero-based page range, overlap and trailing section):
+
+```bash
+s2e split book.pdf --out-dir slices --pages-per-slice 100
+s2e split book.S2E --out-dir slices --pages-per-slice 100 --count 1
+s2e split book.S2E --out-dir slices --pages-per-slice 100 \
+  --previous slices/book-slice-01.S2E
+s2e merge slices/book-slice-*.S2E --out book.merged.S2E
+s2e merge slices/book-slice-*.S2E --out book.S2E --on-conflict first
+```
+
+- `split` writes `<stem>-slice-NN.S2E` files, keeping every page's physical
+  zero-based index, text, regions, absorbed blocks, flow, findings, review and
+  translation state. CLI page flags and printed ranges are 1-based; model/JSON
+  ranges are zero-based.
+- Cuts prefer chapter/section starts and fall back to heading blocks. When a
+  slice ends inside a section, `trailing_section.incomplete` is true and
+  `overlap_next` records the pages the next slice must repeat from that section
+  start; continue with `--previous` (or `--start-page`). A one-slice split is
+  still a series slice (`index: 1`, `total: 1`). Slices cannot be split again.
+- `merge` sorts slices by index, deduplicates identical overlapping pages,
+  requires matching series/language/translation state and checks every slice's
+  source PDF SHA-256. Divergent overlap pages fail by default; choose
+  `--on-conflict first|last` after inspecting them. A source PDF mismatch warns
+  and fails unless `--force` is passed, which keeps the first slice's PDF.
+  Output is a plain project with `series: null`.
+- Translation works on one slice at a time into a sibling `.S2E` with the same
+  `series.id` and unchanged `source.pdf`: `PUT /api/translation` sets source and
+  target BCP-47 languages and status; existing text blocks are rewritten with
+  `PUT /api/page/{n}/text` and flagged with `PUT /api/page/{n}/translation`.
+  Text trapped inside an image or crop stays in the image; a caption or label
+  that exists only there gets an added normal text block via
+  `POST /api/page/{n}/edit` with `{"op":"add_translation", ...}` starting with
+  the literal `<<traducción>>` marker and placed outside every region rectangle.
+  `absorbed` blocks and region pixels are never changed.
+
+The embedded skills cover the same workflows: `score2ebook-slices`,
+`score2ebook-merge` and `score2ebook-translate` are installed by
+`s2e --get-skills` and served over MCP alongside `score2ebook`.
+
+</details>
+
+<details>
 <summary><strong>Headless CLI API and agents</strong></summary>
 
 `s2e api` opens the same editor session as `s2e edit` and exposes every
-document operation: metadata, page inspection,
-images and crops, region/text/flow edits, structural edits, text recovery,
-review state, undo/redo, settings, save, re-detect and export.
+document operation: metadata (including `series` and `translation`), page
+inspection, images and crops, region/text/flow edits, structural edits including
+`add_translation`, text recovery, review state, undo/redo, settings, split and
+merge, translation routes, save, re-detect and export.
 
 One-shot request:
 
@@ -395,11 +443,13 @@ tools instead of shelling out to the API.
 What the agent integration provides:
 
 - **Tools:** session discovery/connect, metadata and page reads, text, region,
-  flow, structural and text-recovery edits, review actions, presence, save and
-  export.
+  flow, structural and text-recovery edits, review actions, presence, save,
+  export, and slice/merge/translation tools (`split_project`, `merge_projects`,
+  `update_translation`, `update_page_translation`).
 - **Skills over MCP:** the portable skills (`score2ebook`, `score2ebook-collab`,
   `score2ebook-quality-review`, `score2ebook-text-review`,
-  `score2ebook-visual-review`) are served through the
+  `score2ebook-visual-review`, `score2ebook-slices`, `score2ebook-merge`,
+  `score2ebook-translate`) are served through the
   `io.modelcontextprotocol/skills` extension; `s2e --get-skills` remains the
   fallback for clients without MCP skills support.
 - **Live collaboration:** before every connected tool call the bridge checks for
@@ -438,8 +488,11 @@ command installs into `.agents/skills`. Outside a project it installs into
 `$XDG_CONFIG_HOME/opencode/skills`, or `~/.config/opencode/skills` when
 `XDG_CONFIG_HOME` is unset.
 
-The installer is idempotent. Existing files with different content are kept and
-the command exits non-zero; use `--force` only when replacing them is intended:
+The installer embeds every portable skill, including the slice, merge and
+translation skills (`score2ebook-slices`, `score2ebook-merge`,
+`score2ebook-translate`). It is idempotent. Existing files with different
+content are kept and the command exits non-zero; use `--force` only when
+replacing them is intended:
 
 ```bash
 s2e --get-skills ~/.config/opencode/skills --force
@@ -477,6 +530,24 @@ approves remediation, and the orchestrator asks before every subagent dispatch.
 </details>
 
 <details>
+<summary><strong>Slice, merge and translation skills</strong></summary>
+
+The same installer also deploys:
+
+- `score2ebook-slices` splits a PDF or plain `.S2E` into progressive tomos via
+  `s2e split` (or `POST /api/split` / `split_project`), inspects
+  `trailing_section` and `overlap_next`, and continues from the trailing
+  section start with `--previous` or `--count`;
+- `score2ebook-merge` verifies series identity, source PDF SHA-256, language and
+  translation state before running `s2e merge` (or `merge_projects`), and
+  resolves divergent overlap pages explicitly with `--on-conflict first|last`;
+- `score2ebook-translate` translates one slice into a sibling `.S2E` with
+  coherent paragraph/section context, leaves images and `absorbed` content
+  untouched, and adds `<<traducción>>` blocks for text trapped inside images.
+
+</details>
+
+<details>
 <summary><strong>Collaborative session skill</strong></summary>
 
 The installer also deploys `score2ebook-collab`. When the user asks to open the
@@ -497,7 +568,7 @@ Two artifacts share the same engine:
 
 - **`s2e` (CLI).** `cargo build --release -p s2e` writes
   `target/release/s2e`. `s2e --help` lists **convert**, **edit**, **gui**,
-  **bundle**, **preview**, **api** and **mcp**.
+  **bundle**, **preview**, **api**, **mcp**, **split** and **merge**.
 - **`s2eUI` (desktop app).** `bunx tauri build` writes `s2eUI.app` under the
   Cargo target's `release/bundle/macos/`. `s2e gui [pdf] [out]` launches it;
   the launcher looks next to the CLI and in `/Applications`. The start screen

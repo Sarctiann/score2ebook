@@ -88,7 +88,7 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/meta` | Pages, settings, paths, progress, unresolved count. |
+| `GET` | `/api/meta` | Pages, settings, paths, progress, unresolved count, `series` and `translation` metadata. |
 | `GET` | `/api/changes?since=<seq>` | Ordered journal of successful mutations after `seq`, excluding the caller's `X-S2E-Client`. |
 | `GET` | `/api/page/{index}` | Full page model and resolved flow. |
 | `GET` | `/api/page/{index}/preview` | Rendered page preview HTML. |
@@ -97,7 +97,8 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 | `PUT` | `/api/page/{index}/regions` | Replace the region array. |
 | `PUT` | `/api/page/{index}/text` | Replace all text-block strings. |
 | `PUT` | `/api/page/{index}/flow` | Replace explicit page flow. |
-| `POST` | `/api/page/{index}/edit` | Apply one structural edit. |
+| `PUT` | `/api/page/{index}/translation` | Set page translation status and mark translated blocks. |
+| `POST` | `/api/page/{index}/edit` | Apply one structural edit (including `add_translation`). |
 | `POST` | `/api/page/{index}/text-box` | Regroup or split text inside a rectangle. |
 | `PUT` | `/api/page/{index}/review` | Set one page's review status. |
 | `POST` | `/api/page/{index}/undo` | Undo one page edit. |
@@ -108,6 +109,9 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 | `POST` | `/api/settings/save` | Persist preferences outside the project. |
 | `PUT` | `/api/ui` | Update view settings. |
 | `PUT` | `/api/presence` | Report the current page for `"agent"` or `"user"`. |
+| `PUT` | `/api/translation` | Set slice translation metadata (source/target languages and status). |
+| `POST` | `/api/split` | Split the live project into `.S2E` slices on disk. |
+| `POST` | `/api/merge` | Merge slice bundles into one plain `.S2E` project. |
 | `POST` | `/api/save` | Save the current project or bundle. |
 | `POST` | `/api/detect` | Re-run detection and discard manual edits. |
 | `POST` | `/api/export` | Export EPUB or CBZ. |
@@ -120,11 +124,14 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 
 - `page`, `size`, `kind`, `columns`;
 - `systems`, `regions`, `text`, `absorbed`;
-- `findings`, `review`, `flow`;
+- `findings`, `review`, `flow`, `translation`;
 - `revision` and `history` counts.
 
-Each text block has `id`, `rect`, `text`, and `kind`. Each region has `id`,
-`kind`, `rect`, `system_ids`, `caption`, `source`, and `angle_deg`.
+Each text block has `id`, `rect`, `text`, `kind`, and `translation` (`null` or
+`{language, added, source_block}`). Each region has `id`, `kind`, `rect`,
+`system_ids`, `caption`, `source`, and `angle_deg`. `GET /api/meta` also exposes
+`series` (`null` or the slice record) and `translation` (`null` or the project
+translation record).
 
 ## Text replacement
 
@@ -148,10 +155,23 @@ per current text block, in the current order.
 {"op":"region","id":1,"kind":null}
 {"op":"figure","block":1}
 {"op":"set_kind","block":1,"kind":"note"}
+{"op":"add_translation","rect":{"x0":40,"y0":300,"x1":320,"y1":360},"kind":"caption","text":"<<traducción>> Ejemplo 3-31","language":"en","after":{"kind":"region","region":3}}
 ```
 
 Use IDs from the latest page response. `kind: null` on a region turns it back
 into text and releases the blocks it absorbed.
+
+`add_translation` adds an adjacent normal text block in `page.text` for text
+trapped inside an image (never `absorbed`). `kind` must be `prose`, `caption`,
+`note` or `footnote`; the text must start with the literal `<<traducción>>`
+marker followed by content; the rect must be inside the page and outside every
+region rectangle; `after` must name an existing text block or region (omit it to
+append at the end of flow). The new block gets
+`translation: {language, added: true, source_block}`. Errors are plain text:
+`translation block must start with <<traducción>>`,
+`translation block must be placed outside image regions`, and
+`no region <id> on this page` / `no text block <id> on this page`. When project
+translation metadata exists, `language` must match its target.
 
 ## Flow replacement
 
@@ -244,6 +264,101 @@ Agents report their page with `client: "agent"` and can read
 `presence.user.page` to see where the user is reviewing. The browser shows the
 agent badge (`Agent · p. N` or `Agent · connected`) with status colors, a
 same-page marker, and reports the user's page itself.
+
+## Slices and merge
+
+`s2e split` writes progressive slices whose `project.json` carries `series`.
+The live equivalents use the current project and source PDF (no re-detection):
+
+```json
+{"protocol":1,"id":"split","method":"POST","path":"/api/split","body":{
+  "out_dir":"/abs/dir",
+  "pages_per_slice":100,
+  "count":1,
+  "start_page":0,
+  "previous":"/abs/dir/book-slice-01.S2E"
+}}
+```
+
+`out_dir` and `pages_per_slice` are required; `count` is `>= 1`;
+`start_page` is a **zero-based** physical page index (CLI `--start-page` is
+1-based); `previous` continues from a previous slice. The response is
+`{series_id, slices: [{path, index, total, first_page, last_page, overlap_next,
+trailing_section}], warnings}` and the live project is not mutated. Errors:
+`pages_per_slice must be at least 1`, `count must be at least 1`,
+`start_page cannot be combined with previous`,
+`<path> is already a slice of series <id>; merge it into a plain project before splitting again`,
+`previous source PDF does not match the input (sha256 <a> vs <b>)`,
+`previous slice belongs to series <other>, expected <id>`; `409 detection is
+still running` while detection runs. Within a slice, zero-based `first_page`/
+`last_page`/`trailing_section.page` are physical PDF indices; CLI flags and
+printed ranges are 1-based.
+
+Merge inputs are slice bundles of one series; output is a plain project:
+
+```json
+{"protocol":1,"id":"merge","method":"POST","path":"/api/merge","body":{
+  "inputs":["/abs/a.S2E","/abs/b.S2E"],
+  "out":"/abs/book.S2E",
+  "force":false,
+  "on_conflict":"error"
+}}
+```
+
+`on_conflict` is `error` (default), `first` or `last`; `--force`/`force` keeps
+the first slice's PDF when source PDFs differ, after emitting a warning.
+Response: `{path, pages, series_id, warnings}`. Errors include `out must end in
+.s2e`, `at least one slice is required`,
+`<path> is not a slice bundle (no series metadata); merge expects bundles created by s2e split`,
+`slices belong to different series (<a> and <b>)`,
+`slices have different languages (<a> and <b>)`,
+`cannot merge translated and untranslated slices`, `duplicate slice index <n> in <path>`,
+`slices leave a gap between pages <a> and <b>`,
+`source PDF mismatch; pass --force to merge with the first slice PDF`,
+`overlapping page <index> differs between slice <a> and slice <b>; pass --on-conflict first or --on-conflict last to choose`,
+and `chapter mark on page <index> differs between slice <a> and slice <b>`.
+Warnings have the form `warning: overlap conflict on page <index>: keeping slice <n> copy`
+or `warning: source PDF differs between <a> (sha256 <first>) and <b> (sha256 <other>)`.
+
+## Translation
+
+Translation metadata requires a slice (`series` present):
+
+```json
+{"protocol":1,"id":"translation","method":"PUT","path":"/api/translation","body":{
+  "source_language":"es",
+  "target_language":"en",
+  "source_bundle":"book-slice-01.S2E",
+  "status":"in_progress"
+}}
+```
+
+`status` is `in_progress` or `complete`; both languages are BCP-47 tags and
+must differ. The response returns `{translation, settings, series}`; it sets
+`settings.language` and `series.language` to the target and persists the
+project. Errors: `translation requires a slice bundle with series metadata; run s2e split first`,
+`source_language must be a BCP-47 tag such as es or pt-BR`,
+`target_language must be a BCP-47 tag such as es or pt-BR`,
+`source_language and target_language must differ`.
+
+For a page, write the full translated text array with `PUT /api/page/{n}/text`
+(same length/order/ids/geometry/kinds), then flag blocks and status:
+
+```json
+{"protocol":1,"id":"page-tr","method":"PUT","path":"/api/page/0/translation","body":{
+  "status":"translated",
+  "blocks":[1,2,4]
+}}
+```
+
+`status` is `pending`, `in_progress` or `translated`; optional `blocks` lists
+`page.text` ids to mark with `{language: target, added: false}`; existing
+`added: true` flags are preserved. Errors:
+`translation metadata is missing; set it with PUT /api/translation first` and
+`no text block <id> on this page` (also used for `absorbed` ids). `absorbed`
+blocks, region pixels and figures are never translated. Added `<<traducción>>`
+blocks use the `add_translation` edit above; the marker is literal and
+language-independent, and export emits it XML-escaped (`&lt;&lt;traducción&gt;&gt;`).
 
 ## Settings
 
