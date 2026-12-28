@@ -3,7 +3,7 @@ use score2ebook_core::project::{
     Project, Settings, TranslationInfo, TranslationStatus, UiSettings, PROJECT_VERSION,
 };
 use score2ebook_core::series::{
-    plan_slices, section_starts, series_id_for, sha256_hex, split_project, SplitOptions,
+    plan_slices, section_starts, series_id_for, sha256_hex, split_project, PageRange, SplitOptions,
 };
 
 fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
@@ -127,6 +127,69 @@ fn prefers_the_latest_section_start_within_the_budget() {
     assert_eq!(totals, vec![Some(3), Some(3), Some(3)]);
     let indices: Vec<u32> = slices.iter().map(|slice| slice.series.index).collect();
     assert_eq!(indices, vec![1, 2, 3]);
+}
+
+#[test]
+fn early_section_start_does_not_collapse_the_first_slice() {
+    // Zero-based page 64 corresponds to physical page 65. Starting at 56 with
+    // a 60-page budget, the old candidate cut ended at 63 (8 pages).
+    let doc = doc_with_pages(200, vec![mark(64, "Front Matter")]);
+    let mut opts = options(60, Some(1));
+    opts.start_page = Some(56);
+    let plans = plan_slices(&doc, 200, &opts, 1000).unwrap();
+
+    assert_eq!(plans.len(), 1);
+    assert_eq!((plans[0].first_page, plans[0].last_page), (56, 115));
+    assert_eq!(
+        plans[0].overlap_next,
+        Some(PageRange {
+            first_page: 64,
+            last_page: 115
+        })
+    );
+    let trailing = plans[0].trailing_section.as_ref().unwrap();
+    assert_eq!(trailing.page, 64);
+    assert_eq!(trailing.title.as_deref(), Some("Front Matter"));
+    assert!(trailing.incomplete);
+}
+
+#[test]
+fn previous_continues_from_overlap_when_early_section_was_not_cut() {
+    let doc = doc_with_pages(
+        200,
+        vec![mark(64, "Front Matter"), mark(150, "Chapter Two")],
+    );
+    let pdf = b"%PDF-1.4 synthetic";
+    let source = project(doc);
+
+    let mut first_options = options(60, Some(1));
+    first_options.start_page = Some(56);
+    let first = split_project(pdf, &source, &first_options, 100).unwrap();
+    assert_eq!(first.len(), 1);
+    let first = &first[0];
+    assert_eq!((first.series.first_page, first.series.last_page), (56, 115));
+    let overlap = PageRange {
+        first_page: 64,
+        last_page: 115,
+    };
+    assert_eq!(first.series.overlap_next, Some(overlap));
+
+    let mut next_options = options(60, Some(1));
+    next_options.previous = Some((pdf.to_vec(), first.project.clone()));
+    let next = split_project(pdf, &source, &next_options, 200).unwrap();
+    assert_eq!(next.len(), 1);
+    let second = &next[0];
+    assert_eq!(second.series.index, 2);
+    assert_eq!(
+        (second.series.first_page, second.series.last_page),
+        (64, 149)
+    );
+    assert_eq!(second.series.overlap_previous, Some(overlap));
+    assert!(second.series.overlap_next.is_none());
+    let trailing = second.series.trailing_section.as_ref().unwrap();
+    assert_eq!(trailing.page, 64);
+    assert_eq!(trailing.title.as_deref(), Some("Front Matter"));
+    assert!(!trailing.incomplete);
 }
 
 #[test]

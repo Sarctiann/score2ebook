@@ -318,9 +318,15 @@ pub fn plan_slices(
             )
         } else {
             let budget_end = start.saturating_add(n);
+            // A section start too close to the slice start would collapse the
+            // slice to a handful of pages. Ignore such early cuts; the budget
+            // fallback records the section as trailing and overlaps it instead.
+            let min_cut_pages = (n / 2).max(2).min(n);
             let candidate = starts
                 .iter()
-                .filter(|mark| mark.page > start && mark.page <= budget_end)
+                .filter(|mark| {
+                    mark.page >= start.saturating_add(min_cut_pages) && mark.page <= budget_end
+                })
                 .map(|mark| mark.page)
                 .max();
             if let Some(section_start) = candidate {
