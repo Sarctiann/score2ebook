@@ -37,6 +37,11 @@ REPL commands. Load `score2ebook-collab` when the user asks to open or show the
 session, app or project, or when reviewing collaboratively with a concurrent
 user who may navigate and edit pages.
 
+For slice ("tomo") workflows, load the dedicated skills: `score2ebook-slices`
+for splitting a PDF or `.S2E` into progressive slices, `score2ebook-translate`
+for translating one slice with `<<traducción>>` blocks, and `score2ebook-merge`
+for merging slices back into a plain project.
+
 ## Mandatory agent loop
 
 1. **Protect the source.** Work on a copy of the PDF or bundle. Never overwrite

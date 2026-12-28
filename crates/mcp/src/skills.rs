@@ -59,6 +59,32 @@ const SKILL_FILES: &[(&str, &str)] = &[
             "../../../.agents/skills/score2ebook-visual-review/references/visual-checks.md"
         ),
     ),
+    (
+        "score2ebook-slices/SKILL.md",
+        include_str!("../../../.agents/skills/score2ebook-slices/SKILL.md"),
+    ),
+    (
+        "score2ebook-slices/references/series.md",
+        include_str!("../../../.agents/skills/score2ebook-slices/references/series.md"),
+    ),
+    (
+        "score2ebook-merge/SKILL.md",
+        include_str!("../../../.agents/skills/score2ebook-merge/SKILL.md"),
+    ),
+    (
+        "score2ebook-merge/references/merge-checks.md",
+        include_str!("../../../.agents/skills/score2ebook-merge/references/merge-checks.md"),
+    ),
+    (
+        "score2ebook-translate/SKILL.md",
+        include_str!("../../../.agents/skills/score2ebook-translate/SKILL.md"),
+    ),
+    (
+        "score2ebook-translate/references/translation-workflow.md",
+        include_str!(
+            "../../../.agents/skills/score2ebook-translate/references/translation-workflow.md"
+        ),
+    ),
 ];
 
 const SKILLS_TTL_MS: u64 = 300_000;

@@ -57,6 +57,9 @@ fn an_explicit_target_receives_the_embedded_skill() {
         ("score2ebook-text-review", "score2ebook-text-review"),
         ("score2ebook-visual-review", "score2ebook-visual-review"),
         ("score2ebook-collab", "score2ebook-collab"),
+        ("score2ebook-slices", "score2ebook-slices"),
+        ("score2ebook-merge", "score2ebook-merge"),
+        ("score2ebook-translate", "score2ebook-translate"),
     ] {
         let skill = read(&target.join(directory).join("SKILL.md"));
         assert!(skill.contains(&format!("name: {name}")), "{skill}");
@@ -79,6 +82,12 @@ fn an_explicit_target_receives_the_embedded_skill() {
         "score2ebook-visual-review/SKILL.md",
         "score2ebook-visual-review/references/visual-checks.md",
         "score2ebook-collab/SKILL.md",
+        "score2ebook-slices/SKILL.md",
+        "score2ebook-slices/references/series.md",
+        "score2ebook-merge/SKILL.md",
+        "score2ebook-merge/references/merge-checks.md",
+        "score2ebook-translate/SKILL.md",
+        "score2ebook-translate/references/translation-workflow.md",
     ] {
         assert!(target.join(relative).is_file(), "missing {relative}");
     }
@@ -91,6 +100,102 @@ fn an_explicit_target_receives_the_embedded_skill() {
     assert!(collab.contains("/api/detect"));
     assert!(collab.contains("abre la sesión"));
     assert!(collab.contains("open the session"));
+    let slices = read(&target.join("score2ebook-slices/SKILL.md"));
+    for keyword in [
+        "s2e split",
+        "--previous",
+        "to page",
+        "trailing_section",
+        "overlap_next",
+        "--count",
+        "series",
+    ] {
+        assert!(slices.contains(keyword), "slices skill missing {keyword}:\n{slices}");
+    }
+    assert!(
+        slices.contains("never") || slices.contains("do not"),
+        "slices skill missing guardrail:\n{slices}"
+    );
+    assert!(
+        slices.contains("slicing") || slices.contains("tomos"),
+        "slices skill missing trigger word:\n{slices}"
+    );
+    let slices_ref = read(&target.join("score2ebook-slices/references/series.md"));
+    for keyword in [
+        "trailing_section",
+        "overlap_next",
+        "--previous",
+        "s2e split",
+        "POST /api/split",
+        "split_project",
+        "series",
+    ] {
+        assert!(
+            slices_ref.contains(keyword),
+            "series reference missing {keyword}:\n{slices_ref}"
+        );
+    }
+
+    let merge = read(&target.join("score2ebook-merge/SKILL.md"));
+    for keyword in [
+        "s2e merge",
+        "--force",
+        "--on-conflict",
+        "source PDF",
+        "series",
+        "tomos",
+    ] {
+        assert!(merge.contains(keyword), "merge skill missing {keyword}:\n{merge}");
+    }
+    assert!(
+        merge.contains("never") || merge.contains("do not"),
+        "merge skill missing guardrail:\n{merge}"
+    );
+    let merge_ref = read(&target.join("score2ebook-merge/references/merge-checks.md"));
+    for keyword in ["sha256", "overlap", "--on-conflict", "--force", "series"] {
+        assert!(
+            merge_ref.contains(keyword),
+            "merge reference missing {keyword}:\n{merge_ref}"
+        );
+    }
+
+    let translate = read(&target.join("score2ebook-translate/SKILL.md"));
+    for keyword in [
+        "<<traducción>>",
+        "absorbed",
+        "update_text",
+        "/api/page",
+        "PUT /api/translation",
+        "images",
+        "crop",
+        "section",
+        "slice",
+    ] {
+        assert!(
+            translate.contains(keyword),
+            "translate skill missing {keyword}:\n{translate}"
+        );
+    }
+    assert!(
+        translate.contains("never") || translate.contains("do not"),
+        "translate skill missing guardrail:\n{translate}"
+    );
+    let translate_ref =
+        read(&target.join("score2ebook-translate/references/translation-workflow.md"));
+    for keyword in [
+        "<<traducción>>",
+        "absorbed",
+        "PUT /api/page",
+        "update_translation",
+        "update_page_translation",
+        "add_translation",
+    ] {
+        assert!(
+            translate_ref.contains(keyword),
+            "translation reference missing {keyword}:\n{translate_ref}"
+        );
+    }
+
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("installed"), "{stdout}");
 }

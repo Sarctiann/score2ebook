@@ -34,9 +34,36 @@ fn skills_list_has_complete_digested_manifests() {
         "score2ebook-quality-review",
         "score2ebook-text-review",
         "score2ebook-visual-review",
+        "score2ebook-slices",
+        "score2ebook-merge",
+        "score2ebook-translate",
     ] {
         assert!(names.contains(&expected), "missing skill {expected}: {names:?}");
     }
+    let description = |name: &str| {
+        skills
+            .iter()
+            .find(|skill| skill["frontmatter"]["name"] == name)
+            .unwrap_or_else(|| panic!("missing skill {name}"))["frontmatter"]["description"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(
+        description("score2ebook-slices").contains("tomos"),
+        "{}",
+        description("score2ebook-slices")
+    );
+    assert!(
+        description("score2ebook-merge").contains("merging"),
+        "{}",
+        description("score2ebook-merge")
+    );
+    assert!(
+        description("score2ebook-translate").contains("<<traducción>>"),
+        "{}",
+        description("score2ebook-translate")
+    );
     for skill in skills {
         let name = skill["frontmatter"]["name"].as_str().unwrap();
         assert!(skill["frontmatter"]["description"].as_str().is_some_and(|d| !d.is_empty()));
@@ -115,6 +142,45 @@ fn resources_list_and_read_return_embedded_bytes() {
                 "{uri}"
             );
         }
+    }
+    for (name, reference, keyword) in [
+        (
+            "score2ebook-slices",
+            "references/series.md",
+            "trailing_section",
+        ),
+        (
+            "score2ebook-merge",
+            "references/merge-checks.md",
+            "--on-conflict",
+        ),
+        (
+            "score2ebook-translate",
+            "references/translation-workflow.md",
+            "<<traducción>>",
+        ),
+    ] {
+        let got = request(6, "skills/get", json!({"uri": format!("skill://{name}/SKILL.md")}));
+        assert_eq!(got["result"]["resultType"], "complete", "{got}");
+        let uri = format!("skill://{name}/{reference}");
+        let read = request(7, "resources/read", json!({"uri": uri}));
+        assert_eq!(read["result"]["resultType"], "complete", "{read}");
+        let text = read["result"]["contents"][0]["text"].as_str().unwrap();
+        assert!(text.contains(keyword), "{uri} missing {keyword}");
+        let listed_skill = listed["result"]["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|skill| skill["frontmatter"]["name"] == name)
+            .unwrap();
+        assert!(
+            listed_skill["resources"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|resource| resource["uri"] == uri.as_str()),
+            "{name} manifest missing {uri}"
+        );
     }
     let unknown = request(4, "resources/read", json!({"uri": "skill://nope/SKILL.md"}));
     assert_eq!(unknown["error"]["code"], -32602);
