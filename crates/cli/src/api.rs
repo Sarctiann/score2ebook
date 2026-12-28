@@ -14,6 +14,7 @@ use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use score2ebook_core::project::DetectionMode;
 use score2ebook_core::sessions::{SessionEntry, SessionKind};
 use score2ebook_ui::editor::Editor;
 use score2ebook_ui::http::{Client, Server, ShutdownHandle};
@@ -28,6 +29,15 @@ const PROTOCOL: u32 = 1;
 pub enum ApiMode {
     Jsonl,
     Repl,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum ApiModeArg {
+    Jsonl,
+    Repl,
+    Auto,
+    Music,
+    Book,
 }
 
 #[derive(Clone, Debug, Args)]
@@ -52,9 +62,13 @@ pub struct ApiOptions {
     pub screen_height: Option<u32>,
     #[arg(long, value_enum)]
     pub color_mode: Option<ColorArg>,
-    /// Interactive transport. One-shot mode is selected by --method/--path.
-    #[arg(long, value_enum, default_value_t = ApiMode::Jsonl)]
-    pub mode: ApiMode,
+    /// Detection mode (`auto`/`music`/`book`) for PDF input, or the legacy
+    /// transport spelling (`jsonl`/`repl`). Use --transport with a detection mode.
+    #[arg(long, value_enum)]
+    pub mode: Option<ApiModeArg>,
+    /// Interaction transport: jsonl (default) or repl.
+    #[arg(long, value_enum)]
+    pub transport: Option<ApiMode>,
     /// One-shot HTTP-style method.
     #[arg(long)]
     pub method: Option<String>,
@@ -120,6 +134,7 @@ pub fn run(options: ApiOptions) -> Result<ExitCode> {
     if one_shot && (options.open || options.port.is_some()) {
         bail!("--open and --port are only valid for interactive sessions");
     }
+    let (transport, detection_mode) = resolve_modes(&options)?;
 
     let mut session = Session::open(SessionRequest {
         source: options.source.clone(),
@@ -131,6 +146,7 @@ pub fn run(options: ApiOptions) -> Result<ExitCode> {
             target_width_px: options.target_width,
             screen_px_height: options.screen_height,
             color_mode: options.color_mode.map(Into::into),
+            detection_mode,
         },
     })?;
 
@@ -152,7 +168,31 @@ pub fn run(options: ApiOptions) -> Result<ExitCode> {
         });
     }
 
-    run_interactive(session, &options)
+    run_interactive(session, &options, transport)
+}
+
+fn resolve_modes(options: &ApiOptions) -> Result<(ApiMode, Option<DetectionMode>)> {
+    let mut transport = options.transport;
+    let mut detection = None;
+    match options.mode {
+        Some(ApiModeArg::Jsonl) => {
+            if transport.is_some_and(|value| !matches!(value, ApiMode::Jsonl)) {
+                bail!("--mode and --transport disagree");
+            }
+            transport = Some(ApiMode::Jsonl);
+        }
+        Some(ApiModeArg::Repl) => {
+            if transport.is_some_and(|value| !matches!(value, ApiMode::Repl)) {
+                bail!("--mode and --transport disagree");
+            }
+            transport = Some(ApiMode::Repl);
+        }
+        Some(ApiModeArg::Auto) => detection = Some(DetectionMode::Auto),
+        Some(ApiModeArg::Music) => detection = Some(DetectionMode::Music),
+        Some(ApiModeArg::Book) => detection = Some(DetectionMode::Book),
+        None => {}
+    }
+    Ok((transport.unwrap_or(ApiMode::Jsonl), detection))
 }
 
 struct ShutdownOnDrop(ShutdownHandle);
@@ -163,7 +203,7 @@ impl Drop for ShutdownOnDrop {
     }
 }
 
-fn run_interactive(session: Session, options: &ApiOptions) -> Result<ExitCode> {
+fn run_interactive(session: Session, options: &ApiOptions, mode: ApiMode) -> Result<ExitCode> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], options.port.unwrap_or(0)));
     let listener = TcpListener::bind(addr)?;
     let port = listener.local_addr()?.port();
@@ -195,7 +235,6 @@ fn run_interactive(session: Session, options: &ApiOptions) -> Result<ExitCode> {
         }
     }
 
-    let mode = options.mode;
     let agent_client = client.clone();
     let agent_shutdown = shutdown.clone();
     let agent = std::thread::spawn(move || -> Result<ExitCode> {

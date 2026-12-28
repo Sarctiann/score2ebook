@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use score2ebook_core::model::{Document, Page};
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::{detect_pages_streaming, Options};
+use score2ebook_core::pipeline::{detect_pages_resolved, Options};
+use score2ebook_core::project::DetectionMode;
 use score2ebook_core::selection::PageSelection;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -24,7 +25,7 @@ pub struct Detection {
     done: AtomicUsize,
     state: AtomicU8,
     pages: Mutex<Vec<Page>>,
-    final_doc: Mutex<Option<Document>>,
+    final_doc: Mutex<Option<(Document, DetectionMode)>>,
     error: Mutex<Option<String>>,
 }
 
@@ -52,8 +53,8 @@ impl Detection {
         self.done.fetch_add(1, Ordering::SeqCst);
     }
 
-    pub fn finish(&self, doc: Document) {
-        *self.final_doc.lock().unwrap() = Some(doc);
+    pub fn finish(&self, doc: Document, mode: DetectionMode) {
+        *self.final_doc.lock().unwrap() = Some((doc, mode));
         self.state.store(Self::READY, Ordering::SeqCst);
     }
 
@@ -86,7 +87,7 @@ impl Detection {
         std::mem::take(&mut *self.pages.lock().unwrap())
     }
 
-    pub fn take_final(&self) -> Option<Document> {
+    pub fn take_final(&self) -> Option<(Document, DetectionMode)> {
         self.final_doc.lock().unwrap().take()
     }
 
@@ -99,11 +100,12 @@ impl Detection {
     ) -> Arc<Self> {
         let total = pdf.page_count().unwrap_or_default();
         let detection = Self::new(total);
-        let result = detect_pages_streaming(&pdf, &options, selection.as_ref(), &mut |page| {
-            detection.page(page.clone());
-        });
+        let result =
+            detect_pages_resolved(&pdf, &options, selection.as_ref(), &mut |page| {
+                detection.page(page.clone());
+            });
         match result {
-            Ok(doc) => detection.finish(doc),
+            Ok(detected) => detection.finish(detected.doc, detected.mode),
             Err(error) => detection.fail(format!("{error:#}")),
         }
         detection
@@ -122,12 +124,12 @@ impl Detection {
         let handle = detection.clone();
         std::thread::spawn(move || {
             let result = PdfDoc::open(&path).and_then(|pdf| {
-                detect_pages_streaming(&pdf, &options, selection.as_ref(), &mut |page| {
+                detect_pages_resolved(&pdf, &options, selection.as_ref(), &mut |page| {
                     handle.page(page.clone());
                 })
             });
             match result {
-                Ok(doc) => handle.finish(doc),
+                Ok(detected) => handle.finish(detected.doc, detected.mode),
                 Err(error) => handle.fail(format!("{error:#}")),
             }
         });
@@ -181,9 +183,10 @@ mod tests {
         assert_eq!(detection.total(), 2);
         assert_eq!(detection.take_pages().len(), 1);
         assert!(detection.take_pages().is_empty());
-        detection.finish(document());
+        detection.finish(document(), DetectionMode::Book);
         assert_eq!(detection.state(), State::Ready);
-        assert!(detection.take_final().is_some());
+        let (_, mode) = detection.take_final().unwrap();
+        assert_eq!(mode, DetectionMode::Book);
     }
 
     #[test]

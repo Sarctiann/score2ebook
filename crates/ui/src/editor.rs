@@ -400,13 +400,14 @@ impl Editor {
             // Detection replaces the page: the edits it had are gone with it.
             self.histories.remove(&index);
         }
-        if let Some(mut doc) = detection.take_final() {
+        if let Some((mut doc, mode)) = detection.take_final() {
             changed = true;
             // The pipeline returns a bare document; the session's title and
             // source still belong to this project.
             doc.meta = self.doc.meta.clone();
             doc.source = self.doc.source.clone();
             self.doc = doc;
+            self.settings.detection_mode = mode;
             self.pending.clear();
             self.histories.clear();
             let _ = self.save_project();

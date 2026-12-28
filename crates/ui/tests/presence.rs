@@ -90,7 +90,7 @@ fn presence_works_while_detecting_and_is_not_persisted() {
 
     let pdf = PdfDoc::open(&dir.path().join("book.pdf")).unwrap();
     let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
-    detection.finish(doc);
+    detection.finish(doc, score2ebook_core::project::DetectionMode::Auto);
 
     let project = dir.path().join("saved.json");
     let save = json!({"project": project}).to_string();

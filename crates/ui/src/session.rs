@@ -12,7 +12,7 @@ use score2ebook_core::model::ColorMode;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::skeleton_document;
 use score2ebook_core::project::{
-    fill_metadata, Project, Settings, UiSettings, PROJECT_VERSION,
+    fill_metadata, DetectionMode, Project, Settings, UiSettings, PROJECT_VERSION,
 };
 use score2ebook_core::recent::{self, ViewStore};
 use score2ebook_core::selection::PageSelection;
@@ -37,6 +37,7 @@ pub struct SettingsOverrides {
     pub target_width_px: Option<u32>,
     pub screen_px_height: Option<u32>,
     pub color_mode: Option<ColorMode>,
+    pub detection_mode: Option<DetectionMode>,
 }
 
 impl SettingsOverrides {
@@ -52,6 +53,9 @@ impl SettingsOverrides {
         }
         if let Some(value) = self.color_mode {
             settings.color_mode = value;
+        }
+        if let Some(value) = self.detection_mode {
+            settings.detection_mode = value;
         }
     }
 }
@@ -144,6 +148,9 @@ impl Session {
                 }
                 if request.project.is_some() {
                     bail!("--project is not used with a .S2E bundle");
+                }
+                if request.overrides.detection_mode.is_some() {
+                    bail!("--mode is not used with a .S2E bundle");
                 }
                 None
             }

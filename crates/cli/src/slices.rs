@@ -7,8 +7,8 @@ use anyhow::{bail, Context, Result};
 use score2ebook_core::bundle::{read_bundle, read_bundle_bytes, write_bundle};
 use score2ebook_core::model::ColorMode;
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::detect_pages;
-use score2ebook_core::project::{Project, Settings, UiSettings, PROJECT_VERSION};
+use score2ebook_core::pipeline::detect_pages_resolved;
+use score2ebook_core::project::{DetectionMode, Project, Settings, UiSettings, PROJECT_VERSION};
 use score2ebook_core::selection::PageSelection;
 use score2ebook_core::series::{
     merge_slices, series_id_for, sha256_hex, slice_file_name, split_project_with_names,
@@ -28,6 +28,7 @@ pub struct SplitRequest {
     pub target_width: Option<u32>,
     pub screen_height: Option<u32>,
     pub color_mode: Option<ColorMode>,
+    pub detection_mode: Option<DetectionMode>,
 }
 
 pub struct MergeRequest {
@@ -54,6 +55,9 @@ pub fn split(request: SplitRequest) -> Result<()> {
         .input
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("s2e"));
+    if is_bundle && request.detection_mode.is_some() {
+        bail!("--mode is not used with a .S2E bundle");
+    }
     if is_bundle && request.pages.is_some() {
         bail!("--pages is not used with a .S2E bundle");
     }
@@ -89,8 +93,13 @@ pub fn split(request: SplitRequest) -> Result<()> {
         if let Some(mode) = request.color_mode {
             settings.color_mode = mode;
         }
+        if let Some(mode) = request.detection_mode {
+            settings.detection_mode = mode;
+        }
         let options = settings.to_options();
-        let mut document = detect_pages(&pdf_doc, &options, selection.as_ref())?;
+        let detected = detect_pages_resolved(&pdf_doc, &options, selection.as_ref(), &mut |_| {})?;
+        settings.detection_mode = detected.mode;
+        let mut document = detected.doc;
         score2ebook_core::project::fill_metadata(&mut document, &request.input);
         let project = Project {
             version: PROJECT_VERSION,

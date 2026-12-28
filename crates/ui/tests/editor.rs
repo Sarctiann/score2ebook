@@ -1118,7 +1118,7 @@ fn pending_pages_and_writes_are_refused_while_detecting() {
 
     let pdf = PdfDoc::open(&dir.path().join("book.pdf")).unwrap();
     let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
-    detection.finish(doc);
+    detection.finish(doc, score2ebook_core::project::DetectionMode::Auto);
 
     let meta: serde_json::Value =
         serde_json::from_slice(&editor.respond("GET", "/api/meta", &[]).body).unwrap();

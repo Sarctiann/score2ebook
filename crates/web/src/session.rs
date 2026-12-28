@@ -85,7 +85,7 @@ impl Session {
             Settings::default().to_options(),
             self.selection.clone(),
         );
-        let Some(mut doc) = detection.take_final() else {
+        let Some((mut doc, mode)) = detection.take_final() else {
             return Err(anyhow!(
                 "{}",
                 detection
@@ -94,9 +94,11 @@ impl Session {
             ));
         };
         fill_metadata(&mut doc, Path::new(&self.name));
+        let mut settings = Settings::default();
+        settings.detection_mode = mode;
 
         let pdf = PdfDoc::open_bytes(&self.bytes, &self.name)?;
-        Ok(Editor::new(pdf, doc, Settings::default(), None, None)
+        Ok(Editor::new(pdf, doc, settings, None, None)
             .with_selection(self.selection)
             .with_source_bytes(self.bytes)
             .with_persistence(store))

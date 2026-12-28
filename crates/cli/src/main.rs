@@ -8,8 +8,10 @@ use score2ebook_core::cbz::write_cbz;
 use score2ebook_core::epub::write_epub;
 use score2ebook_core::model::ColorMode;
 use score2ebook_core::pdf::PdfDoc;
-use score2ebook_core::pipeline::{build_epub, cbz_pages, detect_pages, render_all, Options};
-use score2ebook_core::project::{Project, Settings, PROJECT_VERSION};
+use score2ebook_core::pipeline::{
+    build_epub, cbz_pages, detect_pages, detect_pages_resolved, render_all, Options,
+};
+use score2ebook_core::project::{DetectionMode, Project, Settings, PROJECT_VERSION};
 use score2ebook_core::report;
 use score2ebook_core::selection::PageSelection;
 use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides};
@@ -70,6 +72,10 @@ enum Command {
         /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
         #[arg(long, value_enum)]
         color_mode: Option<ColorArg>,
+        /// Detection mode for PDF input: auto (default), music or book.
+        /// Not used with a .S2E bundle.
+        #[arg(long, value_enum)]
+        mode: Option<DetectionModeArg>,
         #[arg(long)]
         report: Option<PathBuf>,
     },
@@ -96,6 +102,10 @@ enum Command {
         screen_height: Option<u32>,
         #[arg(long, value_enum)]
         color_mode: Option<ColorArg>,
+        /// Detection mode for PDF input: auto (default), music or book.
+        /// Not used with a .S2E bundle.
+        #[arg(long, value_enum)]
+        mode: Option<DetectionModeArg>,
     },
     /// Open the review editor; without a source it serves the browser start screen.
     Edit {
@@ -122,6 +132,10 @@ enum Command {
         /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
         #[arg(long, value_enum)]
         color_mode: Option<ColorArg>,
+        /// Detection mode for PDF input: auto (default), music or book.
+        /// Not used with a .S2E bundle.
+        #[arg(long, value_enum)]
+        mode: Option<DetectionModeArg>,
     },
     /// Open the GUI for the newest live interactive session.
     Open {
@@ -182,6 +196,10 @@ enum Command {
         /// Output colour: grayscale (default), srgb, or kaleido3 for a colour e-ink panel.
         #[arg(long, value_enum)]
         color_mode: Option<ColorArg>,
+        /// Detection mode for PDF input: auto (default), music or book.
+        /// Not used with a .S2E bundle.
+        #[arg(long, value_enum)]
+        mode: Option<DetectionModeArg>,
     },
     /// Merge .S2E slices back into one plain .S2E project.
     Merge {
@@ -239,6 +257,23 @@ enum ConflictArg {
     Last,
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum DetectionModeArg {
+    Auto,
+    Music,
+    Book,
+}
+
+impl From<DetectionModeArg> for DetectionMode {
+    fn from(value: DetectionModeArg) -> Self {
+        match value {
+            DetectionModeArg::Auto => Self::Auto,
+            DetectionModeArg::Music => Self::Music,
+            DetectionModeArg::Book => Self::Book,
+        }
+    }
+}
+
 impl From<ConflictArg> for score2ebook_core::series::MergeConflict {
     fn from(value: ConflictArg) -> Self {
         match value {
@@ -294,6 +329,7 @@ fn run() -> Result<ExitCode> {
             reuse,
             pages,
             color_mode,
+            mode,
             report: report_path,
         } => {
             convert(
@@ -307,6 +343,7 @@ fn run() -> Result<ExitCode> {
                 reuse,
                 pages,
                 color_mode,
+                mode.map(Into::into),
                 report_path,
             )?;
             Ok(ExitCode::SUCCESS)
@@ -321,6 +358,7 @@ fn run() -> Result<ExitCode> {
             target_width,
             screen_height,
             color_mode,
+            mode,
         } => {
             bundle(
                 pdf,
@@ -332,6 +370,7 @@ fn run() -> Result<ExitCode> {
                 target_width,
                 screen_height,
                 color_mode,
+                mode.map(Into::into),
             )?;
             Ok(ExitCode::SUCCESS)
         }
@@ -345,6 +384,7 @@ fn run() -> Result<ExitCode> {
             target_width,
             screen_height,
             color_mode,
+            mode,
         } => {
             edit(
                 pdf,
@@ -356,6 +396,7 @@ fn run() -> Result<ExitCode> {
                 target_width,
                 screen_height,
                 color_mode,
+                mode.map(Into::into),
             )?;
             Ok(ExitCode::SUCCESS)
         }
@@ -384,6 +425,7 @@ fn run() -> Result<ExitCode> {
             target_width,
             screen_height,
             color_mode,
+            mode,
         } => {
             slices::split(slices::SplitRequest {
                 input,
@@ -397,6 +439,7 @@ fn run() -> Result<ExitCode> {
                 target_width,
                 screen_height,
                 color_mode: color_mode.map(Into::into),
+                detection_mode: mode.map(Into::into),
             })?;
             Ok(ExitCode::SUCCESS)
         }
@@ -457,9 +500,13 @@ fn convert(
     reuse: bool,
     pages: Option<String>,
     color_mode: Option<ColorArg>,
+    detection_mode: Option<DetectionMode>,
     report_path: Option<PathBuf>,
 ) -> Result<()> {
     let input_path = pdf_path.clone();
+    if is_bundle(&input_path) && detection_mode.is_some() {
+        bail!("--mode is not used with a .S2E bundle");
+    }
     if is_bundle(&input_path) && pages.is_some() {
         bail!("--pages is not used with a .S2E bundle");
     }
@@ -517,12 +564,17 @@ fn convert(
     if let Some(mode) = color_mode {
         settings.color_mode = mode.into();
     }
+    if let Some(mode) = detection_mode {
+        settings.detection_mode = mode;
+    }
     let options = settings.to_options();
 
     let mut document = if let Some(project) = reused {
         project.doc
     } else {
-        detect_pages(&doc, &options, selection.as_ref())?
+        let detected = detect_pages_resolved(&doc, &options, selection.as_ref(), &mut |_| {})?;
+        settings.detection_mode = detected.mode;
+        detected.doc
     };
 
     score2ebook_core::project::fill_metadata(&mut document, &input_path);
@@ -586,8 +638,12 @@ fn bundle(
     target_width: Option<u32>,
     screen_height: Option<u32>,
     color_mode: Option<ColorArg>,
+    detection_mode: Option<DetectionMode>,
 ) -> Result<()> {
     if is_bundle(&pdf_path) {
+        if detection_mode.is_some() {
+            bail!("--mode is not used with a .S2E bundle");
+        }
         bail!("{} is already a .S2E bundle", pdf_path.display());
     }
     if !out
@@ -622,14 +678,23 @@ fn bundle(
     if let Some(mode) = color_mode {
         settings.color_mode = mode.into();
     }
+    if let Some(mode) = detection_mode {
+        settings.detection_mode = mode;
+    }
 
     let pdf = PdfDoc::open(&pdf_path)?;
     let (mut document, ui) = match reused {
         Some(project) => (project.doc, project.ui),
-        None => (
-            detect_pages(&pdf, &settings.to_options(), selection.as_ref())?,
-            Default::default(),
-        ),
+        None => {
+            let detected = detect_pages_resolved(
+                &pdf,
+                &settings.to_options(),
+                selection.as_ref(),
+                &mut |_| {},
+            )?;
+            settings.detection_mode = detected.mode;
+            (detected.doc, Default::default())
+        }
     };
     score2ebook_core::project::fill_metadata(&mut document, &pdf_path);
 
@@ -700,6 +765,7 @@ fn edit(
     target_width: Option<u32>,
     screen_height: Option<u32>,
     color_mode: Option<ColorArg>,
+    detection_mode: Option<DetectionMode>,
 ) -> Result<()> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let Some(pdf_path) = pdf_path else {
@@ -710,8 +776,9 @@ fn edit(
             || target_width.is_some()
             || screen_height.is_some()
             || color_mode.is_some()
+            || detection_mode.is_some()
         {
-            bail!("the source is required with --project, --out, --pages and render flags");
+            bail!("the source is required with --project, --out, --pages, --mode and render flags");
         }
         return score2ebook_ui::launcher::Launcher::new(false).serve(addr);
     };
@@ -727,6 +794,7 @@ fn edit(
             target_width_px: target_width,
             screen_px_height: screen_height,
             color_mode: color_mode.map(Into::into),
+            detection_mode,
         },
     };
     let session =
