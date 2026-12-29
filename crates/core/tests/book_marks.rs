@@ -141,6 +141,54 @@ fn outline_promotes_matching_heading_but_never_orphan_page() {
 }
 
 #[test]
+fn folio_headers_in_a_wide_top_margin_are_not_marks() {
+    let page_runs = |index: u32, heading: Option<(&str, f32)>| {
+        let mut runs = vec![
+            StyledRun::new(
+                "Prose explains the pipeline on this page",
+                40.0,
+                300.0,
+                11.0,
+                "helv",
+            ),
+            StyledRun::new(
+                &format!("Section 1.2 Overview {index}"),
+                40.0,
+                110.0,
+                11.0,
+                "helv",
+            ),
+        ];
+        if let Some((text, size)) = heading {
+            runs.push(StyledRun::new(text, 40.0, 160.0, size, "helv"));
+        }
+        runs
+    };
+    let fixture = build_styled_pages(&[
+        page_runs(0, None),
+        page_runs(1, Some(("1.7.4 Files", 16.0))),
+        page_runs(2, None),
+        page_runs(3, Some(("Chapter 3", 16.0))),
+    ])
+    .unwrap();
+    let pdf = PdfDoc::open(fixture.path()).unwrap();
+    let doc = detect_pages(&pdf, &book_options(), None).unwrap();
+
+    for page in &doc.pages[1..] {
+        let header = page
+            .text
+            .iter()
+            .find(|block| block.text.starts_with("Section 1.2 Overview"))
+            .unwrap_or_else(|| panic!("missing header on page {}", page.index));
+        assert_eq!(header.kind, BlockKind::RunningHeader, "page {}", page.index);
+    }
+    assert_eq!(
+        doc.chapters,
+        vec![mark(1, "1.7.4 Files"), mark(3, "Chapter 3")]
+    );
+}
+
+#[test]
 fn running_header_repeated_at_top_is_not_a_mark() {
     let repeated = "Solutions to Practice Problems";
     let body = "Prose explains how the pipeline works on this page";

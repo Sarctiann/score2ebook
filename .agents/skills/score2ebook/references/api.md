@@ -7,12 +7,22 @@ s2e api --source <PDF|S2E> [options]
 s2e api --source <PDF|S2E> --method <METHOD> --path <PATH> [--body <JSON>]
 s2e api --source <PDF|S2E> --mode jsonl
 s2e api --source <PDF|S2E> --mode repl
+s2e api --source <PDF> --mode book --transport jsonl
 ```
 
 Opening options:
 
 - `--project <S2E>` reuses an existing bundle with a PDF source.
 - `--pages <spec>` selects physical pages such as `1-10` or `12,40,45-48`.
+- `--mode auto|music|book` selects the detection mode for a PDF source; `auto`
+  resolves to `music` or `book` and the concrete result is stored in
+  `settings.detection_mode`. Omitted keeps the stored/config mode. On a `.S2E`
+  source `--mode` is rejected with `--mode is not used with a .S2E bundle`.
+  `s2e api` also keeps `--mode jsonl|repl` as the legacy transport spelling.
+- `--transport jsonl|repl` selects the interaction transport explicitly; use it
+  when a detection mode is also passed (`--mode book --transport jsonl`).
+  Conflicting `--mode`/`--transport` values return `--mode and --transport
+  disagree`.
 - `--output <EPUB|CBZ>` sets the default export path.
 - `--dpi`, `--target-width`, `--screen-height`, and `--color-mode` override render
   settings.
@@ -88,9 +98,9 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/meta` | Pages, settings, paths, progress, unresolved count, `series` and `translation` metadata. |
+| `GET` | `/api/meta` | Pages, `settings` (including `detection_mode`), paths, progress, unresolved count, `series` and `translation` metadata. |
 | `GET` | `/api/changes?since=<seq>` | Ordered journal of successful mutations after `seq`, excluding the caller's `X-S2E-Client`. |
-| `GET` | `/api/page/{index}` | Full page model and resolved flow. |
+| `GET` | `/api/page/{index}` | Full page model (including `text_repair` and region `math`) and resolved flow. |
 | `GET` | `/api/page/{index}/preview` | Rendered page preview HTML. |
 | `GET` | `/pdf/{index}.png` | Page image as PNG. |
 | `GET` | `/api/page/{index}/regions/{id}.png` | Crop image. |
@@ -105,7 +115,7 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 | `POST` | `/api/page/{index}/redo` | Redo one page edit. |
 | `GET` | `/api/review` | Review queue with findings. |
 | `POST` | `/api/review/resolve` | Resolve all pending pages, optionally by kind. |
-| `PUT` | `/api/settings` | Replace the full settings object from meta. |
+| `PUT` | `/api/settings` | Replace the full settings object from meta (including `detection_mode`); does not rewrite pages. |
 | `POST` | `/api/settings/save` | Persist preferences outside the project. |
 | `PUT` | `/api/ui` | Update view settings. |
 | `PUT` | `/api/presence` | Report the current page for `"agent"` or `"user"`. |
@@ -113,7 +123,7 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 | `POST` | `/api/split` | Split the live project into `.S2E` slices on disk. |
 | `POST` | `/api/merge` | Merge slice bundles into one plain `.S2E` project. |
 | `POST` | `/api/save` | Save the current project or bundle. |
-| `POST` | `/api/detect` | Re-run detection and discard manual edits. |
+| `POST` | `/api/detect` | Re-run detection with `settings.detection_mode`, store the resolved mode and discard manual edits. |
 | `POST` | `/api/export` | Export EPUB or CBZ. |
 | `GET` | `/download/project` | Download a prepared project bundle. |
 | `GET` | `/download/output` | Download prepared output bytes. |
@@ -124,19 +134,54 @@ Invalid JSON, unsupported protocol versions, and malformed requests return
 
 - `page`, `size`, `kind`, `columns`;
 - `systems`, `regions`, `text`, `absorbed`;
-- `findings`, `review`, `flow`, `translation`;
+- `findings`, `review`, `flow`, `translation`, `text_repair`;
 - `revision` and `history` counts.
 
 Each text block has `id`, `rect`, `text`, `kind`, and `translation` (`null` or
-`{language, added, source_block}`). Each region has `id`, `kind`, `rect`,
-`system_ids`, `caption`, `source`, and `angle_deg`. `GET /api/meta` also exposes
-`series` (`null` or the slice record) and `translation` (`null` or the project
-translation record).
+`{language, added, source_block}`). `kind` is one of `prose`, `heading`,
+`subheading`, `list_item`, `note`, `running_header`, `caption`, `footnote` or
+`code`; a `code` block keeps `\n` line separators and indentation and renders
+preformatted. Each region has `id`, `kind` (`score`, `figure` or `formula`),
+`rect`, `system_ids`, `caption`, `source`, `angle_deg`, and `math` (`null` or
+`{display, latex}`). `math` is set on `formula` regions; `latex` stays `null`
+in this version because no LaTeX is generated or validated. `page.text_repair`
+is `null` or `{version: 1, blocks: [{block, original, repaired, rules}]}`, where
+`block` is a `page.text` block id and `rules` contains `missing_space` and/or
+`ligature`; untouched blocks are absent. `GET /api/meta` also exposes
+`settings.detection_mode`, `series` (`null` or the slice record) and
+`translation` (`null` or the project translation record).
+
+## Book mode
+
+- `settings.detection_mode` is `auto` (default), `music` or `book`. `auto`
+  resolves to `music` when plausible staff systems are found on the probed pages
+  and to `book` otherwise; the concrete result is stored after detection.
+  `PUT /api/settings` accepts the enum without rewriting pages (an unknown value
+  returns `400`), and `POST /api/detect` runs with the stored mode and stores the
+  newly resolved value.
+- Text blocks are headings, prose, list items, notes, footnotes, captions and
+  `code`. Heading blocks drive `Document.chapters` (shown in `meta`) and slice
+  `trailing_section` titles instead of repeated running headers; `code` blocks
+  are never repaired or marked for translation.
+- Legible regions are `formula` regions with `math: {display, latex: null}`.
+  Their extracted glyphs live in `absorbed`, never in `page.text`, and their
+  pixels use the normal crop route.
+- Figures are `figure` regions with diagram labels absorbed and an adjacent
+  `caption` block kept in `page.text` and copied to `region.caption`.
+- `page.text_repair` records missing-space and ligature repairs with the block
+  id, original text, repaired text and rules. The source PDF bytes never change,
+  and rerunning repair is idempotent. There is no HTTP restore route; write the
+  recorded `original` back with `PUT /api/page/{index}/text`.
 
 ## Text replacement
 
 `PUT /api/page/{index}/text` expects an array of strings with exactly one entry
-per current text block, in the current order.
+per current text block, in the current order. Block kinds, ids, geometry and
+order are preserved. Changing a `heading` updates matching `Document.chapters`
+mark titles on that page; changing a `caption` updates a matching
+`region.caption`. Code blocks can be edited manually here, but they are never
+marked as translated on the translation route. Formula glyphs are not in
+`page.text`; they stay in `absorbed`.
 
 ```json
 {"protocol":1,"id":"text","method":"PUT","path":"/api/page/0/text","body":["First","Second"]}
@@ -159,7 +204,8 @@ per current text block, in the current order.
 ```
 
 Use IDs from the latest page response. `kind: null` on a region turns it back
-into text and releases the blocks it absorbed.
+into text and releases the blocks it absorbed. `set_kind` accepts every
+`BlockKind` value, including `code`.
 
 `add_translation` adds an adjacent normal text block in `page.text` for text
 trapped inside an image (never `absorbed`). `kind` must be `prose`, `caption`,
@@ -267,8 +313,13 @@ same-page marker, and reports the user's page itself.
 
 ## Slices and merge
 
-`s2e split` writes progressive slices whose `project.json` carries `series`.
-The live equivalents use the current project and source PDF (no re-detection):
+`s2e split` writes progressive slices whose `project.json` carries `series`;
+every slice copies `settings.detection_mode` from the parent project. For PDF
+input `s2e split` accepts `--mode auto|music|book`, while `.S2E` input rejects
+it with `--mode is not used with a .S2E bundle`. In book projects,
+`trailing_section.title` comes from `Heading` blocks on the trailing page
+(multiple headings joined with ` — `), never from repeated running headers. The
+live equivalents use the current project and source PDF (no re-detection):
 
 ```json
 {"protocol":1,"id":"split","method":"POST","path":"/api/split","body":{
@@ -354,17 +405,26 @@ For a page, write the full translated text array with `PUT /api/page/{n}/text`
 `status` is `pending`, `in_progress` or `translated`; optional `blocks` lists
 `page.text` ids to mark with `{language: target, added: false}`; existing
 `added: true` flags are preserved. Errors:
-`translation metadata is missing; set it with PUT /api/translation first` and
-`no text block <id> on this page` (also used for `absorbed` ids). `absorbed`
-blocks, region pixels and figures are never translated. Added `<<traducción>>`
-blocks use the `add_translation` edit above; the marker is literal and
-language-independent, and export emits it XML-escaped (`&lt;&lt;traducción&gt;&gt;`).
+`translation metadata is missing; set it with PUT /api/translation first`,
+`no text block <id> on this page` (also used for `absorbed` ids), and
+`block <id> is a code listing and is not translatable` for code blocks.
+`absorbed` blocks, code listings, formula regions and region pixels are never
+translated, and `math.latex` is never generated or machine-translated. Headings
+and captions translate in place with `PUT /api/page/{index}/text` (no marker),
+which updates matching chapter marks and region captions. Added `<<traducción>>`
+blocks stay reserved for text trapped inside images (such as diagram labels or
+captions in figure pixels) and use the `add_translation` edit above; the marker
+is literal and language-independent, and export emits it XML-escaped
+(`&lt;&lt;traducción&gt;&gt;`).
 
 ## Settings
 
 Read the full `settings` object from `GET /api/meta`, modify it, then send the
-whole object to `PUT /api/settings`. The router validates ranges, colors, and
-the BCP-47 language tag.
+whole object to `PUT /api/settings`. The router validates ranges, colors, the
+BCP-47 language tag and `detection_mode` (`auto`, `music` or `book`; unknown
+values return `400`). Changing settings, including `detection_mode`, does not
+rewrite existing page content; the new mode takes effect on the next
+`POST /api/detect`, which stores the resolved concrete `music` or `book` value.
 
 ## Save and export
 

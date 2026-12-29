@@ -207,7 +207,12 @@ pub(crate) fn detect_book_figures_detailed(
                 ) {
                     continue;
                 }
-                if centre_inside(candidate_rect, block.rect) {
+                if is_figure_caption_text(&block.text) || is_table_caption_text(&block.text) {
+                    continue;
+                }
+                if centre_inside(candidate_rect, block.rect)
+                    || nearby_book_label(candidate_rect, block)
+                {
                     rect = rect.union(&block.rect);
                 }
             }
@@ -381,12 +386,37 @@ fn intersection_area(a: Rect, b: Rect) -> f32 {
 }
 
 const BOOK_CAPTION_GAP_PT: f32 = 40.0;
+const BOOK_LABEL_MARGIN_PT: f32 = 12.0;
+const BOOK_LABEL_MAX_CHARS: usize = 48;
+const BOOK_LABEL_MAX_WORDS: usize = 8;
+
+/// Short labels sitting just above a vector diagram are part of the diagram
+/// even when their centre falls outside the drawing cluster.
+fn nearby_book_label(candidate: Rect, block: &TextBlock) -> bool {
+    let text = block.text.trim();
+    let chars = text.chars().count();
+    let words = text.split_whitespace().count();
+    if chars == 0 || chars > BOOK_LABEL_MAX_CHARS || words > BOOK_LABEL_MAX_WORDS {
+        return false;
+    }
+    let (cx, _) = block.rect.centre();
+    if cx < candidate.x0 || cx > candidate.x1 {
+        return false;
+    }
+    let gap = candidate.y0 - block.rect.y1;
+    block.rect.y1 <= candidate.y0 + 0.5 && (-0.5..=BOOK_LABEL_MARGIN_PT).contains(&gap)
+}
 
 /// Classifies book figure/table labels and short adjacent caption lines as
 /// `Caption` blocks without absorbing them into a region.
 pub fn classify_book_captions(blocks: &mut [TextBlock], regions: &[Region], page_size: (f32, f32)) {
     for block in blocks.iter_mut() {
         if matches!(block.kind, BlockKind::Code | BlockKind::RunningHeader) {
+            continue;
+        }
+        if regions.iter().any(|region| {
+            region.kind == RegionKind::Figure && centre_inside(region.rect, block.rect)
+        }) {
             continue;
         }
         let text = block.text.trim().to_owned();
@@ -399,7 +429,7 @@ pub fn classify_book_captions(blocks: &mut [TextBlock], regions: &[Region], page
             && regions.iter().any(|region| {
                 region.kind == RegionKind::Figure
                     && structural_caption_match(block, region.rect, page_size)
-                    && caption_gap(block.rect, region.rect).is_some()
+                    && vertical_caption_gap(block.rect, region.rect).is_some()
             });
         if structural {
             block.text = text;
@@ -413,25 +443,68 @@ pub(crate) fn attach_book_captions(
     blocks: &[TextBlock],
     page_size: (f32, f32),
 ) {
+    let mut used: Vec<usize> = Vec::new();
+    let figure_rects: Vec<Rect> = regions
+        .iter()
+        .filter(|region| region.kind == RegionKind::Figure)
+        .map(|region| region.rect)
+        .collect();
     for region in regions.iter_mut() {
         if region.kind != RegionKind::Figure || region.caption.is_some() {
             continue;
         }
-        let caption = blocks
+        let candidates: Vec<(usize, &TextBlock)> = blocks
             .iter()
-            .filter(|block| !is_table_caption_text(&block.text))
-            .filter(|block| {
+            .enumerate()
+            .filter(|(index, _)| !used.contains(index))
+            .filter(|(_, block)| !is_table_caption_text(&block.text))
+            .filter(|(_, block)| {
+                !figure_rects
+                    .iter()
+                    .any(|rect| centre_inside(*rect, block.rect))
+            })
+            .filter(|(_, block)| {
                 is_figure_caption_text(&block.text)
                     || block.kind == BlockKind::Caption
                     || structural_caption_match(block, region.rect, page_size)
             })
-            .filter_map(|block| caption_gap(block.rect, region.rect).map(|gap| (gap, block)))
-            .min_by(|(a, _), (b, _)| {
+            .collect();
+        let labelled = |block: &TextBlock| {
+            is_figure_caption_text(&block.text) || block.kind == BlockKind::Caption
+        };
+        let chosen = candidates
+            .iter()
+            .filter(|(_, block)| labelled(block))
+            .filter_map(|(index, block)| {
+                let gap = vertical_caption_gap(block.rect, region.rect)
+                    .or_else(|| side_caption_gap(block.rect, region.rect))
+                    .or_else(|| margin_caption_gap(block.rect, region.rect, page_size));
+                gap.map(|gap| (gap, *index, *block))
+            })
+            .min_by(|(a, ai, _), (b, bi, _)| {
                 a.0.cmp(&b.0)
                     .then_with(|| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                    .then_with(|| ai.cmp(bi))
             })
-            .map(|(_, block)| block);
-        if let Some(caption) = caption {
+            .or_else(|| {
+                candidates
+                    .iter()
+                    .filter(|(_, block)| {
+                        !labelled(block)
+                            && structural_caption_match(block, region.rect, page_size)
+                    })
+                    .filter_map(|(index, block)| {
+                        vertical_caption_gap(block.rect, region.rect)
+                            .map(|gap| (gap, *index, *block))
+                    })
+                    .min_by(|(a, ai, _), (b, bi, _)| {
+                        a.0.cmp(&b.0)
+                            .then_with(|| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                            .then_with(|| ai.cmp(bi))
+                    })
+            });
+        if let Some((_, index, caption)) = chosen {
+            used.push(index);
             region.caption = Some(caption.text.trim().to_owned());
         }
     }
@@ -505,7 +578,7 @@ fn structural_caption_match(block: &TextBlock, region: Rect, _page_size: (f32, f
 }
 
 /// Returns `(side_priority, gap)` where below is preferred over above.
-fn caption_gap(block: Rect, region: Rect) -> Option<(u8, f32)> {
+fn vertical_caption_gap(block: Rect, region: Rect) -> Option<(u8, f32)> {
     let overlap = region.x1.min(block.x1) - region.x0.max(block.x0);
     let narrower = region.width().min(block.width());
     if narrower <= 0.0 || overlap / narrower < 0.5 {
@@ -520,6 +593,46 @@ fn caption_gap(block: Rect, region: Rect) -> Option<(u8, f32)> {
         return Some((1, above.max(0.0)));
     }
     None
+}
+
+/// Side-by-side captions in two-column layouts, vertically overlapping the
+/// figure and separated by a small gap.
+fn side_caption_gap(block: Rect, region: Rect) -> Option<(u8, f32)> {
+    let vertical_overlap = region.y1.min(block.y1) - region.y0.max(block.y0);
+    if vertical_overlap <= 0.0 {
+        return None;
+    }
+    let horizontal = (region.x0 - block.x1).max(block.x0 - region.x1);
+    if (-1.0..=BOOK_CAPTION_GAP_PT).contains(&horizontal) {
+        return Some((2, horizontal.max(0.0)));
+    }
+    None
+}
+
+/// Fallback for figure captions set in a side margin column, aligned with the
+/// top or bottom of the figure and separated by the gutter.
+fn margin_caption_gap(
+    block: Rect,
+    region: Rect,
+    page_size: (f32, f32),
+) -> Option<(u8, f32)> {
+    let vertical = if block.y1 <= region.y0 + 0.5 {
+        region.y0 - block.y1
+    } else if block.y0 >= region.y1 - 0.5 {
+        block.y0 - region.y1
+    } else {
+        0.0
+    };
+    if vertical > BOOK_CAPTION_GAP_PT {
+        return None;
+    }
+    let horizontal = (region.x0 - block.x1)
+        .max(block.x0 - region.x1)
+        .max(0.0);
+    if horizontal > page_size.0 * 0.25 {
+        return None;
+    }
+    Some((3, vertical + horizontal))
 }
 
 fn component_density(component: Component, scale: f32, cell_px: u32) -> f32 {

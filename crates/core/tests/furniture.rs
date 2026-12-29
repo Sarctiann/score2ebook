@@ -1,4 +1,4 @@
-use score2ebook_core::furniture::drop_page_furniture;
+use score2ebook_core::furniture::{drop_book_running_headers, drop_page_furniture};
 use score2ebook_core::model::{BlockKind, Page, PageKind, Rect, TextBlock};
 
 fn page(index: u32, blocks: Vec<TextBlock>) -> Page {
@@ -135,4 +135,43 @@ fn a_numeric_bottom_footnote_is_still_a_page_number() {
     let mut pages = vec![page(0, vec![folio, block("prose", 100.0)])];
     drop_page_furniture(&mut pages);
     assert_eq!(pages[0].text[0].kind, BlockKind::RunningHeader);
+}
+
+#[test]
+fn a_book_header_with_the_page_folio_is_demoted() {
+    let mut header = block("Section 1.8 Networks 57", 110.0);
+    header.kind = BlockKind::Heading;
+    let mut body = block("1.7.4 Files", 160.0);
+    body.kind = BlockKind::Heading;
+    let mut pages = vec![page(57, vec![header, body])];
+    drop_book_running_headers(&mut pages);
+    assert_eq!(pages[0].text[0].kind, BlockKind::RunningHeader);
+    assert_eq!(pages[0].text[1].kind, BlockKind::Heading);
+}
+
+#[test]
+fn a_repeated_book_header_at_a_wide_top_margin_is_demoted() {
+    let mut pages: Vec<Page> = (0..3)
+        .map(|offset| {
+            let mut header = block("Chapter Four Overview", 110.0);
+            header.kind = BlockKind::Heading;
+            page(40 + offset, vec![header, block("prose body", 160.0)])
+        })
+        .collect();
+    drop_book_running_headers(&mut pages);
+    assert!(pages
+        .iter()
+        .all(|page| page.text[0].kind == BlockKind::RunningHeader));
+    assert!(pages
+        .iter()
+        .all(|page| page.text[1].kind == BlockKind::Prose));
+}
+
+#[test]
+fn a_unique_book_heading_at_a_wide_top_margin_stays_a_heading() {
+    let mut header = block("Chapter 3", 110.0);
+    header.kind = BlockKind::Heading;
+    let mut pages = vec![page(50, vec![header, block("prose body", 160.0)])];
+    drop_book_running_headers(&mut pages);
+    assert_eq!(pages[0].text[0].kind, BlockKind::Heading);
 }

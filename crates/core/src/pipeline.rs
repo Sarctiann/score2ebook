@@ -780,6 +780,9 @@ pub fn detect_pages_resolved(
     }
 
     crate::furniture::drop_page_furniture(&mut pages);
+    if book {
+        crate::furniture::drop_book_running_headers(&mut pages);
+    }
     let front_matter_end = crate::chapters::front_matter_end(&pages);
     if let Some(end) = front_matter_end {
         for page in &mut pages[..end] {

@@ -68,6 +68,107 @@ pub fn drop_page_furniture(pages: &mut [Page]) {
     }
 }
 
+/// Book mode: running headers often sit below the 8% music band and carry the
+/// page folio, so the line changes on every page. Demote the top line of a page
+/// when it contains the page folio or when its digit-stripped text repeats on at
+/// least three pages. Music mode keeps its existing furniture pass unchanged.
+pub fn drop_book_running_headers(pages: &mut [Page]) {
+    const BOOK_HEADER_BAND: f32 = 0.16;
+    const REPEAT_MIN: usize = 3;
+
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for page in pages.iter() {
+        let limit = page.size.1 * BOOK_HEADER_BAND;
+        let Some(top) = top_line_y(page) else {
+            continue;
+        };
+        if top >= limit {
+            continue;
+        }
+        for block in &page.text {
+            if (block.rect.y0 - top).abs() > 1.0 || block.rect.y0 >= limit {
+                continue;
+            }
+            if matches!(block.kind, BlockKind::Caption | BlockKind::Footnote) {
+                continue;
+            }
+            *counts.entry(book_header_key(&block.text)).or_default() += 1;
+        }
+    }
+    let repeated: HashSet<String> = counts
+        .into_iter()
+        .filter(|(_, count)| *count >= REPEAT_MIN)
+        .map(|(text, _)| text)
+        .collect();
+
+    for page in pages.iter_mut() {
+        let limit = page.size.1 * BOOK_HEADER_BAND;
+        let Some(top) = top_line_y(page) else {
+            continue;
+        };
+        if top >= limit {
+            continue;
+        }
+        for block in &mut page.text {
+            if (block.rect.y0 - top).abs() > 1.0 || block.rect.y0 >= limit {
+                continue;
+            }
+            if !matches!(
+                block.kind,
+                BlockKind::Heading | BlockKind::Subheading | BlockKind::Prose
+            ) {
+                continue;
+            }
+            if has_page_folio(&block.text, page.index)
+                || repeated.contains(&book_header_key(&block.text))
+            {
+                block.kind = BlockKind::RunningHeader;
+            }
+        }
+    }
+}
+
+fn top_line_y(page: &Page) -> Option<f32> {
+    page.text
+        .iter()
+        .map(|block| block.rect.y0)
+        .filter(|y| y.is_finite())
+        .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+}
+
+fn has_page_folio(text: &str, page_index: u32) -> bool {
+    let current = page_index as u64;
+    let next = current + 1;
+    text.split_whitespace().any(|token| {
+        let trimmed = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+        if trimmed.is_empty() || !trimmed.chars().all(|ch| ch.is_ascii_digit()) {
+            return false;
+        }
+        trimmed
+            .parse::<u64>()
+            .is_ok_and(|number| number == current || number == next)
+    })
+}
+
+fn book_header_key(text: &str) -> String {
+    let mut key = String::new();
+    let mut in_digits = false;
+    for ch in normalise(text).chars() {
+        if ch.is_ascii_digit() {
+            if !in_digits {
+                key.push('#');
+                in_digits = true;
+            }
+        } else {
+            in_digits = false;
+            if !ch.is_whitespace() {
+                key.push(ch);
+            }
+        }
+    }
+    key
+}
+
 fn is_number(text: &str) -> bool {
     let text = text.trim();
     !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit())

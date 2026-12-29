@@ -446,6 +446,41 @@ pub fn book_flow(blocks: &[TextBlock], order: &[usize], regions: &[Region]) -> V
             },
         );
     }
+
+    // An attached caption follows its figure even when it sits in a side
+    // column to the left/above of the region.
+    for region_index in 0..regions.len() {
+        let Some(caption) = regions[region_index]
+            .caption
+            .as_deref()
+            .map(str::trim)
+            .filter(|caption| !caption.is_empty())
+        else {
+            continue;
+        };
+        let Some(region_at) = flow
+            .iter()
+            .position(|item| *item == FlowItem::Figure { region: region_index })
+        else {
+            continue;
+        };
+        let Some(caption_at) = flow.iter().position(|item| match *item {
+            FlowItem::Text { block } => blocks[block].text.trim() == caption,
+            _ => false,
+        }) else {
+            continue;
+        };
+        if caption_at == region_at + 1 {
+            continue;
+        }
+        let item = flow.remove(caption_at);
+        let insert_at = if caption_at < region_at {
+            region_at
+        } else {
+            region_at + 1
+        };
+        flow.insert(insert_at, item);
+    }
     flow
 }
 

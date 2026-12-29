@@ -383,6 +383,83 @@ fn table_captions_are_not_attached_to_figures() {
 }
 
 #[test]
+fn side_caption_and_nearby_label_expand_and_flow_after_figure() {
+    let raster = blank_raster(595, 842);
+    let drawings = diagram_drawings();
+    let mut blocks = vec![
+        block(
+            1,
+            "CPU chip",
+            BlockKind::Prose,
+            Rect::new(130.0, 170.0, 170.0, 177.0),
+        ),
+        block(
+            2,
+            "Figure 1.2 Synthetic diagram",
+            BlockKind::Prose,
+            Rect::new(20.0, 180.0, 110.0, 212.0),
+        ),
+        block(
+            3,
+            "Label",
+            BlockKind::Prose,
+            Rect::new(150.0, 240.0, 190.0, 254.0),
+        ),
+        block(
+            4,
+            "Introductory prose",
+            BlockKind::Prose,
+            Rect::new(20.0, 100.0, 500.0, 114.0),
+        ),
+    ];
+    let regions = detect_book_figures(
+        &raster,
+        (595.0, 842.0),
+        &blocks,
+        &[],
+        &drawings,
+        false,
+        2,
+    );
+    assert_eq!(regions.len(), 1, "{regions:?}");
+    assert_eq!(regions[0].id, 2);
+    assert_eq!(
+        regions[0].caption.as_deref(),
+        Some("Figure 1.2 Synthetic diagram")
+    );
+    assert!(
+        regions[0].rect.y0 <= 170.0,
+        "nearby label was not included: {:?}",
+        regions[0].rect
+    );
+
+    classify_book_captions(&mut blocks, &regions, (595.0, 842.0));
+    let caption = blocks.iter().position(|b| b.id == 2).unwrap();
+    assert_eq!(blocks[caption].kind, BlockKind::Caption);
+    let label = blocks.iter().position(|b| b.id == 1).unwrap();
+    assert_ne!(blocks[label].kind, BlockKind::Caption);
+
+    let (kept, dropped) = absorb_book(blocks, &regions);
+    assert!(kept.iter().any(|b| b.id == 2));
+    assert!(dropped.iter().any(|b| b.id == 1));
+    assert!(dropped.iter().any(|b| b.id == 3));
+
+    let caption_index = kept.iter().position(|b| b.id == 2).unwrap();
+    let order: Vec<usize> = (0..kept.len()).collect();
+    let flow = book_flow(&kept, &order, &regions);
+    let region_at = flow
+        .iter()
+        .position(|item| *item == FlowItem::Figure { region: 0 })
+        .unwrap();
+    assert_eq!(
+        flow[region_at + 1],
+        FlowItem::Text {
+            block: caption_index
+        }
+    );
+}
+
+#[test]
 fn absorb_book_and_flow_keep_captions_around_figures() {
     let figure = Region {
         id: 1,

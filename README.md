@@ -1,7 +1,8 @@
 # score2ebook
 
-Turns a music-theory PDF, vector or scanned, into a reflowable EPUB 3 that reads
-on a small screen instead of a page you pan and zoom.
+Turns a music-theory or technical/prose PDF, vector or scanned, into a
+reflowable EPUB 3 that reads on a small screen instead of a page you pan and
+zoom.
 
 Built for a 6" e-ink reader and for the kind of book this project was written
 against: technical books where text and graphics compete for density on every
@@ -32,6 +33,10 @@ What it does:
   detects again.
 - **Previews the result.** 6", 7" and 10" viewports, portrait or landscape,
   fitted or at the device's real size, next to the source page they came from.
+- **Handles prose and technical books too.** Detection resolves a PDF as `music`
+  or `book` (or takes `--mode book`): headings and code listings become text,
+  figures and formulas become image regions, and missing spaces or broken
+  ligatures are repaired with a per-page audit record. See **Book mode** below.
 
 The output is EPUB 3 (primary) and CBZ: 8-bit grayscale PNG at 1400 px target
 width, with colour opt-in (`srgb`, `kaleido3`). The package declares the book's
@@ -79,6 +84,9 @@ Options: `--format epub|cbz|both`, `--dpi N` (native render dpi for crops),
 `--project <bundle.S2E>` (write or reuse the detection decisions as a bundle),
 `--reuse`,
 `--report <json>` (pages, regions, absorbed blocks, flags),
+`--mode auto|music|book` (detection mode for PDF input; `auto` resolves to
+`book` when no plausible staff system is found, otherwise `music`; resolved mode
+is stored in `settings.detection_mode`; not used with a `.S2E` bundle),
 `--color-mode grayscale|srgb|kaleido3` (default grayscale; `srgb` for tablets,
 `kaleido3` pre-compensates saturation and contrast for a colour e-ink panel).
 
@@ -89,8 +97,63 @@ pages and decisions, so it never re-detects:
 cargo run --release -p s2e -- convert book.S2E --out book.epub
 ```
 
-`--pages` and `--project` do not apply to a bundle: the bundle already carries
-both.
+`--pages`, `--project` and `--mode` do not apply to a bundle: the bundle already
+carries its decisions.
+
+</details>
+
+<details>
+<summary><strong>Book mode (prose and technical books)</strong></summary>
+
+Detection resolves a mode for the selected pages: `--mode auto` (the default)
+probes up to 32 pages and chooses `music` when plausible staff systems with
+notehead, barline or music-font evidence are found, otherwise `book`. An
+explicit `--mode music` or `--mode book` wins. The resolved concrete mode is
+stored in `settings.detection_mode` in the project and `GET /api/meta`, copied
+to every slice, and shown in the editor; `--mode` is rejected on `.S2E` input
+with `--mode is not used with a .S2E bundle`.
+
+```bash
+s2e convert book.pdf --out book.epub --mode auto|book
+s2e bundle book.pdf --out book.S2E --mode book
+s2e api --source book.pdf --mode book --transport jsonl
+s2e split book.pdf --out-dir slices --pages-per-slice 60 --mode book
+```
+
+Book mode separates each page into three element groups:
+
+1. **Text** — `Heading`, prose, list items, notes, footnotes, `Caption` blocks
+   and `Code` listings. Headings come from block style and chapter, section and
+   numbered-title patterns; they drive `doc.chapters` and slice
+   `trailing_section` titles instead of repeated running headers. `Code` blocks
+   preserve line breaks and indentation and render as `<pre>` in EPUB and
+   preview; they are never repaired or translated.
+2. **Legible regions** — `Formula` image crops for display and inline
+   mathematics on vector pages. Pixels are cropped from the source PDF like
+   score regions; extracted glyphs stay in `absorbed`, never in `page.text`.
+   `region.math` records `{display, latex}`; `latex` stays `null` (no LaTeX is
+   generated), and formulas are never translated.
+3. **Figures** — diagrams, photos and illustrations promoted from the existing
+   figure candidates after table, code and background-panel guards. Diagram
+   labels are absorbed, a neighbouring `Caption` block stays in `page.text` and
+   is copied to `region.caption`, and rejected candidates remain review findings
+   with a reason.
+
+Text repair runs only in book mode after blocks are built and before heading
+classification: missing spaces after punctuation and broken `ff`/`fi`/`fl`
+ligatures are fixed on prose-like blocks (never code, formula or absorbed
+words), recorded per page in `page.text_repair` with the block id, original
+text, repaired text and rules. It is idempotent and never changes the source PDF
+bytes.
+
+Settings travel through save, split and merge: `PUT /api/settings` accepts
+`detection_mode`, changing it does not rewrite pages, and `POST /api/detect`
+uses the stored value and stores the resolved `music` or `book` result. Old
+projects load with `detection_mode: auto`, `math: null` and `text_repair: null`.
+Translation keeps headings as headings and captions as captions, syncs chapter
+marks and region captions, and rejects code block ids with
+`block <id> is a code listing and is not translatable`; `<<traducción>>` stays
+only for text trapped inside images.
 
 </details>
 
@@ -326,8 +389,12 @@ s2e merge slices/book-slice-*.S2E --out book.S2E --on-conflict first
 
 - `split` writes `<stem>-slice-NN.S2E` files, keeping every page's physical
   zero-based index, text, regions, absorbed blocks, flow, findings, review and
-  translation state. CLI page flags and printed ranges are 1-based; model/JSON
-  ranges are zero-based.
+  translation state, plus `settings.detection_mode`. CLI page flags and printed
+  ranges are 1-based; model/JSON ranges are zero-based.
+- `split` accepts `--mode auto|music|book` for PDF input and rejects it on
+  `.S2E` bundles with `--mode is not used with a .S2E bundle`. Book cuts and
+  `trailing_section.title` come from `Heading` blocks on the trailing page
+  (multiple headings joined with ` — `), never from repeated running headers.
 - Cuts prefer chapter/section starts and fall back to heading blocks. When a
   slice ends inside a section, `trailing_section.incomplete` is true and
   `overlap_next` records the pages the next slice must repeat from that section
@@ -347,11 +414,15 @@ s2e merge slices/book-slice-*.S2E --out book.S2E --on-conflict first
   that exists only there gets an added normal text block via
   `POST /api/page/{n}/edit` with `{"op":"add_translation", ...}` starting with
   the literal `<<traducción>>` marker and placed outside every region rectangle.
-  `absorbed` blocks and region pixels are never changed.
+  `absorbed` blocks and region pixels are never changed. In book projects
+  headings and captions translate in place and update matching chapter marks and
+  region captions, while code block ids are rejected with
+  `block <id> is a code listing and is not translatable` and formula regions are
+  never translated.
 
 The embedded skills cover the same workflows: `score2ebook-slices`,
-`score2ebook-merge` and `score2ebook-translate` are installed by
-`s2e --get-skills` and served over MCP alongside `score2ebook`.
+`score2ebook-merge`, `score2ebook-translate` and `score2ebook-book` are
+installed by `s2e --get-skills` and served over MCP alongside `score2ebook`.
 
 </details>
 
@@ -359,10 +430,15 @@ The embedded skills cover the same workflows: `score2ebook-slices`,
 <summary><strong>Headless CLI API and agents</strong></summary>
 
 `s2e api` opens the same editor session as `s2e edit` and exposes every
-document operation: metadata (including `series` and `translation`), page
-inspection, images and crops, region/text/flow edits, structural edits including
+document operation: metadata (including `settings.detection_mode`, `series` and
+`translation`), page inspection (including `text_repair` and region `math`),
+images and crops, region/text/flow edits, structural edits including
 `add_translation`, text recovery, review state, undo/redo, settings, split and
-merge, translation routes, save, re-detect and export.
+merge, translation routes, save, re-detect and export. For PDF input it accepts
+`--mode auto|music|book`; `--mode jsonl|repl` stays the compatible transport
+spelling, and `--transport jsonl|repl` disambiguates when both are needed.
+`PUT /api/settings` accepts `detection_mode` without rewriting pages, and
+`POST /api/detect` stores the resolved concrete mode.
 
 One-shot request:
 
@@ -446,12 +522,12 @@ What the agent integration provides:
   flow, structural and text-recovery edits, review actions, presence, save,
   export, and slice/merge/translation tools (`split_project`, `merge_projects`,
   `update_translation`, `update_page_translation`).
-- **Skills over MCP:** the portable skills (`score2ebook`, `score2ebook-collab`,
-  `score2ebook-quality-review`, `score2ebook-text-review`,
-  `score2ebook-visual-review`, `score2ebook-slices`, `score2ebook-merge`,
-  `score2ebook-translate`) are served through the
-  `io.modelcontextprotocol/skills` extension; `s2e --get-skills` remains the
-  fallback for clients without MCP skills support.
+- **Skills over MCP:** the portable skills (`score2ebook`, `score2ebook-book`,
+  `score2ebook-collab`, `score2ebook-quality-review`,
+  `score2ebook-text-review`, `score2ebook-visual-review`,
+  `score2ebook-slices`, `score2ebook-merge`, `score2ebook-translate`) are served
+  through the `io.modelcontextprotocol/skills` extension; `s2e --get-skills`
+  remains the fallback for clients without MCP skills support.
 - **Live collaboration:** before every connected tool call the bridge checks for
   unseen document changes from the user or another client and returns a short
   change notice instead of executing stale work. The app shows the agent badge
@@ -488,11 +564,11 @@ command installs into `.agents/skills`. Outside a project it installs into
 `$XDG_CONFIG_HOME/opencode/skills`, or `~/.config/opencode/skills` when
 `XDG_CONFIG_HOME` is unset.
 
-The installer embeds every portable skill, including the slice, merge and
-translation skills (`score2ebook-slices`, `score2ebook-merge`,
-`score2ebook-translate`). It is idempotent. Existing files with different
-content are kept and the command exits non-zero; use `--force` only when
-replacing them is intended:
+The installer embeds every portable skill, including the book, slice, merge and
+translation skills (`score2ebook-book`, `score2ebook-slices`,
+`score2ebook-merge`, `score2ebook-translate`). It is idempotent. Existing files
+with different content are kept and the command exits non-zero; use `--force`
+only when replacing them is intended:
 
 ```bash
 s2e --get-skills ~/.config/opencode/skills --force
@@ -530,10 +606,13 @@ approves remediation, and the orchestrator asks before every subagent dispatch.
 </details>
 
 <details>
-<summary><strong>Slice, merge and translation skills</strong></summary>
+<summary><strong>Book, slice, merge and translation skills</strong></summary>
 
 The same installer also deploys:
 
+- `score2ebook-book` selects `--mode auto|music|book`, inspects book headings,
+  figures, formula regions, code listings and `text_repair` records, and hands
+  the project to the slice and translation skills;
 - `score2ebook-slices` splits a PDF or plain `.S2E` into progressive tomos via
   `s2e split` (or `POST /api/split` / `split_project`), inspects
   `trailing_section` and `overlap_next`, and continues from the trailing
@@ -658,12 +737,19 @@ A service created in the dashboard stays staged until **Apply** is pressed;
 6. Each region is cropped from a single page render, resized to 1400 px wide,
    and written as an 8-bit PNG: grayscale by default, or colour when the project
    asks for `srgb` / `kaleido3`.
-7. Chapters start at large page-top lines that are all capitals or begin with
-   `CAPÍTULO` / `PARTE`; short page-top running headers are dropped.
+7. In music mode, chapters start at large page-top lines that are all capitals or
+   begin with `CAPÍTULO` / `PARTE`; short page-top running headers are dropped.
 8. Detection also records page-level findings (a possible figure, a system that
    lost its regions, a crop that clips text, a missing drop cap, text neither
    the font nor the OCR could read) for the editor review queue. Export counts
    unresolved pages and never blocks.
+
+Detection first picks the mode for the selected pages (see **Book mode**). In
+book mode the staff, system and score steps are skipped: styled words become
+headings, code listings and prose; missing spaces and ligatures are repaired with
+a per-page audit; formulas and guarded figure candidates become image regions
+with reading order and captions; and chapter marks come from headings instead of
+page-top furniture.
 
 Scanned pages estimate their skew, render the deskewed page, mask the outer
 margins (spiral holes, page numbers), and run the same column/staff/region
@@ -688,6 +774,9 @@ local Tesseract.
   re-export never re-detects.
 - Detection is automatic; the editor records page findings for a manual review
   queue, and the page flow can be reordered by hand.
+- Detection mode is explicit and persisted (`auto`, `music`, `book`); book mode
+  keeps formulas and figures as image regions, headings and code as text, and
+  records text repairs without modifying the PDF.
 
 </details>
 
@@ -704,6 +793,9 @@ local Tesseract.
 - Scanned figure detection is conservative: complex panels or unusual diagrams
   may still need manual review.
 - No OMR, MusicXML, playback or transposition: the crops are pictures.
+- Book mode is deterministic geometry: formulas are detected only on vector
+  pages and stay images (no LaTeX generation), ruled tables stay text instead of
+  becoming regions, and inline bold/italic styling is not preserved in the EPUB.
 - Windows ARM64 is not released: there is no prebuilt Tesseract for that
   target, so only x86_64 Windows is published.
 - macOS builds are ad-hoc signed, not notarised. A downloaded copy is blocked

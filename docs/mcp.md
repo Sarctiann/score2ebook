@@ -36,7 +36,7 @@ server name (for example `s2e_connect` in OpenCode).
 | --- | --- |
 | `sessions_list` | List live s2e sessions on this machine (port, URL, kind, source). |
 | `connect` | Attach to a live session by localhost `port` and return a project summary. |
-| `get_meta` | Read pages, review counts, presence, progress, settings, paths, `series` and `translation` metadata. |
+| `get_meta` | Read pages, review counts, presence, progress, settings (including `detection_mode`), paths, `series` and `translation` metadata. |
 | `get_review` | Read the review queue and its findings. |
 | `get_page` | Read one zero-based page and report agent presence on it. |
 | `update_text` | Replace a page's full text array. |
@@ -133,9 +133,9 @@ The server also exposes:
 Book mode (`settings.detection_mode`: `auto`, `music` or `book`) handles prose
 and technical books. Detection produces three element groups: Text (headings,
 prose, lists, captions and `Code` listings), legible regions (`Formula` image
-crops with no generated LaTeX), and Figures (with captions, absorbed labels and
-`text_repair` audit records). Code and formulas are never translated, and
-`<<traducción>>` stays only for text trapped inside images. Load
+crops with no generated LaTeX), and Figures (with captions and absorbed labels),
+plus per-page `text_repair` audit records. Code and formulas are never
+translated, and `<<traducción>>` stays only for text trapped inside images. Load
 `score2ebook-book` for the book workflow.
 
 Clients without MCP skills support can keep using the existing installer as a
