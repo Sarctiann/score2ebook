@@ -469,6 +469,133 @@ fn slice_opening_on_a_heading_fallback_page_gets_a_chapter_mark() {
 }
 
 #[test]
+fn book_slice_trailing_titles_match_heading_pages() {
+    let mut pages = Vec::new();
+    for index in 0..30 {
+        let page = match index {
+            0 => heading_page(index, &["Chapter 1"]),
+            4 => heading_page(index, &["1.1 Files"]),
+            12 => heading_page(index, &["Chapter 2"]),
+            18 => heading_page(index, &["2.1 Paths"]),
+            25 => heading_page(index, &["Chapter 3", "3.1 Intro"]),
+            _ => page(index),
+        };
+        pages.push(page);
+    }
+    let doc = Document {
+        source: "book.pdf".to_owned(),
+        meta: Meta {
+            title: "Synthetic".to_owned(),
+            author: None,
+        },
+        pages,
+        chapters: Vec::new(),
+    };
+    let mut source = project(doc.clone());
+    source.settings.detection_mode = score2ebook_core::project::DetectionMode::Book;
+    let pdf = b"%PDF-1.4 synthetic book";
+    let slices = split_project(pdf, &source, &options(10, None), 1000).unwrap();
+    assert_eq!(slices.len(), 5);
+
+    let heading_text = |page_index: u32| -> String {
+        doc.pages
+            .iter()
+            .find(|page| page.index == page_index)
+            .unwrap()
+            .text
+            .iter()
+            .filter(|block| block.kind == BlockKind::Heading)
+            .map(|block| block.text.trim())
+            .collect::<Vec<_>>()
+            .join(" — ")
+    };
+    for slice in &slices {
+        let trailing = slice.series.trailing_section.as_ref().unwrap();
+        assert_eq!(
+            trailing.title.as_deref(),
+            Some(heading_text(trailing.page).as_str()),
+            "slice {} trailing title",
+            slice.series.index
+        );
+        assert!(!slice.project.doc.chapters.is_empty());
+    }
+
+    // Early cuts are ignored (page 4), the budget cut overlaps its trailing
+    // section and completes it, then later cuts land on section starts.
+    assert_eq!((slices[0].series.first_page, slices[0].series.last_page), (0, 9));
+    assert_eq!(slices[0].series.trailing_section.as_ref().unwrap().page, 4);
+    assert_eq!(
+        slices[0].series.overlap_next,
+        Some(PageRange {
+            first_page: 4,
+            last_page: 9
+        })
+    );
+    assert_eq!(
+        slices[1].series.overlap_previous,
+        Some(PageRange {
+            first_page: 4,
+            last_page: 9
+        })
+    );
+    assert_eq!((slices[1].series.first_page, slices[1].series.last_page), (4, 11));
+    assert!(!slices[1].series.trailing_section.as_ref().unwrap().incomplete);
+    assert_eq!((slices[2].series.first_page, slices[2].series.last_page), (12, 17));
+    assert_eq!(
+        slices[2].series.trailing_section.as_ref().unwrap().title.as_deref(),
+        Some("Chapter 2")
+    );
+    assert_eq!((slices[3].series.first_page, slices[3].series.last_page), (18, 24));
+    assert_eq!((slices[4].series.first_page, slices[4].series.last_page), (25, 29));
+    assert_eq!(
+        slices[4].series.trailing_section.as_ref().unwrap().title.as_deref(),
+        Some("Chapter 3 — 3.1 Intro")
+    );
+}
+
+#[test]
+fn music_marks_and_outline_tests_unchanged() {
+    let mut pages = Vec::new();
+    for index in 0..6 {
+        let page = match index {
+            0 => heading_page(index, &["Chapter One"]),
+            1 | 2 | 3 => heading_page(index, &["Running"]),
+            4 => heading_page(index, &["Chapter Two"]),
+            _ => page(index),
+        };
+        pages.push(page);
+    }
+    let doc = Document {
+        source: "music.pdf".to_owned(),
+        meta: Meta {
+            title: "Synthetic".to_owned(),
+            author: None,
+        },
+        pages,
+        chapters: Vec::new(),
+    };
+    let mut source = project(doc);
+    source.settings.detection_mode = score2ebook_core::project::DetectionMode::Music;
+    let plan = plan_slices(&source.doc, 6, &options(3, None), 1000).unwrap();
+    let titles: Vec<Option<String>> = plan
+        .iter()
+        .map(|plan| plan.trailing_section.as_ref().unwrap().title.clone())
+        .collect();
+    assert_eq!(
+        titles,
+        vec![
+            Some("Chapter One".to_owned()),
+            Some("Chapter One".to_owned()),
+            Some("Chapter Two".to_owned()),
+        ]
+    );
+    let slices = split_project(b"%PDF", &source, &options(3, None), 1000).unwrap();
+    assert!(slices
+        .iter()
+        .all(|slice| slice.project.series.as_ref().unwrap().trailing_section.as_ref().unwrap().title.as_deref() != Some("Running")));
+}
+
+#[test]
 fn count_and_previous_chain_progress() {
     let doc = doc_with_pages(250, Vec::new());
     let pdf = b"%PDF-1.4 synthetic";

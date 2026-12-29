@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::chapters;
-use crate::model::{BlockKind, ChapterMark, Document, Page};
-use crate::project::{Project, PROJECT_VERSION};
+use crate::model::{ChapterMark, Document, Page};
+use crate::project::{DetectionMode, Project, PROJECT_VERSION};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SeriesInfo {
@@ -133,36 +133,15 @@ fn source_file_name(source: &str) -> String {
         .unwrap_or_else(|| "source.pdf".to_owned())
 }
 
-fn heading_marks(doc: &Document) -> Vec<ChapterMark> {
-    doc.pages
-        .iter()
-        .filter_map(|page| {
-            let titles: Vec<&str> = page
-                .text
-                .iter()
-                .filter(|block| block.kind == BlockKind::Heading)
-                .map(|block| block.text.trim())
-                .filter(|title| !title.is_empty())
-                .collect();
-            if titles.is_empty() {
-                None
-            } else {
-                Some(ChapterMark {
-                    page: page.index,
-                    title: titles.join(" — "),
-                })
-            }
-        })
-        .collect()
-}
-
-fn derived_marks(doc: &Document) -> Vec<ChapterMark> {
+fn derived_marks(doc: &Document, mode: DetectionMode) -> Vec<ChapterMark> {
     let mut marks = if !doc.chapters.is_empty() {
         doc.chapters.clone()
+    } else if mode == DetectionMode::Book {
+        chapters::book_marks(&doc.pages)
     } else {
         let legacy = chapters::legacy_marks(doc);
         if legacy.is_empty() {
-            heading_marks(doc)
+            chapters::book_marks(&doc.pages)
         } else {
             legacy
         }
@@ -174,7 +153,16 @@ fn derived_marks(doc: &Document) -> Vec<ChapterMark> {
 /// Section starts inside `[first, last]`, with the slice's first page as an
 /// implicit fallback start when no mark exists at or before it.
 pub fn section_starts(doc: &Document, first: u32, last: u32) -> Vec<ChapterMark> {
-    let all = derived_marks(doc);
+    section_starts_for_mode(doc, first, last, DetectionMode::Auto)
+}
+
+fn section_starts_for_mode(
+    doc: &Document,
+    first: u32,
+    last: u32,
+    mode: DetectionMode,
+) -> Vec<ChapterMark> {
+    let all = derived_marks(doc, mode);
     let has_mark_at_or_before = all.iter().any(|mark| mark.page <= first);
     let mut marks: Vec<ChapterMark> = all
         .into_iter()
@@ -228,9 +216,19 @@ fn trailing_section(
 /// Plans progressive, section-aware slices without touching the pages.
 pub fn plan_slices(
     doc: &Document,
+    total_pages: u32,
+    options: &SplitOptions,
+    now_ms: u64,
+) -> Result<Vec<SlicePlan>> {
+    plan_slices_for_mode(doc, total_pages, options, now_ms, DetectionMode::Auto)
+}
+
+fn plan_slices_for_mode(
+    doc: &Document,
     _total_pages: u32,
     options: &SplitOptions,
     _now_ms: u64,
+    mode: DetectionMode,
 ) -> Result<Vec<SlicePlan>> {
     if options.pages_per_slice == 0 {
         bail!("pages_per_slice must be at least 1");
@@ -289,7 +287,7 @@ pub fn plan_slices(
         let overlap_previous = pending_overlap;
         let is_completion =
             overlap_previous.is_some_and(|range| range.first_page == start);
-        let starts = section_starts(doc, start, last_doc_page);
+        let starts = section_starts_for_mode(doc, start, last_doc_page, mode);
 
         let (last_page, next_start, overlap_next, trailing) = if is_completion {
             let next_section = starts
@@ -465,7 +463,8 @@ pub fn split_project_with_names(
         .unwrap_or(0);
     let total_pages = total_pages
         .unwrap_or_else(|| last_doc_page.saturating_add(1));
-    let plans = plan_slices(&project.doc, total_pages, options, now_ms)?;
+    let mode = project.settings.detection_mode;
+    let plans = plan_slices_for_mode(&project.doc, total_pages, options, now_ms, mode)?;
     if plans.is_empty() {
         return Ok(Vec::new());
     }
@@ -480,7 +479,7 @@ pub fn split_project_with_names(
         .as_ref()
         .map(|translation| translation.target_language.clone())
         .unwrap_or_else(|| project.settings.language.clone());
-    let derived = derived_marks(&project.doc);
+    let derived = derived_marks(&project.doc, mode);
 
     let mut slices = Vec::with_capacity(plans.len());
     for plan in plans {

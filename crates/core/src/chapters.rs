@@ -18,6 +18,85 @@ pub fn marks(pages: &[Page]) -> Vec<ChapterMark> {
     marks
 }
 
+/// Marks for book mode: one mark per page carrying real `Heading` blocks,
+/// joined into one title. No `Subheading` fallback and no outline-only marks;
+/// running headers have already been demoted by the furniture pass.
+pub fn book_marks(pages: &[Page]) -> Vec<ChapterMark> {
+    pages
+        .iter()
+        .filter_map(|page| {
+            let titles: Vec<&str> = page
+                .text
+                .iter()
+                .filter(|block| block.kind == BlockKind::Heading)
+                .map(|block| clean_title(block.text.trim()))
+                .filter(|title| !title.is_empty())
+                .collect();
+            if titles.is_empty() {
+                None
+            } else {
+                Some(ChapterMark {
+                    page: page.index,
+                    title: titles.join(" — "),
+                })
+            }
+        })
+        .collect()
+}
+
+/// Book-mode outline confirmation: an outline entry may promote a matching
+/// short isolated block on its target page to `Heading`, but never creates a
+/// mark for a page without such a block.
+pub fn promote_outline_headings(pages: &mut [Page], outline: &[(u32, String)]) {
+    for (page_index, title) in outline {
+        let key = outline_key(title);
+        if key.is_empty() {
+            continue;
+        }
+        let Some(page) = pages.iter_mut().find(|page| page.index == *page_index) else {
+            continue;
+        };
+        let candidate = page
+            .text
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| is_outline_promotable(block))
+            .filter(|(_, block)| outline_matches_block(block, title))
+            .min_by_key(|(_, block)| {
+                let exact = usize::from(normalise(&block.text) != key);
+                (exact, block.text.split_whitespace().count(), block.id)
+            })
+            .map(|(index, _)| index);
+        if let Some(index) = candidate {
+            page.text[index].kind = BlockKind::Heading;
+        }
+    }
+}
+
+/// True when a block's text contains the outline entry's short key.
+pub fn outline_matches_block(block: &crate::model::TextBlock, title: &str) -> bool {
+    let key = outline_key(title);
+    !key.is_empty() && normalise(&block.text).contains(&key)
+}
+
+fn is_outline_promotable(block: &crate::model::TextBlock) -> bool {
+    const MAX_CHARS: usize = 120;
+    const MAX_WORDS: usize = 12;
+
+    match block.kind {
+        BlockKind::Prose | BlockKind::Subheading => {}
+        _ => return false,
+    }
+    let text = block.text.trim();
+    if text.is_empty()
+        || text.chars().count() > MAX_CHARS
+        || text.split_whitespace().count() > MAX_WORDS
+    {
+        return false;
+    }
+    !text.ends_with(['.', ',', ';'])
+}
+
 /// A scan may lose the chapter number on the opener: page N says `CAPÍTULO`
 /// and page N+1 says `CAPÍTULO VEINTIUNO`. Use the next page's label for the
 /// opener and drop the duplicate.

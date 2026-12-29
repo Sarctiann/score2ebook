@@ -789,7 +789,37 @@ pub fn detect_pages_resolved(
     }
     image_fallbacks(&mut pages, &filled_fractions, front_matter_end.unwrap_or(0));
     let outline = pdf.outline_marks()?;
-    let chapters = if outline.is_empty() {
+    let chapters = if book {
+        let indices: std::collections::HashSet<u32> = pages.iter().map(|page| page.index).collect();
+        let outline: Vec<(u32, String)> = outline
+            .into_iter()
+            .filter(|(page, _)| indices.contains(page))
+            .collect();
+        crate::chapters::promote_outline_headings(&mut pages, &outline);
+        let mut chapters = crate::chapters::book_marks(&pages);
+        // A cover page keeps its text only in `absorbed`, but an outline entry
+        // can still confirm a heading that was there before the cover rule.
+        for (page_index, title) in &outline {
+            if chapters.iter().any(|mark| mark.page == *page_index) {
+                continue;
+            }
+            let Some(page) = pages.iter().find(|page| page.index == *page_index) else {
+                continue;
+            };
+            let Some(block) = page.absorbed.iter().find(|block| {
+                block.kind == BlockKind::Heading
+                    && crate::chapters::outline_matches_block(block, title)
+            }) else {
+                continue;
+            };
+            chapters.push(crate::model::ChapterMark {
+                page: *page_index,
+                title: block.text.trim().to_owned(),
+            });
+        }
+        chapters.sort_by_key(|mark| mark.page);
+        chapters
+    } else if outline.is_empty() {
         crate::chapters::marks(&pages)
     } else {
         let indices: std::collections::HashSet<u32> = pages.iter().map(|page| page.index).collect();
