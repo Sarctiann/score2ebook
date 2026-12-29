@@ -731,10 +731,11 @@ pub fn detect_pages_resolved(
             };
             let mut blocks = std::mem::take(&mut page_model.text);
             blocks.extend(std::mem::take(&mut page_model.absorbed));
-            let (kept, dropped) = absorb(blocks, std::slice::from_ref(&cover));
-            page_model.text = kept;
-            page_model.absorbed_blocks = dropped.len() as u32;
-            page_model.absorbed = dropped;
+            // The cover owns every block on the page — including off-page text
+            // (bleed or duplicate layers) whose rect never intersects the page box.
+            page_model.absorbed_blocks = blocks.len() as u32;
+            page_model.absorbed = blocks;
+            page_model.text = Vec::new();
             page_model.regions = vec![cover];
             page_model.systems.clear();
         }

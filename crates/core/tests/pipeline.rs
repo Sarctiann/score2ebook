@@ -461,6 +461,26 @@ fn the_first_page_of_a_book_becomes_one_image() {
     assert!(cover.text.is_empty(), "the cover is an image, not text");
 }
 
+#[test]
+fn a_cover_absorbs_text_outside_the_page_box() {
+    let f = common::build_cover_with_bleed();
+    let pdf = PdfDoc::open(f.path()).unwrap();
+    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let cover = &doc.pages[0];
+
+    assert!(
+        cover.text.is_empty(),
+        "no text survives on the cover, even blocks placed off the page"
+    );
+    assert!(
+        cover
+            .absorbed
+            .iter()
+            .any(|block| block.text.contains("bleed text")),
+        "the off-page block is kept for audit in absorbed"
+    );
+}
+
 fn wide_rows(gray: &Gray8) -> usize {
     (0..gray.height)
         .filter(|&y| {

@@ -443,6 +443,39 @@ fn build_pages_inner(count: usize) -> Result<NamedTempFile> {
     Ok(file)
 }
 
+/// A two-page fixture whose cover (page 0) carries a normal text line plus a
+/// block of text placed entirely outside the page box (an off-page bleed /
+/// duplicate layer). The cover rule must absorb that block too.
+pub fn build_cover_with_bleed() -> NamedTempFile {
+    build_cover_with_bleed_inner().expect("synthetic fixture should build")
+}
+
+fn build_cover_with_bleed_inner() -> Result<NamedTempFile> {
+    let mut doc = PdfDocument::new();
+    let mut page = doc.new_page(Size::A4)?;
+    let (font, _, _) = page.insert_font(&mut doc, &InsertFontOptions::new("helv"))?;
+    let mut content = String::new();
+    text(&mut content, &font, COLUMN_LEFT, 150.0, "pagina 1 portada");
+    text(
+        &mut content,
+        &font,
+        -400.0,
+        150.0,
+        "bleed text placed outside the page box",
+    );
+    page.insert_contents(&mut doc, content.as_bytes(), true)?;
+    let mut page = doc.new_page(Size::A4)?;
+    let (font, _, _) = page.insert_font(&mut doc, &InsertFontOptions::new("helv"))?;
+    let mut content = String::new();
+    text(&mut content, &font, COLUMN_LEFT, 150.0, "pagina 2");
+    page.insert_contents(&mut doc, content.as_bytes(), true)?;
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    doc.save(path)?;
+    Ok(file)
+}
+
 /// A flat grey raster used as a synthetic photo.
 fn grey_pixmap(width: i32, height: i32) -> Result<Pixmap> {
     let mut pixmap = Pixmap::new_with_w_h(&Colorspace::device_gray(), width, height, false)?;
