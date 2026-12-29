@@ -1,4 +1,29 @@
 {
+  "BookDiagram": {
+    "chapters": [],
+    "pages": [
+      {
+        "absorbed_blocks": 4,
+        "findings": 0,
+        "index": 0,
+        "kind": "Vector",
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": "Figure 1.1 Synthetic block diagram",
+            "rect": [
+              120.0,
+              180.0,
+              471.0,
+              411.0
+            ],
+            "system_ids": []
+          }
+        ],
+        "systems": []
+      }
+    ]
+  },
   "BookProse": {
     "chapters": [
       {
@@ -117,7 +142,7 @@
     "pages": [
       {
         "absorbed_blocks": 0,
-        "findings": 0,
+        "findings": 1,
         "index": 0,
         "kind": "Vector",
         "regions": [],
@@ -130,10 +155,22 @@
     "pages": [
       {
         "absorbed_blocks": 0,
-        "findings": 1,
+        "findings": 0,
         "index": 0,
         "kind": "Vector",
-        "regions": [],
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              100.0,
+              122.0,
+              500.0,
+              622.0
+            ],
+            "system_ids": []
+          }
+        ],
         "systems": []
       }
     ]
@@ -400,7 +437,7 @@
     "pages": [
       {
         "absorbed_blocks": 0,
-        "findings": 0,
+        "findings": 1,
         "index": 0,
         "kind": "Vector",
         "regions": [],
@@ -615,11 +652,23 @@
     "chapters": [],
     "pages": [
       {
-        "absorbed_blocks": 0,
-        "findings": 1,
+        "absorbed_blocks": 4,
+        "findings": 0,
         "index": 0,
         "kind": "Vector",
-        "regions": [],
+        "regions": [
+          {
+            "angle_deg": null,
+            "caption": null,
+            "rect": [
+              120.0,
+              180.0,
+              471.0,
+              421.0
+            ],
+            "system_ids": []
+          }
+        ],
         "systems": []
       }
     ]

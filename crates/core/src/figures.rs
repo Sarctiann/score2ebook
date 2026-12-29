@@ -4,8 +4,10 @@
 //! masks text and score regions, then looks for large, dense ink clusters that
 //! remain. It is deliberately structural and deterministic.
 
-use crate::model::{Rect, Region, RegionKind, RegionSource, TextBlock};
+use crate::model::{BlockKind, Rect, Region, RegionKind, RegionSource, TextBlock};
+use crate::pdf::{DrawingGroup, ImageRect};
 use crate::raster::Raster;
+use crate::review::{figure_candidates, FigureThresholds};
 
 #[derive(Debug, Clone, Copy)]
 struct Thresholds {
@@ -138,6 +140,386 @@ pub fn detect_scanned_figures(
         });
     }
     regions
+}
+
+/// Detects book figures with shared candidate extraction and book-specific
+/// guards. Accepted candidates become `Figure` regions; rejected candidates are
+/// returned separately by the detailed pipeline variant so they can stay in the
+/// review queue with a reason.
+pub fn detect_book_figures(
+    raster: &Raster,
+    page_size: (f32, f32),
+    blocks: &[TextBlock],
+    images: &[ImageRect],
+    drawings: &[DrawingGroup],
+    scanned: bool,
+    first_id: u32,
+) -> Vec<Region> {
+    detect_book_figures_detailed(
+        raster, page_size, blocks, images, drawings, scanned, first_id,
+    )
+    .0
+}
+
+pub(crate) fn detect_book_figures_detailed(
+    raster: &Raster,
+    page_size: (f32, f32),
+    blocks: &[TextBlock],
+    images: &[ImageRect],
+    drawings: &[DrawingGroup],
+    scanned: bool,
+    first_id: u32,
+) -> (Vec<Region>, Vec<String>) {
+    let mut regions = Vec::new();
+    let mut rejected = Vec::new();
+    let thresholds = FigureThresholds::default();
+
+    if scanned {
+        for mut region in detect_scanned_figures(raster, page_size, blocks, &[], first_id) {
+            if let Some(reason) = book_text_guard(raster, region.rect, blocks) {
+                rejected.push(reason);
+                continue;
+            }
+            region.id = first_id + regions.len() as u32;
+            regions.push(region);
+        }
+    } else {
+        for candidate in figure_candidates(page_size, images, drawings) {
+            if let Some(reason) = vector_rejection(
+                raster,
+                candidate.rect,
+                candidate.drawing,
+                blocks,
+                images,
+                drawings,
+                &thresholds,
+            ) {
+                rejected.push(reason);
+                continue;
+            }
+
+            let candidate_rect = candidate.rect;
+            let mut rect = candidate_rect;
+            for block in blocks {
+                if matches!(
+                    block.kind,
+                    BlockKind::Caption | BlockKind::RunningHeader | BlockKind::Code
+                ) {
+                    continue;
+                }
+                if centre_inside(candidate_rect, block.rect) {
+                    rect = rect.union(&block.rect);
+                }
+            }
+            let rect = rect.clamp(page_size.0, page_size.1);
+            regions.push(Region {
+                id: first_id + regions.len() as u32,
+                kind: RegionKind::Figure,
+                rect,
+                system_ids: Vec::new(),
+                caption: None,
+                source: RegionSource::Auto,
+                angle_deg: None,
+                math: None,
+            });
+        }
+    }
+
+    attach_book_captions(&mut regions, blocks, page_size);
+    (regions, rejected)
+}
+
+fn vector_rejection(
+    raster: &Raster,
+    rect: Rect,
+    drawing: bool,
+    blocks: &[TextBlock],
+    images: &[ImageRect],
+    drawings: &[DrawingGroup],
+    thresholds: &FigureThresholds,
+) -> Option<String> {
+    if code_overlap(rect, blocks) >= 0.50 {
+        return Some("overlaps code listing".to_owned());
+    }
+    if is_ruled_table(raster, rect, blocks) {
+        return Some("ruled table grid".to_owned());
+    }
+    if drawing && is_background_panel(rect, images, drawings) {
+        return Some("background panel".to_owned());
+    }
+    let text_chars: usize = blocks
+        .iter()
+        .filter(|block| centre_inside(rect, block.rect))
+        .map(|block| block.text.chars().count())
+        .sum();
+    if text_chars > thresholds.max_text_chars {
+        return Some(format!("too much text ({text_chars} chars)"));
+    }
+    None
+}
+
+fn book_text_guard(raster: &Raster, rect: Rect, blocks: &[TextBlock]) -> Option<String> {
+    if code_overlap(rect, blocks) >= 0.50 {
+        return Some("overlaps code listing".to_owned());
+    }
+    if is_ruled_table(raster, rect, blocks) {
+        return Some("ruled table grid".to_owned());
+    }
+    None
+}
+
+fn code_overlap(rect: Rect, blocks: &[TextBlock]) -> f32 {
+    let covered: f32 = blocks
+        .iter()
+        .filter(|block| block.kind == BlockKind::Code)
+        .map(|block| intersection_area(rect, block.rect))
+        .sum();
+    covered / rect.area().max(f32::EPSILON)
+}
+
+fn is_ruled_table(raster: &Raster, rect: Rect, blocks: &[TextBlock]) -> bool {
+    let cells = blocks
+        .iter()
+        .filter(|block| centre_inside(rect, block.rect))
+        .count();
+    if cells < 2 {
+        return false;
+    }
+    let (x0, y0, x1, y1) = raster.pixel_bounds(rect);
+    if x1 <= x0 || y1 <= y0 {
+        return false;
+    }
+    let horizontal = horizontal_rule_count(raster, x0, x1, y0, y1);
+    let vertical = vertical_rule_count(raster, x0, x1, y0, y1);
+    horizontal >= 3 && vertical >= 2
+}
+
+fn horizontal_rule_count(raster: &Raster, x0: u32, x1: u32, y0: u32, y1: u32) -> usize {
+    let min_run = ((x1 - x0) as f32 * 0.80).ceil() as usize;
+    let mut count = 0usize;
+    let mut previous = false;
+    for y in y0..y1 {
+        let mut run = 0usize;
+        let mut longest = 0usize;
+        for x in x0..x1 {
+            if raster.is_ink(x, y) {
+                run += 1;
+                longest = longest.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        let rule = longest >= min_run;
+        if rule && !previous {
+            count += 1;
+        }
+        previous = rule;
+    }
+    count
+}
+
+fn vertical_rule_count(raster: &Raster, x0: u32, x1: u32, y0: u32, y1: u32) -> usize {
+    let min_run = ((y1 - y0) as f32 * 0.75).ceil() as usize;
+    let mut count = 0usize;
+    let mut previous = false;
+    for x in x0..x1 {
+        let mut run = 0usize;
+        let mut longest = 0usize;
+        for y in y0..y1 {
+            if raster.is_ink(x, y) {
+                run += 1;
+                longest = longest.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        let rule = longest >= min_run;
+        if rule && !previous {
+            count += 1;
+        }
+        previous = rule;
+    }
+    count
+}
+
+fn is_background_panel(rect: Rect, images: &[ImageRect], drawings: &[DrawingGroup]) -> bool {
+    if images
+        .iter()
+        .any(|image| intersection_area(rect, image.rect) > 1.0)
+    {
+        return false;
+    }
+    let groups: Vec<&DrawingGroup> = drawings
+        .iter()
+        .filter(|group| intersection_area(rect, group.rect) > 1.0)
+        .collect();
+    if groups.is_empty() {
+        return false;
+    }
+    let non_background = groups
+        .iter()
+        .filter(|group| !is_background_group(group, rect))
+        .count();
+    non_background < 2
+}
+
+fn is_background_group(group: &DrawingGroup, candidate: Rect) -> bool {
+    let candidate_area = candidate.area().max(f32::EPSILON);
+    let overlap = intersection_area(group.rect, candidate);
+    overlap / candidate_area >= 0.75
+}
+
+fn centre_inside(outer: Rect, inner: Rect) -> bool {
+    let (cx, cy) = inner.centre();
+    cx >= outer.x0 && cx <= outer.x1 && cy >= outer.y0 && cy <= outer.y1
+}
+
+fn intersection_area(a: Rect, b: Rect) -> f32 {
+    let width = (a.x1.min(b.x1) - a.x0.max(b.x0)).max(0.0);
+    let height = (a.y1.min(b.y1) - a.y0.max(b.y0)).max(0.0);
+    width * height
+}
+
+const BOOK_CAPTION_GAP_PT: f32 = 40.0;
+
+/// Classifies book figure/table labels and short adjacent caption lines as
+/// `Caption` blocks without absorbing them into a region.
+pub fn classify_book_captions(blocks: &mut [TextBlock], regions: &[Region], page_size: (f32, f32)) {
+    for block in blocks.iter_mut() {
+        if matches!(block.kind, BlockKind::Code | BlockKind::RunningHeader) {
+            continue;
+        }
+        let text = block.text.trim().to_owned();
+        if is_caption_text(&text) {
+            block.text = text;
+            block.kind = BlockKind::Caption;
+            continue;
+        }
+        let structural = matches!(block.kind, BlockKind::Prose | BlockKind::Subheading)
+            && regions.iter().any(|region| {
+                region.kind == RegionKind::Figure
+                    && structural_caption_match(block, region.rect, page_size)
+                    && caption_gap(block.rect, region.rect).is_some()
+            });
+        if structural {
+            block.text = text;
+            block.kind = BlockKind::Caption;
+        }
+    }
+}
+
+pub(crate) fn attach_book_captions(
+    regions: &mut [Region],
+    blocks: &[TextBlock],
+    page_size: (f32, f32),
+) {
+    for region in regions.iter_mut() {
+        if region.kind != RegionKind::Figure || region.caption.is_some() {
+            continue;
+        }
+        let caption = blocks
+            .iter()
+            .filter(|block| !is_table_caption_text(&block.text))
+            .filter(|block| {
+                is_figure_caption_text(&block.text)
+                    || block.kind == BlockKind::Caption
+                    || structural_caption_match(block, region.rect, page_size)
+            })
+            .filter_map(|block| caption_gap(block.rect, region.rect).map(|gap| (gap, block)))
+            .min_by(|(a, _), (b, _)| {
+                a.0.cmp(&b.0)
+                    .then_with(|| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+            })
+            .map(|(_, block)| block);
+        if let Some(caption) = caption {
+            region.caption = Some(caption.text.trim().to_owned());
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptionLabel {
+    Figure,
+    Table,
+}
+
+fn caption_label(text: &str) -> Option<CaptionLabel> {
+    let trimmed = text.trim();
+    let lower = trimmed.to_lowercase();
+    let labels = [
+        ("figure", CaptionLabel::Figure),
+        ("figura", CaptionLabel::Figure),
+        ("abbildung", CaptionLabel::Figure),
+        ("fig.", CaptionLabel::Figure),
+        ("fig", CaptionLabel::Figure),
+        ("table", CaptionLabel::Table),
+        ("tabla", CaptionLabel::Table),
+    ];
+    for (prefix, kind) in labels {
+        if lower.starts_with(prefix) {
+            let rest = trimmed[prefix.len()..].trim_start_matches(':').trim_start();
+            if rest.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+                return Some(kind);
+            }
+        }
+    }
+    None
+}
+
+pub fn is_caption_text(text: &str) -> bool {
+    caption_label(text).is_some() || crate::textflow::is_caption(text)
+}
+
+fn is_figure_caption_text(text: &str) -> bool {
+    caption_label(text) == Some(CaptionLabel::Figure)
+}
+
+fn is_table_caption_text(text: &str) -> bool {
+    caption_label(text) == Some(CaptionLabel::Table)
+}
+
+fn structural_caption_match(block: &TextBlock, region: Rect, _page_size: (f32, f32)) -> bool {
+    if matches!(
+        block.kind,
+        BlockKind::Code
+            | BlockKind::Heading
+            | BlockKind::Footnote
+            | BlockKind::ListItem
+            | BlockKind::RunningHeader
+    ) {
+        return false;
+    }
+    let text = block.text.trim();
+    if text.is_empty() || text.chars().count() > 120 || text.split_whitespace().count() > 16 {
+        return false;
+    }
+    if block.rect.width() > region.width() * 0.95 {
+        return false;
+    }
+    let (region_cx, _) = region.centre();
+    let (block_cx, _) = block.rect.centre();
+    let centred = (block_cx - region_cx).abs() <= region.width() * 0.15;
+    let indented = block.rect.x0 >= region.x0 + region.width() * 0.08
+        && block.rect.width() <= region.width() * 0.85;
+    centred || indented
+}
+
+/// Returns `(side_priority, gap)` where below is preferred over above.
+fn caption_gap(block: Rect, region: Rect) -> Option<(u8, f32)> {
+    let overlap = region.x1.min(block.x1) - region.x0.max(block.x0);
+    let narrower = region.width().min(block.width());
+    if narrower <= 0.0 || overlap / narrower < 0.5 {
+        return None;
+    }
+    let below = block.y0 - region.y1;
+    if (-1.0..=BOOK_CAPTION_GAP_PT).contains(&below) {
+        return Some((0, below.max(0.0)));
+    }
+    let above = region.y0 - block.y1;
+    if (-1.0..=BOOK_CAPTION_GAP_PT).contains(&above) {
+        return Some((1, above.max(0.0)));
+    }
+    None
 }
 
 fn component_density(component: Component, scale: f32, cell_px: u32) -> f32 {

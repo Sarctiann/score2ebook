@@ -6,8 +6,8 @@ use crate::classify::{classify, probe};
 use crate::columns::detect_columns;
 use crate::epub::{Chapter, ChapterItem, EpubBook};
 use crate::model::{
-    BlockKind, ColorMode, Document, FindingKind, Meta, Page as ModelPage, PageKind, Rect, Region,
-    RegionKind, RegionSource, Staff, System, TextBlock,
+    BlockKind, ColorMode, Document, Finding, FindingKind, FlowRef, Meta, Page as ModelPage,
+    PageKind, Rect, Region, RegionKind, RegionSource, Staff, System, TextBlock,
 };
 use crate::ocr;
 use crate::pdf::{Gray8, PdfDoc, Rgb8};
@@ -25,7 +25,9 @@ use crate::systems::{
     group_systems_with_gap, merge_across_gutter, merge_short_systems, GROUP_GAP_STAFF_HEIGHTS,
     SCAN_GROUP_GAP_STAFF_HEIGHTS,
 };
-use crate::textflow::{absorb, build_blocks, order, resolve_flow, FlowItem};
+use crate::textflow::{
+    absorb, absorb_book, book_flow, build_blocks, order, resolve_flow, FlowItem,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Options {
@@ -586,21 +588,58 @@ pub fn detect_pages_resolved(
             }
         }
 
-        if kind == PageKind::Scanned {
-            let first_id = regions.len() as u32 + 1;
-            let figures = crate::figures::detect_scanned_figures(
-                &raster,
-                size,
-                &raw_blocks,
-                &regions,
-                first_id,
-            );
-            regions.extend(figures);
+        let mut book_figure_rejections = Vec::new();
+        if book {
+            let skip_cover = index == 0 && page_count > 1;
+            if kind == PageKind::Scanned && !skip_cover {
+                let (figures, rejected) = crate::figures::detect_book_figures_detailed(
+                    &raster,
+                    size,
+                    &raw_blocks,
+                    &[],
+                    &[],
+                    true,
+                    regions.len() as u32 + 1,
+                );
+                regions.extend(figures);
+                book_figure_rejections.extend(rejected);
+            } else if kind == PageKind::Vector && !skip_cover && page.rotation() == 0 {
+                let images = page.image_rects().unwrap_or_default();
+                let drawings = page.drawing_groups().unwrap_or_default();
+                let (figures, rejected) = crate::figures::detect_book_figures_detailed(
+                    &raster,
+                    size,
+                    &raw_blocks,
+                    &images,
+                    &drawings,
+                    false,
+                    regions.len() as u32 + 1,
+                );
+                regions.extend(figures);
+                book_figure_rejections.extend(rejected);
+            }
+            crate::figures::classify_book_captions(&mut raw_blocks, &regions, size);
+            crate::figures::attach_book_captions(&mut regions, &raw_blocks, size);
+        } else {
+            if kind == PageKind::Scanned {
+                let first_id = regions.len() as u32 + 1;
+                let figures = crate::figures::detect_scanned_figures(
+                    &raster,
+                    size,
+                    &raw_blocks,
+                    &regions,
+                    first_id,
+                );
+                regions.extend(figures);
+            }
+            attach_captions(&mut regions, &raw_blocks);
         }
 
-        attach_captions(&mut regions, &raw_blocks);
-
-        let (absorbed, dropped) = absorb(raw_blocks, &regions);
+        let (absorbed, dropped) = if book {
+            absorb_book(raw_blocks, &regions)
+        } else {
+            absorb(raw_blocks, &regions)
+        };
         let absorbed_blocks = dropped.len() as u32;
 
         let reading_order = order(&absorbed, &columns);
@@ -620,7 +659,13 @@ pub fn detect_pages_resolved(
             absorbed_blocks,
             absorbed: dropped,
             skew_deg,
-            findings: Vec::new(),
+            findings: book_figure_rejections
+                .into_iter()
+                .map(|reason| Finding {
+                    kind: FindingKind::PossibleFigure,
+                    detail: format!("rejected figure candidate: {reason}"),
+                })
+                .collect(),
             review: crate::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
@@ -650,10 +695,31 @@ pub fn detect_pages_resolved(
             page_model.systems.clear();
         }
 
-        if kind == PageKind::Vector && page.rotation() == 0 && (index != 0 || page_count == 1) {
+        if !book
+            && kind == PageKind::Vector
+            && page.rotation() == 0
+            && (index != 0 || page_count == 1)
+        {
             let images = page.image_rects().unwrap_or_default();
             let drawings = page.drawing_groups().unwrap_or_default();
             crate::review::attach_figure(&mut page_model, size, &images, &drawings);
+        }
+
+        if book && !page_model.regions.is_empty() {
+            let all_order: Vec<usize> = (0..page_model.text.len()).collect();
+            let flow = book_flow(&page_model.text, &all_order, &page_model.regions);
+            page_model.flow = Some(
+                flow.into_iter()
+                    .map(|item| match item {
+                        FlowItem::Text { block } => FlowRef::Text {
+                            block: page_model.text[block].id,
+                        },
+                        FlowItem::Figure { region } => FlowRef::Region {
+                            region: page_model.regions[region].id,
+                        },
+                    })
+                    .collect(),
+            );
         }
 
         if kind == PageKind::Scanned {

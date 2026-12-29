@@ -372,6 +372,157 @@ pub fn absorb(blocks: Vec<TextBlock>, regions: &[Region]) -> (Vec<TextBlock>, Ve
     (kept, dropped)
 }
 
+/// Book-mode absorption: only figure regions own blocks, by centre, and
+/// captions/running headers are never absorbed.
+pub fn absorb_book(blocks: Vec<TextBlock>, regions: &[Region]) -> (Vec<TextBlock>, Vec<TextBlock>) {
+    let mut kept = Vec::new();
+    let mut dropped = Vec::new();
+    for block in blocks {
+        let protected = matches!(
+            block.kind,
+            BlockKind::Caption | BlockKind::RunningHeader | BlockKind::Code
+        );
+        let owned = !protected
+            && regions.iter().any(|region| {
+                region.kind == RegionKind::Figure && centre_inside(region.rect, block.rect)
+            });
+        if owned {
+            dropped.push(block);
+        } else {
+            kept.push(block);
+        }
+    }
+    (kept, dropped)
+}
+
+fn centre_inside(outer: Rect, inner: Rect) -> bool {
+    let (cx, cy) = inner.centre();
+    cx >= outer.x0 && cx <= outer.x1 && cy >= outer.y0 && cy <= outer.y1
+}
+
+/// Book reading flow: figures/formulas are placed between the text blocks
+/// above/left and below/right of them, without the music example anchor rule.
+pub fn book_flow(blocks: &[TextBlock], order: &[usize], regions: &[Region]) -> Vec<FlowItem> {
+    let mut flow: Vec<FlowItem> = order
+        .iter()
+        .copied()
+        .filter(|&index| blocks[index].kind != BlockKind::RunningHeader)
+        .map(|block| FlowItem::Text { block })
+        .collect();
+
+    let mut region_indices: Vec<usize> = (0..regions.len()).collect();
+    region_indices.sort_by(|&a, &b| {
+        regions[a]
+            .rect
+            .y0
+            .partial_cmp(&regions[b].rect.y0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                regions[a]
+                    .rect
+                    .x0
+                    .partial_cmp(&regions[b].rect.x0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+
+    for region_index in region_indices {
+        let region = &regions[region_index];
+        let mut insert_at = flow.len();
+        for (position, item) in flow.iter().enumerate() {
+            let after = match *item {
+                FlowItem::Text { block } => block_after_region(&blocks[block], region),
+                FlowItem::Figure { region: other } => region_after_region(&regions[other], region),
+            };
+            if after == Some(true) {
+                insert_at = position;
+                break;
+            }
+        }
+        flow.insert(
+            insert_at,
+            FlowItem::Figure {
+                region: region_index,
+            },
+        );
+    }
+    flow
+}
+
+fn block_after_region(block: &TextBlock, region: &Region) -> Option<bool> {
+    let horizontal = overlap_len(block.rect.x0, block.rect.x1, region.rect.x0, region.rect.x1);
+    let vertical = overlap_len(block.rect.y0, block.rect.y1, region.rect.y0, region.rect.y1);
+    let min_height = block
+        .rect
+        .height()
+        .min(region.rect.height())
+        .max(f32::EPSILON);
+    if horizontal <= 0.0 && vertical < min_height * 0.5 {
+        return None;
+    }
+    if horizontal > 0.0 {
+        if block.rect.y1 <= region.rect.y0 + 0.5 {
+            return Some(false);
+        }
+        if block.rect.y0 >= region.rect.y1 - 0.5 {
+            return Some(true);
+        }
+    }
+    if vertical > 0.0 {
+        if block.rect.x1 <= region.rect.x0 + 0.5 {
+            return Some(false);
+        }
+        if block.rect.x0 >= region.rect.x1 - 0.5 {
+            return Some(true);
+        }
+    }
+    let (block_x, block_y) = block.rect.centre();
+    let (region_x, region_y) = region.rect.centre();
+    if (block_y - region_y).abs() > 1.0 {
+        return Some(block_y > region_y);
+    }
+    Some(block_x > region_x)
+}
+
+fn region_after_region(other: &Region, region: &Region) -> Option<bool> {
+    let horizontal = overlap_len(other.rect.x0, other.rect.x1, region.rect.x0, region.rect.x1);
+    let vertical = overlap_len(other.rect.y0, other.rect.y1, region.rect.y0, region.rect.y1);
+    let min_height = other
+        .rect
+        .height()
+        .min(region.rect.height())
+        .max(f32::EPSILON);
+    if horizontal <= 0.0 && vertical < min_height * 0.5 {
+        return None;
+    }
+    if horizontal > 0.0 {
+        if other.rect.y1 <= region.rect.y0 + 0.5 {
+            return Some(false);
+        }
+        if other.rect.y0 >= region.rect.y1 - 0.5 {
+            return Some(true);
+        }
+    }
+    if vertical > 0.0 {
+        if other.rect.x1 <= region.rect.x0 + 0.5 {
+            return Some(false);
+        }
+        if other.rect.x0 >= region.rect.x1 - 0.5 {
+            return Some(true);
+        }
+    }
+    let (other_x, other_y) = other.rect.centre();
+    let (region_x, region_y) = region.rect.centre();
+    if (other_y - region_y).abs() > 1.0 {
+        return Some(other_y > region_y);
+    }
+    Some(other_x > region_x)
+}
+
+fn overlap_len(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
+    (a1.min(b1) - a0.max(b0)).max(0.0)
+}
+
 /// Recomputes which blocks the page's regions own and puts every block back in
 /// reading order. Blocks a region covers move to `absorbed`; the rest stay in
 /// `text`. Region edits call this so a new, moved, removed or reclassified
@@ -560,13 +711,21 @@ pub fn resolve_flow(
     order: &[usize],
     saved: Option<&[FlowRef]>,
 ) -> Vec<FlowItem> {
-    let derived: Vec<FlowItem> = anchor_figures(blocks, order, regions)
-        .into_iter()
-        .filter(|item| match item {
-            FlowItem::Text { block } => blocks[*block].kind != BlockKind::RunningHeader,
-            FlowItem::Figure { .. } => true,
-        })
-        .collect();
+    let book_regions = !regions.is_empty()
+        && regions
+            .iter()
+            .all(|region| region.kind != RegionKind::Score);
+    let derived: Vec<FlowItem> = if book_regions {
+        book_flow(blocks, order, regions)
+    } else {
+        anchor_figures(blocks, order, regions)
+    }
+    .into_iter()
+    .filter(|item| match item {
+        FlowItem::Text { block } => blocks[*block].kind != BlockKind::RunningHeader,
+        FlowItem::Figure { .. } => true,
+    })
+    .collect();
 
     let Some(saved) = saved else {
         return derived;

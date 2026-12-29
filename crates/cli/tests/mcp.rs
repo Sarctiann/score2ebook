@@ -279,7 +279,7 @@ fn fixture_pdf(kind: FixtureKind) -> (tempfile::TempDir, PathBuf) {
 
 #[test]
 fn mcp_connects_to_live_session_and_exposes_editing_tools() {
-    let (dir, pdf) = fixture_pdf(FixtureKind::VectorDiagram);
+    let (dir, pdf) = fixture_pdf(FixtureKind::FigurePanel);
     let config = dir.path().join("config");
     let bundle = dir.path().join("book.S2E");
     let epub = dir.path().join("book.epub");

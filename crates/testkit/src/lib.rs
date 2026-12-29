@@ -73,6 +73,8 @@ pub enum FixtureKind {
     FullPagePhoto,
     /// Line-drawn boxes with chord labels inside, prose above and below.
     VectorDiagram,
+    /// A book diagram with internal labels, prose above and below, and a caption.
+    BookDiagram,
     /// A boxed panel full of list text: must not be a figure finding.
     FigurePanel,
     /// A near-full-page photo with a long prose flow on top: a background.
@@ -112,6 +114,7 @@ impl FixtureKind {
         FixtureKind::ChapterPage,
         FixtureKind::FullPagePhoto,
         FixtureKind::VectorDiagram,
+        FixtureKind::BookDiagram,
         FixtureKind::FigurePanel,
         FixtureKind::ProsePhoto,
         FixtureKind::PhotoOnStaves,
@@ -790,6 +793,47 @@ fn build(kind: FixtureKind) -> Result<NamedTempFile> {
                 text_sized(&mut content, &font, x, y, 12.0, label);
             }
             text(&mut content, &font, COLUMN_LEFT, 520.0, FILLER);
+        }
+        FixtureKind::BookDiagram => {
+            text_sized(
+                &mut content,
+                &font,
+                COLUMN_LEFT,
+                90.0,
+                11.0,
+                "Introductory prose before the diagram appears here",
+            );
+            for y in [180.0, 290.0, 300.0, 410.0] {
+                rule(&mut content, 120.0, 470.0, y);
+            }
+            for x in [120.0, 470.0] {
+                vrule(&mut content, x, 180.0, 290.0);
+                vrule(&mut content, x, 300.0, 410.0);
+            }
+            for (x, y, label) in [
+                (150.0, 240.0, "Input"),
+                (330.0, 240.0, "Output"),
+                (150.0, 360.0, "Buffer"),
+                (330.0, 360.0, "Queue"),
+            ] {
+                text_sized(&mut content, &font, x, y, 11.0, label);
+            }
+            text_sized(
+                &mut content,
+                &font,
+                125.0,
+                442.0,
+                11.0,
+                "Figure 1.1 Synthetic block diagram",
+            );
+            text_sized(
+                &mut content,
+                &font,
+                COLUMN_LEFT,
+                500.0,
+                11.0,
+                "Closing prose after the diagram stays in the text flow",
+            );
         }
     }
 

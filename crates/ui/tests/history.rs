@@ -140,7 +140,7 @@ fn undo_restores_a_flow_reorder() {
 
 #[test]
 fn undo_restores_a_review_status() {
-    let (dir, mut editor) = editor_for(FixtureKind::FullPagePhoto);
+    let (dir, mut editor) = editor_for(FixtureKind::FigurePanel);
     body(
         &mut editor,
         "PUT",
@@ -226,7 +226,7 @@ fn undo_and_redo_without_history_are_refused() {
 
 #[test]
 fn the_automatic_visit_does_not_fill_the_history() {
-    let (_dir, mut editor) = editor_for(FixtureKind::FullPagePhoto);
+    let (_dir, mut editor) = editor_for(FixtureKind::FigurePanel);
     body(
         &mut editor,
         "PUT",

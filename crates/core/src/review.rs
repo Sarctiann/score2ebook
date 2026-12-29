@@ -44,15 +44,20 @@ struct Candidate {
     drawing: bool,
 }
 
-/// Record one `PossibleFigure` finding when an image placement or a drawing
-/// cluster looks like a photo or a diagram.
-pub fn attach_figure(
-    page: &mut Page,
-    page_size: (f32, f32),
+/// A figure candidate that passed the shared geometry thresholds. Page-level
+/// guards (score overlap, text length, and book-only rules) are applied by the
+/// caller that owns the page context.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FigureCandidate {
+    pub rect: Rect,
+    pub drawing: bool,
+}
+
+fn build_candidates(
     images: &[ImageRect],
     drawings: &[DrawingGroup],
-) {
-    let thresholds = FigureThresholds::default();
+    thresholds: &FigureThresholds,
+) -> Vec<Candidate> {
     let mut candidates: Vec<Candidate> = images
         .iter()
         .map(|image| Candidate {
@@ -62,10 +67,45 @@ pub fn attach_figure(
         })
         .collect();
     candidates.extend(drawing_clusters(drawings, thresholds.cluster_gap_pt));
+    candidates
+}
+
+/// Shared vector figure candidates: embedded image placements and drawing
+/// clusters that pass the geometric thresholds, before page-specific text or
+/// score guards.
+pub fn figure_candidates(
+    page_size: (f32, f32),
+    images: &[ImageRect],
+    drawings: &[DrawingGroup],
+) -> Vec<FigureCandidate> {
+    let thresholds = FigureThresholds::default();
+    build_candidates(images, drawings, &thresholds)
+        .into_iter()
+        .filter(|candidate| geometry_ok(*candidate, page_size, &thresholds))
+        .map(|candidate| FigureCandidate {
+            rect: candidate.rect,
+            drawing: candidate.drawing,
+        })
+        .collect()
+}
+
+/// Record one `PossibleFigure` finding when an image placement or a drawing
+/// cluster looks like a photo or a diagram.
+pub fn attach_figure(
+    page: &mut Page,
+    page_size: (f32, f32),
+    images: &[ImageRect],
+    drawings: &[DrawingGroup],
+) {
+    let thresholds = FigureThresholds::default();
+    let candidates = build_candidates(images, drawings, &thresholds);
 
     let count = candidates
         .iter()
-        .filter(|candidate| is_figure(**candidate, page, page_size, &thresholds))
+        .filter(|candidate| {
+            geometry_ok(**candidate, page_size, &thresholds)
+                && page_guards_ok(candidate.rect, page, &thresholds)
+        })
         .count();
 
     if count > 0 {
@@ -116,15 +156,9 @@ fn near(a: Rect, b: Rect, gap: f32) -> bool {
     a.x1 + gap >= b.x0 && b.x1 + gap >= a.x0 && a.y1 + gap >= b.y0 && b.y1 + gap >= a.y0
 }
 
-fn is_figure(
-    candidate: Candidate,
-    page: &Page,
-    page_size: (f32, f32),
-    thresholds: &FigureThresholds,
-) -> bool {
+fn geometry_ok(candidate: Candidate, page_size: (f32, f32), thresholds: &FigureThresholds) -> bool {
     let rect = candidate.rect;
     let (page_width, page_height) = page_size;
-
     if rect.area() < page_width * page_height * thresholds.min_area_fraction {
         return false;
     }
@@ -135,9 +169,10 @@ fn is_figure(
     if !(thresholds.min_aspect..=thresholds.max_aspect).contains(&aspect) {
         return false;
     }
-    if candidate.drawing && candidate.items < thresholds.min_drawing_items {
-        return false;
-    }
+    !(candidate.drawing && candidate.items < thresholds.min_drawing_items)
+}
+
+fn page_guards_ok(rect: Rect, page: &Page, thresholds: &FigureThresholds) -> bool {
     if score_overlap(rect, page) > thresholds.max_score_overlap {
         return false;
     }

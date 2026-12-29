@@ -797,7 +797,7 @@ fn saving_a_bundle_to_a_chosen_path() {
 
 fn photo_editor() -> (tempfile::TempDir, Editor) {
     let dir = tempfile::tempdir().unwrap();
-    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FullPagePhoto);
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FigurePanel);
     let pdf_path = dir.path().join("book.pdf");
     std::fs::copy(fixture.path(), &pdf_path).unwrap();
     let pdf = PdfDoc::open(&pdf_path).unwrap();
@@ -815,7 +815,7 @@ fn photo_editor() -> (tempfile::TempDir, Editor) {
 #[test]
 fn the_review_list_has_one_entry_per_page_with_all_its_findings() {
     let dir = tempfile::tempdir().unwrap();
-    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FullPagePhoto);
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FigurePanel);
     let pdf_path = dir.path().join("book.pdf");
     std::fs::copy(fixture.path(), &pdf_path).unwrap();
     let pdf = PdfDoc::open(&pdf_path).unwrap();
@@ -913,7 +913,7 @@ fn export_counts_unresolved_pages_without_blocking() {
 #[test]
 fn a_bundle_keeps_the_review_status_after_save() {
     let dir = tempfile::tempdir().unwrap();
-    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FullPagePhoto);
+    let fixture = build_fixture(score2ebook_testkit::FixtureKind::FigurePanel);
     let pdf_path = dir.path().join("book.pdf");
     std::fs::copy(fixture.path(), &pdf_path).unwrap();
     let pdf = PdfDoc::open(&pdf_path).unwrap();

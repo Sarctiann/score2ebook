@@ -2,6 +2,7 @@ use score2ebook_core::model::Finding;
 use score2ebook_core::model::{FindingKind, Page, PageKind, Rect, ReviewStatus, Staff, System};
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages, Options};
+use score2ebook_core::project::DetectionMode;
 use score2ebook_core::review::{attach_invariants, page_severity, severity};
 use score2ebook_testkit::{build_fixture, FixtureKind};
 
@@ -68,7 +69,15 @@ fn detected(kind: FixtureKind) -> (tempfile::TempDir, score2ebook_core::model::D
     let pdf_path = dir.path().join("book.pdf");
     std::fs::copy(fixture.path(), &pdf_path).unwrap();
     let pdf = PdfDoc::open(&pdf_path).unwrap();
-    let doc = detect_pages(&pdf, &Options::default(), None).unwrap();
+    let doc = detect_pages(
+        &pdf,
+        &Options {
+            detection_mode: DetectionMode::Music,
+            ..Options::default()
+        },
+        None,
+    )
+    .unwrap();
     (dir, doc)
 }
 
