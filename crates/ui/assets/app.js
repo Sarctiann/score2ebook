@@ -3450,6 +3450,7 @@ function fillSettings(settings) {
   $("setting-dpi").value = settings.dpi;
   $("setting-screen").value = settings.screen_px_height;
   $("setting-color").value = settings.color_mode || "grayscale";
+  $("setting-detection").value = settings.detection_mode || "auto";
   $("setting-language").value = settings.language || "es";
   if (settings.text) {
     const round = (value) => Number(value.toFixed(2));
@@ -3479,6 +3480,7 @@ function settingsFromForm() {
     dpi: Number($("setting-dpi").value),
     screen_px_height: Number($("setting-screen").value),
     color_mode: $("setting-color").value,
+    detection_mode: $("setting-detection").value,
     language: $("setting-language").value.trim(),
     text: {
       line_height: Number($("setting-line-height").value),

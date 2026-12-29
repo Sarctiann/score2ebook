@@ -173,6 +173,13 @@
           <input id="setting-language" type="text" maxlength="35" placeholder="es"
             title="BCP-47 tag for the EPUB, e.g. es or pt-BR">
         </label>
+        <label>Detection mode
+          <select id="setting-detection" title="Region detection: scores (music) or prose book (figures, formulas, code)">
+            <option value="auto">Auto</option>
+            <option value="music">Music (scores)</option>
+            <option value="book">Book (prose)</option>
+          </select>
+        </label>
         <h3>Text style</h3>
         <label>Line height <input id="setting-line-height" type="number" step="0.05" min="1" max="2"></label>
         <div class="style-entry" data-entry="h2">
