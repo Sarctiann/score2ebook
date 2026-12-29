@@ -42,6 +42,12 @@ for splitting a PDF or `.S2E` into progressive slices, `score2ebook-translate`
 for translating one slice with `<<traducción>>` blocks, and `score2ebook-merge`
 for merging slices back into a plain project.
 
+For prose or technical books (headings, figures, formula regions, code listings
+and auditable text repair), select `--mode book` or let `--mode auto` resolve
+the PDF, and load `score2ebook-book`. The resolved mode is stored in
+`settings.detection_mode`; `--mode` is not used with a `.S2E` bundle. Code
+blocks and formula regions are never translated.
+
 ## Mandatory agent loop
 
 1. **Protect the source.** Work on a copy of the PDF or bundle. Never overwrite

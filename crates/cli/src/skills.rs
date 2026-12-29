@@ -84,6 +84,14 @@ const SKILL_FILES: &[(&str, &str)] = &[
             "../../../.agents/skills/score2ebook-translate/references/translation-workflow.md"
         ),
     ),
+    (
+        "score2ebook-book/SKILL.md",
+        include_str!("../../../.agents/skills/score2ebook-book/SKILL.md"),
+    ),
+    (
+        "score2ebook-book/references/book-model.md",
+        include_str!("../../../.agents/skills/score2ebook-book/references/book-model.md"),
+    ),
 ];
 
 pub fn install(target: Option<&Path>, force: bool) -> Result<()> {

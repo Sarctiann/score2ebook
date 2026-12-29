@@ -60,6 +60,7 @@ fn an_explicit_target_receives_the_embedded_skill() {
         ("score2ebook-slices", "score2ebook-slices"),
         ("score2ebook-merge", "score2ebook-merge"),
         ("score2ebook-translate", "score2ebook-translate"),
+        ("score2ebook-book", "score2ebook-book"),
     ] {
         let skill = read(&target.join(directory).join("SKILL.md"));
         assert!(skill.contains(&format!("name: {name}")), "{skill}");
@@ -88,6 +89,8 @@ fn an_explicit_target_receives_the_embedded_skill() {
         "score2ebook-merge/references/merge-checks.md",
         "score2ebook-translate/SKILL.md",
         "score2ebook-translate/references/translation-workflow.md",
+        "score2ebook-book/SKILL.md",
+        "score2ebook-book/references/book-model.md",
     ] {
         assert!(target.join(relative).is_file(), "missing {relative}");
     }
@@ -194,6 +197,59 @@ fn an_explicit_target_receives_the_embedded_skill() {
             translate_ref.contains(keyword),
             "translation reference missing {keyword}:\n{translate_ref}"
         );
+    }
+
+    let book = read(&target.join("score2ebook-book/SKILL.md"));
+    for keyword in [
+        "--mode",
+        "auto",
+        "book",
+        "figure",
+        "formula",
+        "Heading",
+        "Code",
+        "text_repair",
+        "<<traducción>>",
+        "detection_mode",
+    ] {
+        assert!(
+            book.contains(keyword),
+            "book skill missing {keyword}:\n{book}"
+        );
+    }
+    assert!(
+        book.contains("never") || book.contains("do not"),
+        "book skill missing guardrail:\n{book}"
+    );
+    assert!(
+        book.contains("real textbook"),
+        "book skill missing source-text guardrail:\n{book}"
+    );
+    let book_model = read(&target.join("score2ebook-book/references/book-model.md"));
+    for keyword in [
+        "DetectionMode",
+        "BlockKind::Code",
+        "RegionKind::Formula",
+        "MathInfo",
+        "PageTextRepair",
+        "PROJECT_VERSION",
+    ] {
+        assert!(
+            book_model.contains(keyword),
+            "book model reference missing {keyword}:\n{book_model}"
+        );
+    }
+    let docs =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/mcp.md"))
+            .unwrap();
+    for keyword in [
+        "score2ebook-book",
+        "detection_mode",
+        "Text",
+        "legible",
+        "Figures",
+    ] {
+        assert!(docs.contains(keyword), "docs/mcp.md missing {keyword}");
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);

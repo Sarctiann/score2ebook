@@ -126,16 +126,25 @@ The server also exposes:
   extension, so clients that support MCP skills can discover them as
   `s2e:score2ebook`, `s2e:score2ebook-collab`, `s2e:score2ebook-quality-review`,
   `s2e:score2ebook-text-review`, `s2e:score2ebook-visual-review`,
-  `s2e:score2ebook-slices`, `s2e:score2ebook-merge` and
-  `s2e:score2ebook-translate`. Their files are served as
-  `skill://<skill-name>/...` resources.
+  `s2e:score2ebook-slices`, `s2e:score2ebook-merge`,
+  `s2e:score2ebook-translate` and `s2e:score2ebook-book`. Their files are served
+  as `skill://<skill-name>/...` resources.
+
+Book mode (`settings.detection_mode`: `auto`, `music` or `book`) handles prose
+and technical books. Detection produces three element groups: Text (headings,
+prose, lists, captions and `Code` listings), legible regions (`Formula` image
+crops with no generated LaTeX), and Figures (with captions, absorbed labels and
+`text_repair` audit records). Code and formulas are never translated, and
+`<<traducción>>` stays only for text trapped inside images. Load
+`score2ebook-book` for the book workflow.
 
 Clients without MCP skills support can keep using the existing installer as a
 fallback: `s2e --get-skills` writes the same portable skill files to
 `.agents/skills` or the global OpenCode skills directory, including
-`score2ebook-slices`, `score2ebook-merge` and `score2ebook-translate`. If you
-previously installed the s2e skills into `~/.config/opencode/skills` and now use
-the MCP server, those skill folders can be removed safely.
+`score2ebook-slices`, `score2ebook-merge`, `score2ebook-translate` and
+`score2ebook-book`. If you previously installed the s2e skills into
+`~/.config/opencode/skills` and now use the MCP server, those skill folders can
+be removed safely.
 
 ## Command paths
 

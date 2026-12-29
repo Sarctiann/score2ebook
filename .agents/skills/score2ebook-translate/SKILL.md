@@ -39,11 +39,32 @@ when it was split into slices.
   `in_progress` while working.
 - When all pages are done, set translation metadata `status: "complete"`.
 
+## Book mode translation rules
+
+- `BlockKind::Heading` blocks translate in place and stay `Heading`: keep their
+  numbering (for example `1.7.4 Archivos`) and never rewrite a heading as
+  `<<traducción>>` text. Changing heading text updates matching chapter marks
+  and exported EPUB nav titles.
+- `Caption` blocks translate in place as captions; the matching
+  `Region.caption` is synchronised for alt text. Do not prefix real headings,
+  captions or prose with `<<traducción>>`.
+- `BlockKind::Code` blocks are never translated: skip them when writing the text
+  array and when marking translated ids. `PUT /api/page/{n}/translation`
+  rejects a code id with `block <id> is a code listing and is not translatable`.
+  Keep the source listing verbatim.
+- `RegionKind::Formula` regions and their `absorbed` words are never
+  translated; render them as the existing image crops and never generate or
+  translate `math.latex`. Translate the surrounding prose fragments with the
+  whole sentence as context.
+- Keep the project's `settings.detection_mode` (`music` or `book`) unchanged in
+  translated slices and merged projects.
+
 ## Added `<<traducción>>` blocks
 
 Add a block only for meritorious image-trapped text, diagram labels or figure
 captions that exist only inside an image (`images`/crop pixels cannot be
-translated):
+translated). Real prose, `Heading` and `Caption` blocks and formulas are normal
+page content or images and must not use the marker:
 
 - Use the `POST /api/page/{n}/edit` operation `add_translation` (or MCP
   `edit_page` with that edit object). Choose kind `prose`, `caption`, `note` or

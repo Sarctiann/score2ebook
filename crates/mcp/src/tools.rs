@@ -69,7 +69,7 @@ pub(crate) fn tool_definitions() -> Vec<Value> {
         ),
         tool(
             "get_meta",
-            "Read metadata for the connected live session: pages, review counts, presence, progress, settings paths, source/bundle paths, and slice/translation metadata (series and translation).",
+            "Read metadata for the connected live session: pages, review counts, presence, progress, settings (including detection_mode: auto, music or book), paths, source/bundle paths, and slice/translation metadata (series and translation).",
             schema(json!({}), &[]),
         ),
         tool(

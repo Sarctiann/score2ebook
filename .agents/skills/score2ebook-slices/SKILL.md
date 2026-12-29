@@ -18,8 +18,9 @@ an existing project, or continuing a slice from a trailing section.
   per-page/per-block flags are copied to every slice and `series.language` is
   the target language.
 - A `.S2E` input uses its stored project decisions without re-detection. Do not
-  pass `--pages` with a bundle; it is rejected. PDF input runs normal detection
-  with optional render flags.
+  pass `--pages` or `--mode` with a bundle; they are rejected (`--pages is not
+  used with a .S2E bundle`, `--mode is not used with a .S2E bundle`). PDF input
+  runs normal detection with optional `--mode auto|music|book` and render flags.
 
 ## Split commands
 
@@ -63,6 +64,12 @@ Inspect each written slice's `series` metadata immediately, especially
 - Each agent or session works on exactly one slice. Do not edit overlap copies
   differently unless you plan to resolve the conflict at merge time with
   `--on-conflict first` or `--on-conflict last`.
+- In a book project, `doc.chapters` and `series.trailing_section.title` come
+  from real `BlockKind::Heading` blocks on the page (multiple headings joined
+  with ` — `); repeated top lines are `RunningHeader` and never section starts.
+  Verify trailing titles against the recorded zero-based trailing page (CLI
+  page flag is `page + 1`), and note that `detection_mode` is copied into every
+  slice's settings.
 
 ## Handoffs
 

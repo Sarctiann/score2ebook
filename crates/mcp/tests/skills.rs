@@ -37,6 +37,7 @@ fn skills_list_has_complete_digested_manifests() {
         "score2ebook-slices",
         "score2ebook-merge",
         "score2ebook-translate",
+        "score2ebook-book",
     ] {
         assert!(names.contains(&expected), "missing skill {expected}: {names:?}");
     }
@@ -63,6 +64,24 @@ fn skills_list_has_complete_digested_manifests() {
         description("score2ebook-translate").contains("<<traducción>>"),
         "{}",
         description("score2ebook-translate")
+    );
+    assert!(
+        description("score2ebook-book")
+            .to_lowercase()
+            .contains("book"),
+        "{}",
+        description("score2ebook-book")
+    );
+    let book_skill = skills
+        .iter()
+        .find(|skill| skill["frontmatter"]["name"] == "score2ebook-book")
+        .unwrap();
+    let book_resources = book_skill["resources"].as_array().unwrap();
+    assert!(
+        book_resources
+            .iter()
+            .any(|r| r["uri"] == "skill://score2ebook-book/references/book-model.md"),
+        "book skill missing model reference: {book_resources:?}"
     );
     for skill in skills {
         let name = skill["frontmatter"]["name"].as_str().unwrap();
@@ -159,6 +178,11 @@ fn resources_list_and_read_return_embedded_bytes() {
             "references/translation-workflow.md",
             "<<traducción>>",
         ),
+        (
+            "score2ebook-book",
+            "references/book-model.md",
+            "PageTextRepair",
+        ),
     ] {
         let got = request(6, "skills/get", json!({"uri": format!("skill://{name}/SKILL.md")}));
         assert_eq!(got["result"]["resultType"], "complete", "{got}");
@@ -186,4 +210,25 @@ fn resources_list_and_read_return_embedded_bytes() {
     assert_eq!(unknown["error"]["code"], -32602);
     let missing = request(5, "resources/read", json!({}));
     assert_eq!(missing["error"]["code"], -32602);
+}
+
+#[test]
+fn book_mode_guidance_reaches_tool_descriptions_and_instructions() {
+    let tools = request(1, "tools/list", json!({}));
+    let get_meta = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "get_meta")
+        .unwrap();
+    let description = get_meta["description"].as_str().unwrap();
+    assert!(description.contains("detection_mode"), "{description}");
+    assert!(description.contains("book"), "{description}");
+
+    let discover = request(2, "server/discover", json!({}));
+    let instructions = discover["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("book mode"), "{instructions}");
+    assert!(instructions.contains("code"), "{instructions}");
+    assert!(instructions.contains("formula"), "{instructions}");
+    assert!(instructions.contains("not translated"), "{instructions}");
 }
