@@ -6,7 +6,7 @@ use score2ebook_core::columns::detect_columns;
 use score2ebook_core::model::{
     BlockKind, FlowRef, Rect, Region, RegionKind, RegionSource, TextBlock,
 };
-use score2ebook_core::pdf::{PdfDoc, Word};
+use score2ebook_core::pdf::{PdfDoc, Word, WordStyle};
 use score2ebook_core::raster::page_raster;
 use score2ebook_core::regions::{attach_captions, build_regions};
 use score2ebook_core::staves::find_staves;
@@ -50,6 +50,7 @@ fn word(text: &str, x0: f32, x1: f32, y0: f32, y1: f32) -> Word {
     Word {
         text: text.to_owned(),
         rect: Rect::new(x0, y0, x1, y1),
+        style: WordStyle::default(),
     }
 }
 

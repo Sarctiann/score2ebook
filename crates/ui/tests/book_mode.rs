@@ -5,7 +5,7 @@ use score2ebook_core::bundle::read_bundle;
 use score2ebook_core::pdf::PdfDoc;
 use score2ebook_core::pipeline::{detect_pages, Options};
 use score2ebook_core::project::{DetectionMode, Project, Settings, PROJECT_VERSION};
-use score2ebook_testkit::{build_fixture, FixtureKind};
+use score2ebook_testkit::{build_fixture, build_styled_fixture, FixtureKind, StyledRun};
 use score2ebook_ui::session::{Session, SessionRequest, SettingsOverrides};
 use serde_json::{json, Value};
 
@@ -150,6 +150,45 @@ fn finished_detection_replaces_mode_and_broadcasts_meta_change() {
         events.iter().any(|event| event["type"] == "meta-changed"),
         "{events:?}"
     );
+}
+
+#[test]
+fn book_preview_renders_heading_and_code_semantically() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = build_styled_fixture(&[
+        StyledRun::new("1.7.4 Files", 40.0, 80.0, 16.0, "hebo"),
+        StyledRun::new("if (a < b) {", 40.0, 160.0, 10.0, "cour"),
+        StyledRun::new("    run(task);", 40.0, 174.0, 10.0, "cour"),
+        StyledRun::new("}", 40.0, 188.0, 10.0, "cour"),
+        StyledRun::new(
+            "Pages hold text blocks arranged in reading order",
+            40.0,
+            400.0,
+            11.0,
+            "helv",
+        ),
+        StyledRun::new(
+            "Headings and listings are classified from geometry",
+            40.0,
+            418.0,
+            11.0,
+            "helv",
+        ),
+    ]);
+    let pdf = dir.path().join("book.pdf");
+    std::fs::copy(source.path(), &pdf).unwrap();
+    let mut session = open_pdf(&pdf, Some(DetectionMode::Book));
+    wait_ready(&mut session);
+    let response = session
+        .editor_mut()
+        .respond("GET", "/api/page/0/preview", &[]);
+    assert_eq!(response.status, 200);
+    let xhtml = String::from_utf8_lossy(&response.body);
+    assert!(xhtml.contains("<h2"), "{xhtml}");
+    assert!(xhtml.contains("1.7.4 Files"), "{xhtml}");
+    assert!(xhtml.contains("<pre"), "{xhtml}");
+    assert!(xhtml.contains("<code"), "{xhtml}");
+    assert!(xhtml.contains("if (a &lt; b) {"), "{xhtml}");
 }
 
 #[test]

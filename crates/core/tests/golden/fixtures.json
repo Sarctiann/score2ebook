@@ -1,6 +1,11 @@
 {
   "BookProse": {
-    "chapters": [],
+    "chapters": [
+      {
+        "page": 0,
+        "title": "Chapter 3 Overview"
+      }
+    ],
     "pages": [
       {
         "absorbed_blocks": 0,

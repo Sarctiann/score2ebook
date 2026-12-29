@@ -125,6 +125,70 @@ pub fn build_fixture(kind: FixtureKind) -> NamedTempFile {
     build(kind).expect("synthetic fixture should build")
 }
 
+/// One styled text run on a synthetic book page. `y` is the baseline distance
+/// from the top edge, matching the fixtures above. `font` is a base-14 alias:
+/// `helv` regular, `hebo` bold, `cour` monospace, `cobo` bold monospace.
+#[derive(Debug, Clone)]
+pub struct StyledRun {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub font: &'static str,
+}
+
+impl StyledRun {
+    pub fn new(text: &str, x: f32, y: f32, size: f32, font: &'static str) -> Self {
+        Self {
+            text: text.to_owned(),
+            x,
+            y,
+            size,
+            font,
+        }
+    }
+}
+
+/// A one-page synthetic PDF from styled runs, for book-mode tests that need
+/// font weight, size or monospace metadata.
+pub fn build_styled_fixture(runs: &[StyledRun]) -> NamedTempFile {
+    build_styled_pages(&[runs.to_vec()]).expect("synthetic styled fixture should build")
+}
+
+/// A multi-page synthetic PDF from styled runs, one page per slice.
+pub fn build_styled_pages(pages: &[Vec<StyledRun>]) -> Result<NamedTempFile> {
+    let mut doc = PdfDocument::new();
+    for runs in pages {
+        let mut page = doc.new_page(Size::A4)?;
+        let mut fonts: Vec<(&'static str, String)> = Vec::new();
+        let mut content = String::new();
+        for run in runs {
+            let font = match fonts.iter().find(|(alias, _)| *alias == run.font) {
+                Some((_, font)) => font.clone(),
+                None => {
+                    let (font, _, _) =
+                        page.insert_font(&mut doc, &InsertFontOptions::new(run.font))?;
+                    fonts.push((run.font, font.clone()));
+                    font
+                }
+            };
+            let y = PAGE_HEIGHT - run.y;
+            content.push_str(&format!(
+                "BT {font} {} Tf 1 0 0 1 {} {y} Tm ({}) Tj ET\n",
+                run.size,
+                run.x,
+                escape(&run.text)
+            ));
+        }
+        page.insert_contents(&mut doc, content.as_bytes(), true)?;
+    }
+
+    let file = NamedTempFile::new()?;
+    let path = file.path().to_str().context("temp path is not utf-8")?;
+    doc.save(path)?;
+    Ok(file)
+}
+
 /// A one-page PDF whose only content is a 150 dpi raster image of a title,
 /// prose and a staff: a synthetic scanned page.
 pub fn build_scanned_fixture() -> NamedTempFile {

@@ -1205,6 +1205,11 @@ impl Editor {
                                 "    <p class=\"footnote\" data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{text}</p>\n"
                             ));
                         }
+                        BlockKind::Code => {
+                            body.push_str(&format!(
+                                "    <pre data-block=\"{block_index}\" data-flow-block=\"{flow_id}\"><code>{text}</code></pre>\n"
+                            ));
+                        }
                         BlockKind::RunningHeader => {}
                         _ => body.push_str(&format!(
                             "    <p data-block=\"{block_index}\" data-flow-block=\"{flow_id}\">{text}</p>\n"

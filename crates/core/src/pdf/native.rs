@@ -11,12 +11,17 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use mupdf::pdf::{PdfDocument, PdfPage};
+use mupdf::text_page::TextBlockType;
 use mupdf::{
-    ColorParams, Colorspace, Device, Image, Matrix, NativeDevice, Outline, TextExtractOptions,
+    ColorParams, Colorspace, Device, Image, Matrix, NativeDevice, Outline, TextCharFlags,
+    TextExtractOptions,
 };
 
 use crate::model::Rect;
-use crate::pdf::{DrawingGroup, Gray8, ImageRect, Rgb8, Word};
+use crate::pdf::{
+    is_bold_font_name, is_italic_font_name, is_math_font, is_monospace_font, DrawingGroup, Gray8,
+    ImageRect, Rgb8, Word, WordStyle,
+};
 
 pub struct PdfDoc {
     doc: PdfDocument,
@@ -120,14 +125,57 @@ impl Page {
     }
 
     pub fn words(&self) -> Result<Vec<Word>> {
-        let words = self.inner.words(TextExtractOptions::default())?;
-        Ok(words
-            .into_iter()
-            .map(|w| Word {
-                text: w.text,
-                rect: Rect::new(w.bounds.x0, w.bounds.y0, w.bounds.x1, w.bounds.y1),
-            })
-            .collect())
+        let text_page = self
+            .inner
+            .to_text_page(TextExtractOptions::default().flags)?;
+        let mut words = Vec::new();
+        for block in text_page.blocks() {
+            if block.r#type() != TextBlockType::Text {
+                continue;
+            }
+            for line in block.lines() {
+                let mut current = PendingWord::default();
+                for ch in line.chars() {
+                    let Some(value) = ch.char() else {
+                        continue;
+                    };
+                    if value.is_whitespace() {
+                        if !current.text.is_empty() {
+                            words.push(current.finish());
+                            current = PendingWord::default();
+                        }
+                        continue;
+                    }
+
+                    let char_bounds = mupdf::Rect::from(ch.quad());
+                    current.bounds = Some(match current.bounds {
+                        Some(bounds) => bounds.union(&char_bounds),
+                        None => char_bounds,
+                    });
+                    current.text.push(value);
+                    let font = ch.font();
+                    let name = font
+                        .as_ref()
+                        .map(|font| font.name().to_owned())
+                        .unwrap_or_default();
+                    let flags = ch.flags();
+                    current.bold |= flags.contains(TextCharFlags::BOLD)
+                        || font.as_ref().is_some_and(|font| font.is_bold())
+                        || is_bold_font_name(&name);
+                    current.italic |= font.as_ref().is_some_and(|font| font.is_italic())
+                        || is_italic_font_name(&name);
+                    current.monospace |= is_monospace_font(&name);
+                    current.math_font |= is_math_font(&name);
+                    current.size_sum += ch.size();
+                    current.size_count += 1.0;
+                    current.baseline_sum += ch.origin().y;
+                }
+                if !current.text.is_empty() {
+                    words.push(current.finish());
+                }
+            }
+        }
+        Ok(words)
     }
 
     /// Every painted image and image mask, as a top-left page-point box.
@@ -360,6 +408,45 @@ impl Page {
             .map(|image| image.width as f32 * image.height as f32)
             .fold(0.0_f32, f32::max);
         Ok((largest / page_area).min(1.0))
+    }
+}
+
+#[derive(Default)]
+struct PendingWord {
+    text: String,
+    bounds: Option<mupdf::Rect>,
+    bold: bool,
+    italic: bool,
+    monospace: bool,
+    math_font: bool,
+    size_sum: f32,
+    size_count: f32,
+    baseline_sum: f32,
+}
+
+impl PendingWord {
+    fn finish(self) -> Word {
+        let bounds = self.bounds.expect("a pending word has bounds");
+        Word {
+            text: self.text,
+            rect: Rect::new(bounds.x0, bounds.y0, bounds.x1, bounds.y1),
+            style: WordStyle {
+                font_size: if self.size_count > 0.0 {
+                    self.size_sum / self.size_count
+                } else {
+                    0.0
+                },
+                bold: self.bold,
+                italic: self.italic,
+                monospace: self.monospace,
+                math_font: self.math_font,
+                baseline_y: if self.size_count > 0.0 {
+                    self.baseline_sum / self.size_count
+                } else {
+                    bounds.y1
+                },
+            },
+        }
     }
 }
 

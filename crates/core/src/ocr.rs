@@ -182,14 +182,20 @@ pub fn parse_tsv_with(text: &str, scale: f32, min_confidence: f32) -> Vec<Word> 
         let top: f32 = columns[7].parse().unwrap_or(0.0);
         let width: f32 = columns[8].parse().unwrap_or(0.0);
 
+        let rect = Rect::new(
+            left / scale,
+            top / scale,
+            (left + width) / scale,
+            (top + height) / scale,
+        );
         words.push(Word {
             text: label,
-            rect: Rect::new(
-                left / scale,
-                top / scale,
-                (left + width) / scale,
-                (top + height) / scale,
-            ),
+            rect,
+            style: crate::pdf::WordStyle {
+                font_size: rect.height(),
+                baseline_y: rect.y1,
+                ..crate::pdf::WordStyle::default()
+            },
         });
     }
 

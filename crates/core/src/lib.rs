@@ -1,3 +1,4 @@
+pub mod book;
 pub mod bundle;
 pub mod cbz;
 pub mod chapters;
@@ -7,6 +8,7 @@ pub mod edit;
 pub mod epub;
 pub mod figures;
 pub mod furniture;
+pub mod headings;
 pub mod model;
 pub mod ocr;
 pub mod pdf;

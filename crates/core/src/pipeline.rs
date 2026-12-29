@@ -468,6 +468,11 @@ pub fn detect_pages_resolved(
     }
     let mode = resolve_detection_mode(pdf, selection, opts.detection_mode)?;
     let book = mode == DetectionMode::Book;
+    let book_body_font = if book {
+        crate::book::body_font_size(pdf, selection)?
+    } else {
+        0.0
+    };
 
     let mut pages = Vec::new();
     let mut filled_fractions = Vec::new();
@@ -514,10 +519,30 @@ pub fn detect_pages_resolved(
             systems = merge_across_gutter(systems);
         }
 
-        let mut raw_blocks = build_blocks(words, size);
-        if kind == PageKind::Scanned {
-            crate::review::repair_drop_caps(&mut raw_blocks, &raster);
-        }
+        let mut raw_blocks = if book {
+            let body_size = if kind == PageKind::Vector && book_body_font > 0.0 {
+                book_body_font
+            } else {
+                crate::book::median_font_size(&words)
+            };
+            let mut built = crate::book::build_book_blocks(words, size, body_size);
+            if kind == PageKind::Scanned {
+                crate::review::repair_drop_caps(&mut built.blocks, &raster);
+            }
+            crate::headings::classify_book_blocks(
+                &mut built.blocks,
+                &built.styles,
+                size,
+                body_size,
+            );
+            built.blocks
+        } else {
+            let mut blocks = build_blocks(words, size);
+            if kind == PageKind::Scanned {
+                crate::review::repair_drop_caps(&mut blocks, &raster);
+            }
+            blocks
+        };
 
         let mut regions: Vec<Region> = Vec::new();
         if !book {

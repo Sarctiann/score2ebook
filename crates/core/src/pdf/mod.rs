@@ -24,10 +24,67 @@ pub struct DrawingGroup {
     pub stroked: bool,
 }
 
+/// Transient style extracted with a word. Never serialized: the book
+/// classifier consumes it at detection time and the model keeps only kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WordStyle {
+    pub font_size: f32,
+    pub bold: bool,
+    pub italic: bool,
+    pub monospace: bool,
+    pub math_font: bool,
+    pub baseline_y: f32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Word {
     pub text: String,
     pub rect: Rect,
+    pub style: WordStyle,
+}
+
+/// Font-name classification lives here so no backend leaks engine font types
+/// into the rest of the crate.
+pub(crate) fn is_monospace_font(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "courier",
+        "mono",
+        "consolas",
+        "menlo",
+        "inconsolata",
+        "typewriter",
+        "cmtt",
+        "fixed",
+        "source code",
+        "lucida console",
+        "lucidaconsole",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+pub(crate) fn is_math_font(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "math", "stix", "cmsy", "cmmi", "cmex", "msam", "msbm", "lmmi", "lmsy", "lmex", "euclid",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+pub(crate) fn is_bold_font_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    ["bold", "black", "heavy", "semibold", "demi"]
+        .iter()
+        .any(|needle| lower.contains(needle))
+}
+
+pub(crate) fn is_italic_font_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    ["italic", "oblique", "slant"]
+        .iter()
+        .any(|needle| lower.contains(needle))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

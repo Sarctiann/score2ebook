@@ -202,7 +202,7 @@ pub fn build_blocks(words: Vec<Word>, page_size: (f32, f32)) -> Vec<TextBlock> {
 
 /// Strips a leading bullet or `N.`/`N)` marker. The marker is furniture: the
 /// list holds the text alone.
-fn strip_list_marker(text: &str) -> Option<String> {
+pub(crate) fn strip_list_marker(text: &str) -> Option<String> {
     let trimmed = text.trim_start();
     let mut chars = trimmed.chars();
     let first = chars.next()?;
@@ -248,7 +248,7 @@ fn median_prose_height(blocks: &[TextBlock], heights: &[f32]) -> f32 {
 
 /// Height of the line's body glyphs. A drop cap is a one-letter word several
 /// lines tall; it must not make the whole line look like a title.
-fn median_word_height(words: &[Word]) -> f32 {
+pub(crate) fn median_word_height(words: &[Word]) -> f32 {
     let mut heights: Vec<f32> = words
         .iter()
         .filter(|word| word.text.chars().count() >= 2)
@@ -267,7 +267,7 @@ fn median_word_height(words: &[Word]) -> f32 {
 /// A page-top title is typeset as spaced-out capitals: one word per character
 /// with real word gaps ~2.5× the letter gaps. Rebuild the words from those gaps
 /// only for large lines; prose keeps a single space.
-fn line_text(words: &[Word], large: bool) -> String {
+pub(crate) fn line_text(words: &[Word], large: bool) -> String {
     let spaced = large && is_letter_spaced(words);
 
     if !spaced {
@@ -303,7 +303,7 @@ fn line_text(words: &[Word], large: bool) -> String {
 /// A letter-spaced title arrives as mostly one-character tokens; MuPDF
 /// sometimes groups two or three (`AT`), so allow short tokens as long as
 /// single characters dominate. A line of real words has few singles.
-fn is_letter_spaced(words: &[Word]) -> bool {
+pub(crate) fn is_letter_spaced(words: &[Word]) -> bool {
     if words.len() < 4 {
         return false;
     }
@@ -635,7 +635,7 @@ pub fn prune_flow(page: &mut Page) {
 /// A decorative initial is one tall letter sitting beside the first line. Left
 /// alone, its box overlaps many lines and drags them into one scrambled block.
 /// Take it out and glue it to the lowercase word it belongs to ("A" + "unque").
-fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
+pub(crate) fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
     if words.len() < 3 {
         return words;
     }
@@ -738,7 +738,7 @@ fn absorb_drop_caps(words: Vec<Word>) -> Vec<Word> {
     kept
 }
 
-fn same_line(line: &Rect, word: &Rect) -> bool {
+pub(crate) fn same_line(line: &Rect, word: &Rect) -> bool {
     let overlap = (line.y1.min(word.y1) - line.y0.max(word.y0)).max(0.0);
     let shortest = line.height().min(word.height()).max(f32::EPSILON);
     let same_baseline = overlap / shortest >= 0.5;
@@ -814,7 +814,7 @@ fn chapter_label(word: &str) -> Option<&'static str> {
 
 /// Rewrites a recognised chapter/part label and the small-caps OCR signature
 /// of its number: `CarítuLO DocE` becomes `CAPÍTULO DOCE`.
-fn canonical_heading(text: &str) -> Option<String> {
+pub(crate) fn canonical_heading(text: &str) -> Option<String> {
     let mut words = text.split_whitespace();
     let label = chapter_label(words.next()?)?;
     let rest: Vec<&str> = words
@@ -914,7 +914,7 @@ fn parse_example(text: &str) -> Option<(u32, u32)> {
 }
 
 /// A whole line that is nothing but `Ejemplo N-M` is a caption, not a citation.
-fn is_caption(text: &str) -> bool {
+pub(crate) fn is_caption(text: &str) -> bool {
     let lower = text.trim().to_lowercase();
     let Some(rest) = lower.strip_prefix("ejemplo") else {
         return false;

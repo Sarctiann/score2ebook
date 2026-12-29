@@ -10,7 +10,7 @@ use js_sys::{Array, Uint8Array};
 use wasm_bindgen::prelude::*;
 
 use crate::model::Rect;
-use crate::pdf::{DrawingGroup, Gray8, ImageRect, Rgb8, Word};
+use crate::pdf::{DrawingGroup, Gray8, ImageRect, Rgb8, Word, WordStyle};
 
 #[wasm_bindgen(module = "/js/engine.js")]
 extern "C" {
@@ -127,12 +127,17 @@ impl Page {
         let value: serde_json::Value = serde_json::from_str(&text).context("reading words")?;
         let mut words = Vec::new();
         for entry in value.as_array().context("words are not a list")? {
+            let rect = rect_from(&entry["rect"])?;
+            // MuPDF.js gives no per-word font metadata; geometry is the
+            // conservative fallback: size from height, bottom edge as baseline.
             words.push(Word {
-                text: entry["text"]
-                    .as_str()
-                    .context("word text")?
-                    .to_owned(),
-                rect: rect_from(&entry["rect"])?,
+                text: entry["text"].as_str().context("word text")?.to_owned(),
+                rect,
+                style: WordStyle {
+                    font_size: rect.height(),
+                    baseline_y: rect.y1,
+                    ..WordStyle::default()
+                },
             });
         }
         Ok(words)
