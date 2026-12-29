@@ -148,6 +148,30 @@ fn clean_music_text_is_unchanged() {
 }
 
 #[test]
+fn compound_colons_are_not_split_but_prose_colons_are() {
+    let mut page = page_with(
+        vec![
+            block(
+                1,
+                "This book (known as CS:APP) explains the chap:top notation.",
+                BlockKind::Prose,
+            ),
+            block(2, "Note:this colon ends a label.", BlockKind::Prose),
+        ],
+        Vec::new(),
+    );
+    repair_page(&mut page);
+    assert_eq!(
+        page.text[0].text,
+        "This book (known as CS:APP) explains the chap:top notation."
+    );
+    assert_eq!(page.text[1].text, "Note: this colon ends a label.");
+    let record = page.text_repair.expect("repair record");
+    assert_eq!(record.blocks.len(), 1);
+    assert_eq!(record.blocks[0].block, 2);
+}
+
+#[test]
 fn code_and_absorbed_blocks_are_never_repaired() {
     let mut page = page_with(
         vec![

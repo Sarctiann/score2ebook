@@ -295,6 +295,9 @@ fn should_insert_space(chars: &[char], index: usize, ch: char, prev: char, next:
             if ch == ':' && index > 0 && chars[index - 1] == ':' {
                 return false;
             }
+            if ch == ':' && is_compound_colon(chars, index) {
+                return false;
+            }
             true
         }
         _ => true,
@@ -307,6 +310,33 @@ fn preceding_word(chars: &[char], dot_index: usize) -> (String, usize) {
         start -= 1;
     }
     (chars[start..dot_index].iter().collect(), start)
+}
+
+fn following_word(chars: &[char], from: usize) -> String {
+    let mut end = from;
+    while end < chars.len() && chars[end].is_alphanumeric() {
+        end += 1;
+    }
+    chars[from..end].iter().collect()
+}
+
+/// `CS:APP` and `chap:top` join two words of the same case class: that is a
+/// compound name or notation, never a sentence break that lost its space.
+fn is_compound_colon(chars: &[char], index: usize) -> bool {
+    let (before, _) = preceding_word(chars, index);
+    let after = following_word(chars, index + 1);
+    if before.is_empty() || after.is_empty() {
+        return false;
+    }
+    let all_upper = !before.chars().any(|c| c.is_ascii_lowercase())
+        && !after.chars().any(|c| c.is_ascii_lowercase());
+    let all_lower = before
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && after
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    all_upper || all_lower
 }
 
 fn is_abbreviation(word: &str) -> bool {
