@@ -7,6 +7,7 @@ pub mod columns;
 pub mod edit;
 pub mod epub;
 pub mod figures;
+pub mod formulas;
 pub mod furniture;
 pub mod headings;
 pub mod model;

@@ -521,13 +521,28 @@ pub fn detect_pages_resolved(
             systems = merge_across_gutter(systems);
         }
 
+        let mut formula_segments: Vec<crate::formulas::FormulaSegment> = Vec::new();
         let mut raw_blocks = if book {
             let body_size = if kind == PageKind::Vector && book_body_font > 0.0 {
                 book_body_font
             } else {
                 crate::book::median_font_size(&words)
             };
-            let mut built = crate::book::build_book_blocks(words, size, body_size);
+            let mut built = if kind == PageKind::Vector {
+                let provisional = crate::book::build_book_blocks(words.clone(), size, body_size);
+                let code_rects: Vec<Rect> = provisional
+                    .blocks
+                    .iter()
+                    .filter(|block| block.kind == BlockKind::Code)
+                    .map(|block| block.rect)
+                    .collect();
+                let detection =
+                    crate::formulas::detect_formulas(&words, size, body_size, &code_rects);
+                formula_segments = detection.formulas;
+                crate::book::build_book_blocks(detection.remaining_words, size, body_size)
+            } else {
+                crate::book::build_book_blocks(words, size, body_size)
+            };
             if kind == PageKind::Scanned {
                 crate::review::repair_drop_caps(&mut built.blocks, &raster);
             }
@@ -635,11 +650,28 @@ pub fn detect_pages_resolved(
             attach_captions(&mut regions, &raw_blocks);
         }
 
-        let (absorbed, dropped) = if book {
+        let next_formula_block_id = raw_blocks.iter().map(|block| block.id).max().unwrap_or(0) + 1;
+        let mut formula_absorbed: Vec<TextBlock> = Vec::new();
+        if book && !formula_segments.is_empty() {
+            let first_id = regions.len() as u32 + 1;
+            regions.extend(crate::formulas::formula_regions(
+                &formula_segments,
+                first_id,
+            ));
+            for segment in &formula_segments {
+                formula_absorbed.extend(segment.absorbed.iter().cloned());
+            }
+        }
+
+        let (absorbed, mut dropped) = if book {
             absorb_book(raw_blocks, &regions)
         } else {
             absorb(raw_blocks, &regions)
         };
+        for (offset, mut block) in formula_absorbed.into_iter().enumerate() {
+            block.id = next_formula_block_id + offset as u32;
+            dropped.push(block);
+        }
         let absorbed_blocks = dropped.len() as u32;
 
         let reading_order = order(&absorbed, &columns);
