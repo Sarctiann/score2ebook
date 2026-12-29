@@ -2,11 +2,13 @@ use std::path::Path;
 
 use score2ebook_core::bundle::{read_bundle, write_bundle};
 use score2ebook_core::model::{
-    BlockKind, Document, Finding, Meta, Page, PageKind, PageTranslationStatus, Region,
-    RegionKind, RegionSource, ReviewStatus, TextBlock, TextTranslation,
+    BlockKind, ChapterMark, Document, Finding, MathInfo, Meta, Page, PageKind,
+    PageTranslationStatus, Rect, Region, RegionKind, RegionSource, ReviewStatus, TextBlock,
+    TextTranslation,
 };
 use score2ebook_core::project::{
-    Project, Settings, TranslationInfo, TranslationStatus, UiSettings, PROJECT_VERSION,
+    DetectionMode, Project, Settings, TranslationInfo, TranslationStatus, UiSettings,
+    PROJECT_VERSION,
 };
 use score2ebook_core::series::{sha256_hex, SeriesInfo, SeriesSource};
 use score2ebook_ui::session::{Session, SessionRequest};
@@ -519,4 +521,178 @@ fn translation_mutations_are_journaled_with_exact_summaries() {
     assert_eq!(changes[1]["kind"], "page.translation");
     assert_eq!(changes[1]["page"], 0);
     assert_eq!(changes[1]["summary"], "page index 0: translation updated");
+}
+
+fn open_book_session(dir: &Path, name: &str) -> (Session, std::path::PathBuf) {
+    let pdf = pdf_bytes();
+    let mut project = project(&pdf, true, true);
+    project.settings.detection_mode = DetectionMode::Book;
+    let page = &mut project.doc.pages[0];
+    page.text = vec![
+        text(
+            1,
+            (40.0, 60.0, 400.0, 90.0),
+            "1.7.4 Files",
+            BlockKind::Heading,
+        ),
+        text(
+            2,
+            (40.0, 100.0, 400.0, 130.0),
+            "First paragraph",
+            BlockKind::Prose,
+        ),
+        text(
+            3,
+            (40.0, 310.0, 300.0, 330.0),
+            "Figure 1",
+            BlockKind::Caption,
+        ),
+        text(
+            5,
+            (40.0, 400.0, 400.0, 450.0),
+            "let x = 1;\n  return x;",
+            BlockKind::Code,
+        ),
+    ];
+    page.regions = vec![
+        Region {
+            id: 4,
+            kind: RegionKind::Figure,
+            rect: Rect::new(40.0, 200.0, 300.0, 300.0),
+            system_ids: Vec::new(),
+            caption: Some("Figure 1".to_owned()),
+            source: RegionSource::Auto,
+            angle_deg: None,
+            math: None,
+        },
+        Region {
+            id: 6,
+            kind: RegionKind::Formula,
+            rect: Rect::new(120.0, 360.0, 420.0, 400.0),
+            system_ids: Vec::new(),
+            caption: None,
+            source: RegionSource::Auto,
+            angle_deg: None,
+            math: Some(MathInfo {
+                display: true,
+                latex: None,
+            }),
+        },
+    ];
+    page.absorbed = vec![text(
+        7,
+        (130.0, 365.0, 400.0, 395.0),
+        "a2 + b2 = c2",
+        BlockKind::Prose,
+    )];
+    page.absorbed_blocks = 1;
+    page.flow = None;
+    project.doc.chapters = vec![ChapterMark {
+        page: 0,
+        title: "1.7.4 Files".to_owned(),
+    }];
+    let path = dir.join(name);
+    write_bundle(&path, &pdf, &project).unwrap();
+    let session = Session::open(SessionRequest {
+        source: path.clone(),
+        pages: None,
+        project: None,
+        output: None,
+        overrides: Default::default(),
+    })
+    .unwrap();
+    (session, path)
+}
+
+#[test]
+fn book_text_edit_syncs_heading_mark_and_caption_and_persists() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut session, bundle) = open_book_session(dir.path(), "book-slice-01.S2E");
+    let meta = status_and_body(&mut session, "GET", "/api/meta", &json!({})).1;
+    assert_eq!(meta["settings"]["detection_mode"], "book");
+
+    let texts = json!([
+        "1.7.4 Archivos",
+        "Primer párrafo",
+        "Figura 1",
+        "let x = 1;\n  return x;"
+    ]);
+    let (status, page) = status_and_body(&mut session, "PUT", "/api/page/0/text", &texts);
+    assert_eq!(status, 200, "{page}");
+    let regions = page["regions"].as_array().unwrap();
+    let figure = regions.iter().find(|region| region["id"] == 4).unwrap();
+    assert_eq!(figure["caption"], "Figura 1");
+    let formula = regions.iter().find(|region| region["id"] == 6).unwrap();
+    assert_eq!(formula["kind"], "formula");
+    assert_eq!(formula["math"]["display"], true);
+    assert!(formula["math"]["latex"].is_null());
+    assert_eq!(page["text"][3]["kind"], "code");
+    assert_eq!(page["text"][3]["text"], "let x = 1;\n  return x;");
+
+    let preview = session
+        .editor_mut()
+        .respond("GET", "/api/page/0/preview", &[]);
+    assert_eq!(preview.status, 200);
+    let html = String::from_utf8_lossy(&preview.body).into_owned();
+    assert!(html.contains(">1.7.4 Archivos</h2>"), "{html}");
+    assert!(html.contains("class=\"caption\""), "{html}");
+    assert!(html.contains("Figura 1</p>"), "{html}");
+    assert!(
+        html.contains("<pre") && html.contains("<code>let x = 1;\n  return x;</code>"),
+        "{html}"
+    );
+    assert!(html.contains("alt=\"Formula\""), "{html}");
+    assert!(!html.contains(MARKER), "{html}");
+
+    assert_eq!(raw_status(&mut session, "POST", "/api/save", b"{}").0, 200);
+    let (_pdf, saved) = read_bundle(&bundle).unwrap();
+    assert_eq!(saved.doc.chapters[0].title, "1.7.4 Archivos");
+    assert_eq!(
+        saved.doc.pages[0].regions[0].caption.as_deref(),
+        Some("Figura 1")
+    );
+    assert_eq!(saved.settings.detection_mode, DetectionMode::Book);
+
+    let mut reopened = Session::open(SessionRequest {
+        source: bundle,
+        pages: None,
+        project: None,
+        output: None,
+        overrides: Default::default(),
+    })
+    .unwrap();
+    let meta = status_and_body(&mut reopened, "GET", "/api/meta", &json!({})).1;
+    assert_eq!(meta["settings"]["detection_mode"], "book");
+    let page = status_and_body(&mut reopened, "GET", "/api/page/0", &json!({})).1;
+    assert_eq!(page["regions"][0]["caption"], "Figura 1");
+    assert_eq!(page["text"][0]["text"], "1.7.4 Archivos");
+}
+
+#[test]
+fn page_translation_rejects_code_blocks_without_partial_marks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut session, _bundle) = open_book_session(dir.path(), "book-slice-02.S2E");
+    let before = status_and_body(&mut session, "GET", "/api/page/0", &json!({})).1;
+
+    for blocks in [json!([5]), json!([1, 5])] {
+        let body = json!({"status": "translated", "blocks": blocks});
+        let (status, text) = raw_status(
+            &mut session,
+            "PUT",
+            "/api/page/0/translation",
+            serde_json::to_vec(&body).unwrap().as_slice(),
+        );
+        assert_eq!(status, 400);
+        assert_eq!(text, "block 5 is a code listing and is not translatable");
+        let after = status_and_body(&mut session, "GET", "/api/page/0", &json!({})).1;
+        assert_eq!(after, before);
+    }
+
+    let body = json!({"status": "translated", "blocks": [1, 2, 3]});
+    let (status, page) = status_and_body(&mut session, "PUT", "/api/page/0/translation", &body);
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["text"][0]["translation"]["language"], "en");
+    assert_eq!(page["text"][1]["translation"]["language"], "en");
+    assert_eq!(page["text"][2]["translation"]["language"], "en");
+    assert_eq!(page["text"][3]["translation"], Value::Null);
 }

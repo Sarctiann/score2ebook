@@ -44,6 +44,36 @@ pub fn book_marks(pages: &[Page]) -> Vec<ChapterMark> {
         .collect()
 }
 
+/// Keeps a book chapter mark in step when the heading blocks on its page are
+/// edited or translated. Only a mark whose title equals the old heading join
+/// changes, so outline and music marks stay untouched.
+pub fn sync_heading_marks(
+    doc: &mut Document,
+    page: u32,
+    old_headings: &[String],
+    new_headings: &[String],
+) {
+    let old_title = joined_heading_title(old_headings);
+    let new_title = joined_heading_title(new_headings);
+    if old_title.is_empty() || new_title.is_empty() {
+        return;
+    }
+    for mark in &mut doc.chapters {
+        if mark.page == page && mark.title == old_title {
+            mark.title = new_title.clone();
+        }
+    }
+}
+
+fn joined_heading_title(texts: &[String]) -> String {
+    texts
+        .iter()
+        .map(|text| clean_title(text.trim()))
+        .filter(|title| !title.is_empty())
+        .collect::<Vec<_>>()
+        .join(" — ")
+}
+
 /// Book-mode outline confirmation: an outline entry may promote a matching
 /// short isolated block on its target page to `Heading`, but never creates a
 /// mark for a page without such a block.

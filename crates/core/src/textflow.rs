@@ -565,6 +565,24 @@ fn belongs_to_score(block: &TextBlock, regions: &[Region]) -> bool {
         })
 }
 
+/// Keeps `Region.caption` in step with a translated or edited caption block.
+/// `old_texts` and `new_texts` are the caption blocks of one page before and
+/// after the change, in the same order. Regions whose caption did not match
+/// the old block text are left alone.
+pub fn sync_caption_region(page: &mut Page, old_texts: &[String], new_texts: &[String]) {
+    for (old, new) in old_texts.iter().zip(new_texts) {
+        let old = old.trim();
+        if old.is_empty() || old == new.trim() {
+            continue;
+        }
+        for region in &mut page.regions {
+            if region.caption.as_deref().map(str::trim) == Some(old) {
+                region.caption = Some(new.trim().to_owned());
+            }
+        }
+    }
+}
+
 /// Column-aware reading order: all of column 1, then column 2.
 ///
 /// A column that holds a single block is not a column: it is a margin caption

@@ -166,6 +166,20 @@ pub fn apply(page: &mut Page, edit: &Edit) -> Result<Option<ItemFocus>> {
     Ok(focus)
 }
 
+/// Validates the text block ids a page-translation update wants to mark.
+/// Code listings are source text and are never translation targets.
+pub fn validate_translation_blocks(page: &Page, ids: &[u32]) -> Result<()> {
+    for id in ids {
+        let Some(block) = page.text.iter().find(|block| block.id == *id) else {
+            bail!("no text block {id} on this page");
+        };
+        if block.kind == BlockKind::Code {
+            bail!("block {id} is a code listing and is not translatable");
+        }
+    }
+    Ok(())
+}
+
 /// Adds a translated block next to an existing block or region, without
 /// absorbing it into any image region.
 pub fn add_translation(

@@ -115,6 +115,7 @@ fn rejects_bad_prefix_kinds_geometry_and_unknown_after() {
         BlockKind::Subheading,
         BlockKind::RunningHeader,
         BlockKind::ListItem,
+        BlockKind::Code,
     ] {
         let mut page = fixture_page();
         let before = page.clone();

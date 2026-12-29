@@ -1425,19 +1425,53 @@ impl Editor {
             Err(error) => return Response::text(400, format!("invalid text: {error}")),
         };
 
-        let Ok(page) = self.page_mut(index) else {
-            return Response::text(404, "page not loaded");
+        let (before, page_index, old_headings, new_headings) = {
+            let Ok(page) = self.page_mut(index) else {
+                return Response::text(404, "page not loaded");
+            };
+            if texts.len() != page.text.len() {
+                return Response::text(
+                    400,
+                    format!("expected {} texts, got {}", page.text.len(), texts.len()),
+                );
+            }
+            let before = page.clone();
+            let old_headings: Vec<String> = page
+                .text
+                .iter()
+                .filter(|block| block.kind == BlockKind::Heading)
+                .map(|block| block.text.clone())
+                .collect();
+            let old_captions: Vec<String> = page
+                .text
+                .iter()
+                .filter(|block| block.kind == BlockKind::Caption)
+                .map(|block| block.text.clone())
+                .collect();
+            for (block, text) in page.text.iter_mut().zip(texts) {
+                block.text = text;
+            }
+            let new_headings: Vec<String> = page
+                .text
+                .iter()
+                .filter(|block| block.kind == BlockKind::Heading)
+                .map(|block| block.text.clone())
+                .collect();
+            let new_captions: Vec<String> = page
+                .text
+                .iter()
+                .filter(|block| block.kind == BlockKind::Caption)
+                .map(|block| block.text.clone())
+                .collect();
+            score2ebook_core::textflow::sync_caption_region(page, &old_captions, &new_captions);
+            (before, page.index, old_headings, new_headings)
         };
-        if texts.len() != page.text.len() {
-            return Response::text(
-                400,
-                format!("expected {} texts, got {}", page.text.len(), texts.len()),
-            );
-        }
-        let before = page.clone();
-        for (block, text) in page.text.iter_mut().zip(texts) {
-            block.text = text;
-        }
+        score2ebook_core::chapters::sync_heading_marks(
+            &mut self.doc,
+            page_index,
+            &old_headings,
+            &new_headings,
+        );
         self.remember(index, before);
 
         self.bump_revision(index);
@@ -1779,10 +1813,8 @@ impl Editor {
             return Response::text(404, "page not loaded");
         };
         let blocks = request.blocks.unwrap_or_default();
-        for id in &blocks {
-            if !page.text.iter().any(|block| block.id == *id) {
-                return Response::text(400, format!("no text block {id} on this page"));
-            }
+        if let Err(error) = score2ebook_core::edit::validate_translation_blocks(page, &blocks) {
+            return Response::text(400, format!("{error:#}"));
         }
         let before = page.clone();
         for id in blocks {
