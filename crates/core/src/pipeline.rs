@@ -521,6 +521,7 @@ pub fn detect_pages_resolved(
             systems = merge_across_gutter(systems);
         }
 
+        let mut text_repair = None;
         let mut formula_segments: Vec<crate::formulas::FormulaSegment> = Vec::new();
         let mut raw_blocks = if book {
             let body_size = if kind == PageKind::Vector && book_body_font > 0.0 {
@@ -546,6 +547,7 @@ pub fn detect_pages_resolved(
             if kind == PageKind::Scanned {
                 crate::review::repair_drop_caps(&mut built.blocks, &raster);
             }
+            text_repair = crate::textrepair::repair_blocks(&mut built.blocks);
             crate::headings::classify_book_blocks(
                 &mut built.blocks,
                 &built.styles,
@@ -679,6 +681,16 @@ pub fn detect_pages_resolved(
             .into_iter()
             .map(|index| absorbed[index].clone())
             .collect();
+        if let Some(record) = &mut text_repair {
+            let text_ids: std::collections::HashSet<u32> =
+                text.iter().map(|block| block.id).collect();
+            record
+                .blocks
+                .retain(|entry| text_ids.contains(&entry.block));
+            if record.blocks.is_empty() {
+                text_repair = None;
+            }
+        }
 
         let mut page_model = ModelPage {
             index: index as u32,
@@ -701,7 +713,7 @@ pub fn detect_pages_resolved(
             review: crate::model::ReviewStatus::Pending,
             flow: None,
             translation: None,
-            text_repair: None,
+            text_repair,
         };
 
         // A book's first page is its cover: one image, never cropped text.

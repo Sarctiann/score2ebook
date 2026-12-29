@@ -192,6 +192,42 @@ fn book_preview_renders_heading_and_code_semantically() {
 }
 
 #[test]
+fn page_json_exposes_text_repair_and_preserves_it_on_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = build_styled_fixture(&[StyledRun::new(
+        "Shared libraries.Near the middle",
+        40.0,
+        100.0,
+        11.0,
+        "helv",
+    )]);
+    let pdf = dir.path().join("book.pdf");
+    std::fs::copy(source.path(), &pdf).unwrap();
+    let mut session = open_pdf(&pdf, Some(DetectionMode::Book));
+    wait_ready(&mut session);
+
+    let before = page_snapshot(&mut session, 0);
+    let repair = before["text_repair"].clone();
+    assert_eq!(repair["version"], 1);
+    let blocks = repair["blocks"].as_array().expect("repair blocks");
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["original"], "Shared libraries.Near the middle");
+    assert_eq!(blocks[0]["repaired"], "Shared libraries. Near the middle");
+    assert_eq!(blocks[0]["rules"], json!(["missing_space"]));
+
+    let bundle = dir.path().join("saved.S2E");
+    let body = json!({ "bundle": bundle }).to_string();
+    let response = session
+        .editor_mut()
+        .respond("POST", "/api/save", body.as_bytes());
+    assert_eq!(response.status, 200);
+
+    let mut reopened = open_bundle(&bundle);
+    let after = page_snapshot(&mut reopened, 0);
+    assert_eq!(after["text_repair"], repair);
+}
+
+#[test]
 fn old_bundle_without_detection_mode_opens_as_auto() {
     let dir = tempfile::tempdir().unwrap();
     let pdf = pdf_fixture(dir.path(), FixtureKind::BookProse);

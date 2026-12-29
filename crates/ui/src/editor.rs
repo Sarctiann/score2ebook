@@ -836,6 +836,7 @@ impl Editor {
             "review": page.review,
             "flow": flow,
             "translation": page.translation,
+            "text_repair": page.text_repair,
             "revision": self.revision(page.index),
             "history": self.history_counts(page.index),
         }))

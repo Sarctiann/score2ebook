@@ -30,3 +30,4 @@ pub mod staves;
 pub mod systems;
 pub mod textbox;
 pub mod textflow;
+pub mod textrepair;
