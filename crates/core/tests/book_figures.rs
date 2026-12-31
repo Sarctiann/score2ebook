@@ -220,6 +220,48 @@ fn embedded_photo_image_becomes_figure() {
 }
 
 #[test]
+fn caption_inside_candidate_rect_is_trimmed_out_of_figure() {
+    let photo = ImageRect {
+        rect: Rect::new(100.0, 100.0, 400.0, 450.0),
+        width_px: 300,
+        height_px: 350,
+    };
+    let mut blocks = vec![
+        block(
+            1,
+            "Figure 1.2 Synthetic photo",
+            BlockKind::Prose,
+            Rect::new(150.0, 400.0, 350.0, 414.0),
+        ),
+        block(
+            2,
+            "Body prose laid out over the lower white margin of the image placement.",
+            BlockKind::Prose,
+            Rect::new(110.0, 425.0, 390.0, 440.0),
+        ),
+    ];
+    let raster = blank_raster(500, 500);
+    let figures = detect_book_figures(&raster, (500.0, 500.0), &blocks, &[photo], &[], false, 4);
+    assert_eq!(figures.len(), 1, "{figures:?}");
+    assert!(
+        figures[0].rect.y1 <= 400.0,
+        "figure swallowed its caption: {:?}",
+        figures[0].rect
+    );
+    assert_eq!(
+        figures[0].caption.as_deref(),
+        Some("Figure 1.2 Synthetic photo")
+    );
+    classify_book_captions(&mut blocks, &figures, (500.0, 500.0));
+    let (kept, absorbed) = absorb_book(blocks, &figures);
+    assert!(kept.iter().any(|block| block.kind == BlockKind::Caption));
+    assert!(kept
+        .iter()
+        .any(|block| block.text.starts_with("Body prose laid out")));
+    assert!(absorbed.is_empty(), "{absorbed:?}");
+}
+
+#[test]
 fn ruled_table_is_not_a_figure() {
     let fixture = build_fixture(FixtureKind::BookProse);
     let doc = detect(fixture.path(), DetectionMode::Book);

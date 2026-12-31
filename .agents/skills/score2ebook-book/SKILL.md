@@ -53,8 +53,10 @@ A detected book page separates its content into three groups:
 4. Figure regions may carry `caption`; the caption is a normal `Caption` block
    in `page.text`. Check that diagram labels moved to `absorbed`, that tables
    and code listings did not become figures, and that accepted figures cover
-   their pixels. Captions and code never count as text-panel evidence, and
-   numbered code listings keep their line numbers inside the `Code` block.
+   their pixels. A generous image placement is trimmed before its caption so
+   the caption and prose below it stay in `page.text`. Captions and code never
+   count as text-panel evidence, and numbered code listings keep their line
+   numbers inside the `Code` block.
 5. Formula regions have `kind: "formula"` and `math: {display, latex: null}`;
    their words are in `absorbed`, not `page.text`.
 6. `Code` blocks preserve line breaks and indentation and render as preformatted

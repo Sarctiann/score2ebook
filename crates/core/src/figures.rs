@@ -224,7 +224,7 @@ pub(crate) fn detect_book_figures_detailed(
                     rect = rect.union(&block.rect);
                 }
             }
-            let rect = rect.clamp(page_size.0, page_size.1);
+            let rect = trim_figure_captions(rect.clamp(page_size.0, page_size.1), blocks);
             regions.push(Region {
                 id: first_id + regions.len() as u32,
                 kind: RegionKind::Figure,
@@ -240,6 +240,27 @@ pub(crate) fn detect_book_figures_detailed(
 
     attach_book_captions(&mut regions, blocks, page_size);
     (regions, rejected)
+}
+
+/// A generous image placement can cover the caption line and body prose laid
+/// out below the drawing. Captions are text blocks attached to the figure, so
+/// trim the figure to stop before (or after) a caption that falls inside it.
+fn trim_figure_captions(mut rect: Rect, blocks: &[TextBlock]) -> Rect {
+    let mid = rect.y0 + rect.height() * 0.5;
+    for block in blocks {
+        if !(is_figure_caption_text(&block.text) || is_table_caption_text(&block.text)) {
+            continue;
+        }
+        if !centre_inside(rect, block.rect) {
+            continue;
+        }
+        if block.rect.y0 >= mid && block.rect.y0 > rect.y0 {
+            rect.y1 = rect.y1.min((block.rect.y0 - 1.0).max(rect.y0 + 1.0));
+        } else if block.rect.y1 <= mid && block.rect.y1 < rect.y1 {
+            rect.y0 = rect.y0.max((block.rect.y1 + 1.0).min(rect.y1 - 1.0));
+        }
+    }
+    rect
 }
 
 fn vector_rejection(
