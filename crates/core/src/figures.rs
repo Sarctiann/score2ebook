@@ -210,8 +210,16 @@ pub(crate) fn detect_book_figures_detailed(
                 if is_figure_caption_text(&block.text) || is_table_caption_text(&block.text) {
                     continue;
                 }
+                let label_overlap = {
+                    let text = block.text.trim();
+                    text.chars().count() <= BOOK_LABEL_MAX_CHARS
+                        && text.split_whitespace().count() <= BOOK_LABEL_MAX_WORDS
+                        && intersection_area(candidate_rect, block.rect)
+                            >= 0.4 * block.rect.area().max(f32::EPSILON)
+                };
                 if centre_inside(candidate_rect, block.rect)
                     || nearby_book_label(candidate_rect, block)
+                    || label_overlap
                 {
                     rect = rect.union(&block.rect);
                 }
@@ -252,12 +260,30 @@ fn vector_rejection(
     if drawing && is_background_panel(rect, images, drawings) {
         return Some("background panel".to_owned());
     }
-    let text_chars: usize = blocks
+    // Captions live inside diagrams legitimately and are attached separately.
+    // Short diagram labels may add up past max_text_chars without making the
+    // candidate a text panel; require either substantial text density or a
+    // large amount of text before rejecting.
+    let inside: Vec<&TextBlock> = blocks
         .iter()
         .filter(|block| centre_inside(rect, block.rect))
-        .map(|block| block.text.chars().count())
+        .filter(|block| {
+            !matches!(
+                block.kind,
+                BlockKind::Caption | BlockKind::RunningHeader | BlockKind::Code
+            ) && !is_figure_caption_text(&block.text)
+                && !is_table_caption_text(&block.text)
+        })
+        .collect();
+    let text_chars: usize = inside.iter().map(|block| block.text.chars().count()).sum();
+    let text_area: f32 = inside
+        .iter()
+        .map(|block| intersection_area(rect, block.rect))
         .sum();
-    if text_chars > thresholds.max_text_chars {
+    let coverage = text_area / rect.area().max(f32::EPSILON);
+    if text_chars > thresholds.max_text_chars
+        && (coverage >= 0.30 || text_chars > thresholds.max_text_chars * 3)
+    {
         return Some(format!("too much text ({text_chars} chars)"));
     }
     None

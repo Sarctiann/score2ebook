@@ -655,6 +655,14 @@ pub fn detect_pages_resolved(
         let next_formula_block_id = raw_blocks.iter().map(|block| block.id).max().unwrap_or(0) + 1;
         let mut formula_absorbed: Vec<TextBlock> = Vec::new();
         if book && !formula_segments.is_empty() {
+            let figure_rects: Vec<Rect> = regions
+                .iter()
+                .filter(|region| region.kind == crate::model::RegionKind::Figure)
+                .map(|region| region.rect)
+                .collect();
+            let (kept_segments, inside_figure) =
+                crate::formulas::separate_figure_formulas(formula_segments, &figure_rects);
+            formula_segments = kept_segments;
             let first_id = regions.len() as u32 + 1;
             regions.extend(crate::formulas::formula_regions(
                 &formula_segments,
@@ -663,6 +671,7 @@ pub fn detect_pages_resolved(
             for segment in &formula_segments {
                 formula_absorbed.extend(segment.absorbed.iter().cloned());
             }
+            formula_absorbed.extend(inside_figure);
         }
 
         let (absorbed, mut dropped) = if book {

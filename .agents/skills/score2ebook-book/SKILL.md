@@ -34,7 +34,9 @@ A detected book page separates its content into three groups:
 2. **Legible regions** — `Formula` image crops for display and inline math.
    They stay images, keep their pixels, and never leak glyphs into prose. No
    LaTeX is generated; `math.latex` stays `null` unless a later editor attaches
-   one.
+   one. A lone operator in prose or a heading never makes a display formula,
+   stacked fractions keep their numerator and equation number, and a formula
+   inside a figure belongs to the figure image.
 3. **Figures** — diagrams, photos and illustrations promoted from figure
    candidates into `Figure` regions, with labels absorbed and captions attached.
 
@@ -51,7 +53,8 @@ A detected book page separates its content into three groups:
 4. Figure regions may carry `caption`; the caption is a normal `Caption` block
    in `page.text`. Check that diagram labels moved to `absorbed`, that tables
    and code listings did not become figures, and that accepted figures cover
-   their pixels.
+   their pixels. Captions and code never count as text-panel evidence, and
+   numbered code listings keep their line numbers inside the `Code` block.
 5. Formula regions have `kind: "formula"` and `math: {display, latex: null}`;
    their words are in `absorbed`, not `page.text`.
 6. `Code` blocks preserve line breaks and indentation and render as preformatted

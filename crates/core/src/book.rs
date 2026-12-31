@@ -7,7 +7,7 @@ use crate::model::{BlockKind, Rect, TextBlock};
 use crate::pdf::{PdfDoc, Word};
 use crate::selection::PageSelection;
 use crate::textflow::{
-    absorb_drop_caps, is_letter_spaced, line_text, median_word_height, same_line, strip_list_marker,
+    is_letter_spaced, line_text, median_word_height, same_line, strip_list_marker,
 };
 
 /// Pages sampled to estimate the body font size.
@@ -38,6 +38,7 @@ struct BookLine {
     bold_chars: usize,
     mono_chars: usize,
     max_font_size: f32,
+    drop_cap_indent: f32,
 }
 
 impl BookLine {
@@ -46,7 +47,25 @@ impl BookLine {
     }
 
     fn is_code_like(&self) -> bool {
-        self.mono_share() >= CODE_MONOSPACE_SHARE
+        if self.mono_share() >= CODE_MONOSPACE_SHARE {
+            return true;
+        }
+        // A numbered code line carries a small non-monospace line-number token
+        // next to the listing text; ignore it when judging the line style.
+        if self.mono_chars == 0 {
+            return false;
+        }
+        let mut saw_code = false;
+        for word in &self.words {
+            if is_line_number_word(word) {
+                continue;
+            }
+            saw_code = true;
+            if !word.style.monospace {
+                return false;
+            }
+        }
+        saw_code
     }
 }
 
@@ -61,6 +80,7 @@ struct ProseBuilder {
     min_line_height: f32,
     title_height: f32,
     is_list: bool,
+    drop_cap_indent: f32,
 }
 
 impl ProseBuilder {
@@ -80,6 +100,7 @@ impl ProseBuilder {
                 0.0
             },
             is_list: strip_list_marker(&line.text).is_some(),
+            drop_cap_indent: line.drop_cap_indent,
         }
     }
 
@@ -88,14 +109,20 @@ impl ProseBuilder {
             return false;
         }
         let gap = line.rect.y0 - self.rect.y1;
-        let gap_ok = (0.0..=line.height * 0.75).contains(&gap);
+        let hanging_gap = self.drop_cap_indent > 0.0
+            && line.rect.y0 > self.rect.y0 + self.min_line_height * 0.5
+            && line.rect.y0 <= self.rect.y1 + line.height * 0.75;
+        let gap_ok = (0.0..=line.height * 0.75).contains(&gap) || hanging_gap;
         let tall = line.height >= min_heading_height && self.min_line_height >= min_heading_height;
         let tolerance = if tall {
             line.height * 3.0
         } else {
             line.height * 1.5
         };
-        let indent = (line.rect.x0 - self.rect.x0).abs() <= tolerance;
+        let hanging = self.drop_cap_indent > 0.0
+            && line.rect.x0 >= self.rect.x0 - 0.5
+            && line.rect.x0 <= self.rect.x0 + self.drop_cap_indent + tolerance;
+        let indent = (line.rect.x0 - self.rect.x0).abs() <= tolerance || hanging;
         let continuation = self.is_list && line.rect.x0 > self.rect.x0 + line.height * 0.5;
         let title_split =
             self.title_height > 0.0 && line.height < self.title_height * TITLE_SPLIT_RATIO;
@@ -112,6 +139,7 @@ impl ProseBuilder {
         self.max_font_size = self.max_font_size.max(line.max_font_size);
         self.line_count += 1;
         self.min_line_height = self.min_line_height.min(line.height);
+        self.drop_cap_indent = self.drop_cap_indent.max(line.drop_cap_indent);
     }
 
     fn finish(self) -> (TextBlock, BookBlockStyle) {
@@ -223,7 +251,6 @@ pub fn build_book_blocks(
     page_size: (f32, f32),
     body_font_size: f32,
 ) -> BookBlocks {
-    let words = absorb_drop_caps(words);
     let min_heading_height = page_size.1 * HEADING_MIN_FRACTION;
     let mut lines: Vec<BookLine> = Vec::new();
     for mut line_words in group_lines(words) {
@@ -243,7 +270,13 @@ pub fn build_book_blocks(
         if text.trim().is_empty() {
             continue;
         }
-        let (chars, bold_chars, mono_chars, max_font_size) = line_stats(&line_words);
+        let (chars, bold_chars, mono_chars, max_font_size) =
+            line_stats(&line_words, body_font_size);
+        let drop_cap_indent = line_words
+            .iter()
+            .filter(|word| is_drop_cap_token(word, body_font_size))
+            .map(|word| word.rect.x1 - rect.x0)
+            .fold(0.0_f32, f32::max);
         lines.push(BookLine {
             rect,
             words: std::mem::take(&mut line_words),
@@ -253,8 +286,11 @@ pub fn build_book_blocks(
             bold_chars,
             mono_chars,
             max_font_size,
+            drop_cap_indent,
         });
     }
+
+    let lines = merge_code_line_numbers(lines);
 
     let mut blocks: Vec<TextBlock> = Vec::new();
     let mut styles: Vec<BookBlockStyle> = Vec::new();
@@ -263,13 +299,18 @@ pub fn build_book_blocks(
     while index < lines.len() {
         if lines[index].is_code_like() {
             let mut end = index + 1;
-            while end < lines.len()
-                && lines[end].is_code_like()
-                && lines_adjacent(&lines[end - 1], &lines[end])
-            {
-                end += 1;
+            let mut code_lines = 1usize;
+            while end < lines.len() && lines_adjacent(&lines[end - 1], &lines[end]) {
+                if lines[end].is_code_like() {
+                    code_lines += 1;
+                    end += 1;
+                } else if is_line_number_line(&lines[end]) {
+                    end += 1;
+                } else {
+                    break;
+                }
             }
-            if end - index >= 2 {
+            if code_lines >= 2 {
                 finish_prose(&mut current, &mut blocks, &mut styles);
                 let (block, style) = code_block(&lines[index..end]);
                 blocks.push(block);
@@ -300,6 +341,62 @@ pub fn build_book_blocks(
         block.id = index as u32 + 1;
     }
     BookBlocks { blocks, styles }
+}
+
+fn is_line_number_word(word: &Word) -> bool {
+    !word.style.monospace
+        && !word.text.is_empty()
+        && word.text.chars().count() <= 4
+        && word.text.chars().all(|ch| ch.is_ascii_digit())
+}
+
+fn is_line_number_line(line: &BookLine) -> bool {
+    line.words.iter().all(is_line_number_word) && !line.words.is_empty()
+}
+
+/// Merges a standalone line-number token with the monospace code line on the
+/// same visual row, so numbered listings keep their numbers inside `Code`.
+fn merge_code_line_numbers(lines: Vec<BookLine>) -> Vec<BookLine> {
+    let mut merged: Vec<BookLine> = Vec::new();
+    for line in lines {
+        let last = merged.last_mut();
+        let pairs = last.is_some_and(|previous| {
+            let previous_row = previous.rect.y0 < previous.rect.y1;
+            let row_overlap = {
+                let overlap =
+                    (previous.rect.y1.min(line.rect.y1) - previous.rect.y0.max(line.rect.y0))
+                        .max(0.0);
+                let shortest = previous
+                    .rect
+                    .height()
+                    .min(line.rect.height())
+                    .max(f32::EPSILON);
+                previous_row && overlap / shortest >= 0.5
+            };
+            row_overlap
+                && ((is_line_number_line(previous) && line.is_code_like() && !is_line_number_line(&line))
+                    || (previous.is_code_like()
+                        && !is_line_number_line(previous)
+                        && is_line_number_line(&line)))
+        });
+        if pairs {
+            let previous = merged.last_mut().expect("checked above");
+            previous.rect = previous.rect.union(&line.rect);
+            previous.words.extend(line.words);
+            previous
+                .words
+                .sort_by(|a, b| a.rect.x0.total_cmp(&b.rect.x0));
+            previous.chars += line.chars;
+            previous.bold_chars += line.bold_chars;
+            previous.mono_chars += line.mono_chars;
+            previous.max_font_size = previous.max_font_size.max(line.max_font_size);
+            previous.height = previous.height.min(line.height);
+            previous.text = line_text(&previous.words, false);
+            continue;
+        }
+        merged.push(line);
+    }
+    merged
 }
 
 fn finish_prose(
@@ -433,7 +530,15 @@ fn group_lines(words: Vec<Word>) -> Vec<Vec<Word>> {
         .collect()
 }
 
-fn line_stats(words: &[Word]) -> (usize, usize, usize, f32) {
+fn is_drop_cap_token(word: &Word, body_font_size: f32) -> bool {
+    let single_letter = word.text.chars().count() == 1
+        && word.text.chars().next().is_some_and(|ch| ch.is_alphabetic());
+    single_letter
+        && body_font_size > 0.0
+        && word_font_size(word) > body_font_size * 1.8
+}
+
+fn line_stats(words: &[Word], body_font_size: f32) -> (usize, usize, usize, f32) {
     let mut chars = 0usize;
     let mut bold_chars = 0usize;
     let mut mono_chars = 0usize;
@@ -447,7 +552,9 @@ fn line_stats(words: &[Word]) -> (usize, usize, usize, f32) {
         if word.style.monospace {
             mono_chars += count;
         }
-        max_font_size = max_font_size.max(word_font_size(word));
+        if !is_drop_cap_token(word, body_font_size) {
+            max_font_size = max_font_size.max(word_font_size(word));
+        }
     }
     (chars, bold_chars, mono_chars, max_font_size)
 }

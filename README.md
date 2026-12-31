@@ -132,12 +132,17 @@ Book mode separates each page into three element groups:
    mathematics on vector pages. Pixels are cropped from the source PDF like
    score regions; extracted glyphs stay in `absorbed`, never in `page.text`.
    `region.math` records `{display, latex}`; `latex` stays `null` (no LaTeX is
-   generated), and formulas are never translated.
+   generated), and formulas are never translated. Display candidates need math
+   font, symbol density or several math tokens (a lone operator in prose or a
+   heading is not enough), stacked fractions keep their numerator and equation
+   number, and formulas inside a figure belong to the figure. Numbered code
+   listings keep their line numbers inside the `Code` block.
 3. **Figures** — diagrams, photos and illustrations promoted from the existing
    figure candidates after table, code and background-panel guards. Diagram
    labels are absorbed, a neighbouring `Caption` block stays in `page.text` and
    is copied to `region.caption`, and rejected candidates remain review findings
-   with a reason.
+   with a reason. Captions and `Code` never count as text-panel evidence, and
+   short diagram labels overlapping the candidate edge expand the figure.
 
 Text repair runs only in book mode after blocks are built and before heading
 classification: missing spaces after punctuation and broken `ff`/`fi`/`fl`

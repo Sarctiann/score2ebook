@@ -344,3 +344,249 @@ fn formula_render_and_alt_are_images() {
     }));
     assert!(page.absorbed.iter().any(|block| block.text.contains('=')));
 }
+
+fn sized(text: &str, x: f32, y: f32, width: f32, size: f32, style: WordStyle) -> Word {
+    Word {
+        text: text.to_owned(),
+        rect: Rect::new(x, y, x + width, y + size),
+        style: WordStyle {
+            font_size: size,
+            ..style
+        },
+    }
+}
+
+#[test]
+fn single_operator_heading_line_is_not_a_display_formula() {
+    let mut words: Vec<Word> = Vec::new();
+    // A running header at the far left and long body lines: the column edge
+    // must come from the body lines, not from the header.
+    words.push(sized(
+        "38 Chapter 1 A Tour of Computer Systems",
+        40.0,
+        30.0,
+        220.0,
+        9.0,
+        WordStyle::default(),
+    ));
+    for row in 0..12 {
+        let y = 100.0 + row as f32 * 12.0;
+        let text = if row == 2 {
+            "1.1 Information Is Bits + Context 39"
+        } else {
+            "Body prose line with enough characters for a column sample"
+        };
+        words.extend(layout_line(text, 100.0, y, |_, _| WordStyle::default()));
+    }
+    let detection = detect_formulas(&words, PAGE, BODY, &[]);
+    assert!(
+        detection.formulas.is_empty(),
+        "heading-like TOC line became a formula: {:?}",
+        detection.formulas
+    );
+    assert_eq!(detection.remaining_words.len(), words.len());
+}
+
+#[test]
+fn drop_cap_paragraph_stays_prose() {
+    // Drop cap A spanning two lines, followed by italic words on the first line.
+    let mut cap_and_line = Vec::new();
+    cap_and_line.push(sized(
+        "A",
+        40.0,
+        100.0,
+        15.0,
+        26.0,
+        WordStyle {
+            baseline_y: 132.0,
+            ..WordStyle::default()
+        },
+    ));
+    let italic = WordStyle {
+        italic: true,
+        baseline_y: 108.0,
+        ..WordStyle::default()
+    };
+    let regular = WordStyle {
+        baseline_y: 108.0,
+        ..WordStyle::default()
+    };
+    let mut cursor = 55.0;
+    for (token, style) in [
+        ("computer", italic),
+        ("system", italic),
+        ("consists", regular),
+        ("of", regular),
+        ("hardware", regular),
+        ("and", regular),
+        ("software", regular),
+    ] {
+        let word = sized(token, cursor, 100.0, 30.0, 10.0, style);
+        cursor = word.rect.x1 + 2.5;
+        cap_and_line.push(word);
+    }
+    let line_style = WordStyle {
+        baseline_y: 120.0,
+        ..WordStyle::default()
+    };
+    let mut words = cap_and_line;
+    words.extend(layout_line(
+        "gether to run application programs.",
+        55.0,
+        112.0,
+        |_, _| line_style,
+    ));
+    for (row, text) in [
+        "Closing prose line shows that the rest of the paragraph",
+        "continues on normal body lines below the opening line",
+    ]
+    .iter()
+    .enumerate()
+    {
+        words.extend(layout_line(text, 40.0, 160.0 + row as f32 * 12.0, |_, _| {
+            WordStyle {
+                baseline_y: 166.0 + row as f32 * 12.0,
+                ..WordStyle::default()
+            }
+        }));
+    }
+
+    let detection = detect_formulas(&words, PAGE, BODY, &[]);
+    assert!(
+        detection.formulas.is_empty(),
+        "drop-cap paragraph produced formulas: {:?}",
+        detection.formulas
+    );
+    assert_eq!(detection.remaining_words.len(), words.len());
+
+    let blocks = build_book_blocks(words, PAGE, BODY);
+    let opening = blocks
+        .blocks
+        .iter()
+        .find(|block| block.text.contains("computer"))
+        .expect("opening paragraph");
+    assert!(
+        opening.text.starts_with("A computer system consists"),
+        "drop cap broke the opening words: {:?}",
+        opening.text
+    );
+    assert!(
+        !opening.text.contains("Agether"),
+        "drop cap joined the second line: {:?}",
+        opening.text
+    );
+}
+
+#[test]
+fn adjacent_prose_and_figure_labels_do_not_become_an_inline_formula() {
+    let mut words = layout_line("the complexity of the", 40.0, 219.0, |_, _| WordStyle {
+        baseline_y: 226.0,
+        ..WordStyle::default()
+    });
+    words.extend(layout_line(
+        "Operating system Processor Main memory I/O devices",
+        180.0,
+        217.0,
+        |_, _| WordStyle {
+            font_size: 7.0,
+            baseline_y: 223.0,
+            ..WordStyle::default()
+        },
+    ));
+    let detection = detect_formulas(&words, PAGE, BODY, &[]);
+    assert!(
+        detection.formulas.is_empty(),
+        "prose line merged with figure labels: {:?}",
+        detection.formulas
+    );
+    assert_eq!(detection.remaining_words.len(), words.len());
+}
+
+#[test]
+fn numbered_code_listing_becomes_code_block_and_never_a_formula() {
+    let mono = WordStyle {
+        monospace: true,
+        baseline_y: 108.0,
+        ..WordStyle::default()
+    };
+    let number = WordStyle {
+        baseline_y: 108.0,
+        ..WordStyle::default()
+    };
+    let mut words = Vec::new();
+    for (row, number_text, code) in [
+        (100.0_f32, "1", vec!["#include", "<stdio.h>"]),
+        (112.0, "2", vec![]),
+        (124.0, "3", vec!["int", "main()"]),
+    ] {
+        words.push(sized(number_text, 30.0, row, 4.0, 7.0, number));
+        let mut cursor = 50.0;
+        for token in code {
+            let word = sized(token, cursor, row, token.len() as f32 * 5.0, 10.0, mono);
+            cursor = word.rect.x1 + 5.0;
+            words.push(word);
+        }
+    }
+    let blocks = build_book_blocks(words.clone(), PAGE, BODY);
+    let code = blocks
+        .blocks
+        .iter()
+        .find(|block| block.kind == score2ebook_core::model::BlockKind::Code)
+        .unwrap_or_else(|| panic!("no code block: {:?}", blocks.blocks));
+    assert!(code.text.contains("#include <stdio.h>"), "{}", code.text);
+    assert!(code.text.contains("int main()"), "{}", code.text);
+
+    let detection = detect_formulas(&words, PAGE, BODY, &[code.rect]);
+    assert!(
+        detection.formulas.is_empty(),
+        "code listing became a formula: {:?}",
+        detection.formulas
+    );
+}
+
+#[test]
+fn stacked_fraction_keeps_its_numerator_in_one_display_formula() {
+    let mut words = layout_line(
+        "Opening prose line sets the column edges for the page layout here",
+        40.0,
+        50.0,
+        |_, _| WordStyle::default(),
+    );
+    for (text, x, y) in [
+        ("S", 200.0_f32, 100.0_f32),
+        ("=", 212.0, 100.0),
+        ("1", 220.0, 88.0),
+        ("(1", 214.0, 112.0),
+        ("−α)", 230.0, 112.0),
+        ("+", 252.0, 112.0),
+        ("α/k", 262.0, 112.0),
+    ] {
+        words.push(sized(text, x, y, 12.0, 10.0, WordStyle::default()));
+    }
+    words.extend(layout_line(
+        "Closing prose line sets the column edges for the page layout here",
+        40.0,
+        150.0,
+        |_, _| WordStyle::default(),
+    ));
+    let detection = detect_formulas(&words, PAGE, BODY, &[]);
+    let display: Vec<&score2ebook_core::formulas::FormulaSegment> =
+        detection.formulas.iter().filter(|f| f.display).collect();
+    assert_eq!(display.len(), 1, "{:?}", detection.formulas);
+    let absorbed: String = display[0]
+        .absorbed
+        .iter()
+        .map(|block| block.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(absorbed.contains("S ="), "{absorbed}");
+    assert!(absorbed.contains("1"), "{absorbed}");
+    assert!(absorbed.contains("α/k"), "{absorbed}");
+    assert!(
+        detection
+            .remaining_words
+            .iter()
+            .all(|word| word.text != "1"),
+        "numerator leaked into prose"
+    );
+}

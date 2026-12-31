@@ -540,3 +540,30 @@ fn music_figure_finding_behaviour_is_unchanged() {
             .all(|region| region.kind != RegionKind::Figure));
     }
 }
+
+#[test]
+fn label_overlapping_the_candidate_edge_expands_the_figure() {
+    let raster = blank_raster(595, 842);
+    let drawings = diagram_drawings();
+    let blocks = [
+        block(
+            1,
+            "Input",
+            BlockKind::Prose,
+            Rect::new(150.0, 240.0, 190.0, 254.0),
+        ),
+        block(
+            2,
+            "User types hello",
+            BlockKind::Prose,
+            Rect::new(200.0, 400.0, 260.0, 420.0),
+        ),
+    ];
+    let regions = detect_book_figures(&raster, (595.0, 842.0), &blocks, &[], &drawings, false, 1);
+    assert_eq!(regions.len(), 1, "{regions:?}");
+    assert!(
+        regions[0].rect.y1 >= 420.0,
+        "boundary label was not included: {:?}",
+        regions[0].rect
+    );
+}

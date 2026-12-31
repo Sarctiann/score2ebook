@@ -108,30 +108,69 @@ pub fn detect_formulas(
 
     let line_metrics: Vec<LineMetrics> = lines
         .iter()
-        .map(|line| line_metrics(line, words, &thresholds))
+        .map(|line| line_metrics(line, words, &thresholds, body_size))
         .collect();
     let mut display_lines = vec![false; lines.len()];
 
     // Display formulas first: they may span several vertically adjacent lines.
     let mut index = 0usize;
     while index < lines.len() {
-        if !display_candidate(&line_metrics[index]) {
+        if !display_candidate(&line_metrics[index], &thresholds) {
             index += 1;
             continue;
         }
         let mut end = index + 1;
-        while end < lines.len() && display_candidate(&line_metrics[end]) {
+        while end < lines.len()
+            && (display_candidate(&line_metrics[end], &thresholds)
+                || companion_candidate(&line_metrics[end]))
+        {
             let gap = lines[end].rect.y0 - lines[end - 1].rect.y1;
-            if gap > thresholds.display_line_gap_factor * body_leading
-                || !horizontally_aligned(&lines[end - 1].rect, &lines[end].rect, body_size)
+            if gap > thresholds.display_line_gap_factor * body_leading {
+                break;
+            }
+            let span = lines[index..end]
+                .iter()
+                .map(|line| line.rect)
+                .reduce(|a, b| a.union(&b))
+                .expect("candidate span is non-empty");
+            let overlap = (lines[end - 1].rect.y1.min(lines[end].rect.y1)
+                - lines[end - 1].rect.y0.max(lines[end].rect.y0))
+                .max(0.0);
+            let shortest = lines[end - 1]
+                .rect
+                .height()
+                .min(lines[end].rect.height())
+                .max(f32::EPSILON);
+            let side_note = overlap / shortest >= 0.5;
+            if !side_note
+                && !horizontally_aligned(&lines[end - 1].rect, &lines[end].rect, body_size)
+                && !horizontally_aligned(&span, &lines[end].rect, body_size)
             {
                 break;
             }
             end += 1;
         }
+        // Stacked fractions carry short non-signal lines (a lone numerator
+        // `1`) directly above or below the candidate; align against the whole
+        // candidate span once it is known.
+        let mut start = index;
+        while start > 0 && companion_candidate(&line_metrics[start - 1]) {
+            let gap = lines[start].rect.y0 - lines[start - 1].rect.y1;
+            let span = lines[start..end]
+                .iter()
+                .map(|line| line.rect)
+                .reduce(|a, b| a.union(&b))
+                .expect("candidate span is non-empty");
+            if gap > thresholds.display_line_gap_factor * body_leading
+                || !horizontally_aligned(&span, &lines[start - 1].rect, body_size)
+            {
+                break;
+            }
+            start -= 1;
+        }
         let geometry = group_geometry(
             &lines,
-            index,
+            start,
             end,
             &column_edges,
             page_size,
@@ -139,19 +178,25 @@ pub fn detect_formulas(
             body_leading,
             &thresholds,
         );
-        let tokens: Vec<usize> = lines[index..end]
+        let tokens: Vec<usize> = lines[start..end]
             .iter()
             .flat_map(|line| line.indices.iter().copied())
             .collect();
-        let metrics = group_metrics(&tokens, words, &line_metrics[index..end], &thresholds);
+        let metrics = group_metrics(
+            &tokens,
+            words,
+            &line_metrics[start..end],
+            &thresholds,
+            body_size,
+        );
         if geometry && !metrics.sentence_like && metrics.strong(&thresholds) {
-            for line_index in index..end {
+            for line_index in start..end {
                 display_lines[line_index] = true;
                 for &token in &lines[line_index].indices {
                     removed[token] = true;
                 }
             }
-            let group_rect = lines[index..end]
+            let group_rect = lines[start..end]
                 .iter()
                 .map(|line| line.rect)
                 .reduce(|a, b| a.union(&b))
@@ -160,7 +205,7 @@ pub fn detect_formulas(
                 group_rect.expand(thresholds.display_pad_pt, thresholds.display_pad_pt),
                 page_size,
             );
-            let absorbed = lines[index..end]
+            let absorbed = lines[start..end]
                 .iter()
                 .map(|line| absorbed_block(line, words))
                 .collect();
@@ -322,6 +367,29 @@ pub fn detect_formulas(
     }
 }
 
+/// Removes formula segments that sit inside a figure region: diagram labels
+/// are part of the figure image, not separate formula crops. Their absorbed
+/// words are returned so the audit trail keeps them.
+pub(crate) fn separate_figure_formulas(
+    segments: Vec<FormulaSegment>,
+    figures: &[Rect],
+) -> (Vec<FormulaSegment>, Vec<TextBlock>) {
+    let mut kept = Vec::new();
+    let mut dropped_absorbed = Vec::new();
+    for segment in segments {
+        let (cx, cy) = segment.rect.centre();
+        let inside_figure = figures.iter().any(|rect| {
+            cx >= rect.x0 && cx <= rect.x1 && cy >= rect.y0 && cy <= rect.y1
+        });
+        if inside_figure {
+            dropped_absorbed.extend(segment.absorbed);
+        } else {
+            kept.push(segment);
+        }
+    }
+    (kept, dropped_absorbed)
+}
+
 /// Regions for detected formula segments, continuing region ids from
 /// `first_id`.
 pub fn formula_regions(segments: &[FormulaSegment], first_id: u32) -> Vec<Region> {
@@ -360,6 +428,9 @@ struct LineMetrics {
     tokens: Vec<TokenMetrics>,
     math_symbols: usize,
     operators: usize,
+    math_tokens: usize,
+    prose_words: usize,
+    glyphs: usize,
     math_font: bool,
     shifted_symbols: usize,
     sentence_like: bool,
@@ -368,6 +439,8 @@ struct LineMetrics {
 struct GroupMetrics {
     math_symbols: usize,
     operators: usize,
+    math_tokens: usize,
+    prose_words: usize,
     glyphs: usize,
     math_font: bool,
     shifted: bool,
@@ -388,12 +461,28 @@ impl GroupMetrics {
             && self.density() >= thresholds.display_symbol_density
             && self.operators >= 1;
         let shifted_ok = self.shifted && self.math_symbols >= 2;
-        self.math_font || density_ok || shifted_ok || self.operators >= 1
+        let token_math_ok = self.math_tokens >= 2
+            && self.operators >= 1
+            && self.prose_words <= 2
+            && !self.sentence_like;
+        self.math_font || density_ok || shifted_ok || token_math_ok
     }
 }
 
 fn group_lines(words: &[Word], excluded: &[bool]) -> Vec<Line> {
-    let mut order: Vec<usize> = (0..words.len()).filter(|&index| !excluded[index]).collect();
+    let included: Vec<usize> = (0..words.len()).filter(|&index| !excluded[index]).collect();
+    if included.is_empty() {
+        return Vec::new();
+    }
+    let mut heights: Vec<f32> = included
+        .iter()
+        .map(|&index| words[index].rect.height())
+        .filter(|height| *height > 0.0)
+        .collect();
+    heights.sort_by(f32::total_cmp);
+    let median_height = heights.get(heights.len() / 2).copied().unwrap_or(10.0);
+
+    let mut order = included;
     order.sort_by(|&a, &b| {
         let (a_rect, b_rect) = (&words[a].rect, &words[b].rect);
         let a_center = a_rect.y0 + a_rect.height() / 2.0;
@@ -409,44 +498,120 @@ fn group_lines(words: &[Word], excluded: &[bool]) -> Vec<Line> {
             })
     });
 
-    let mut lines: Vec<Line> = Vec::new();
+    // A drop cap or display initial is much taller than the body words; keep
+    // it out of row clustering so its rectangle cannot bridge two lines.
+    let mut tall: Vec<Line> = Vec::new();
+    let mut clusters: Vec<(Vec<usize>, Rect)> = Vec::new();
     for index in order {
         let rect = words[index].rect;
-        let joins = lines
-            .last()
-            .is_some_and(|line| same_line(&line.rect, &rect));
-        if joins {
-            let line = lines.last_mut().expect("checked above");
-            line.rect = line.rect.union(&rect);
-            line.indices.push(index);
-        } else {
-            lines.push(Line {
+        if rect.height() > median_height * 2.0 {
+            tall.push(Line {
                 indices: vec![index],
                 rect,
             });
+            continue;
+        }
+        let mut best: Option<usize> = None;
+        let mut best_area = -1.0_f32;
+        for (position, (_, band)) in clusters.iter().enumerate() {
+            if vertical_same(band, &rect) {
+                let area = overlap_area(band, &rect);
+                if area > best_area {
+                    best_area = area;
+                    best = Some(position);
+                }
+            }
+        }
+        if let Some(position) = best {
+            // Keep the first word's rect as the row anchor; growing the band
+            // would let adjacent staggered rows chain into one cluster.
+            clusters[position].0.push(index);
+        } else {
+            clusters.push((vec![index], rect));
         }
     }
-    for line in &mut lines {
-        line.indices.sort_by(|&a, &b| {
+
+    let mut lines: Vec<Line> = Vec::new();
+    for (mut members, _) in clusters {
+        members.sort_by(|&a, &b| {
             words[a]
                 .rect
                 .x0
                 .partial_cmp(&words[b].rect.x0)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
+        // Split a vertical row at column gutters, figure labels or detached
+        // side notes; words on one visual line are horizontally contiguous.
+        let mut start = 0usize;
+        let mut band = words[members[0]].rect;
+        let mut first_baseline = word_baseline(&words[members[0]]);
+        let mut position = 1usize;
+        while position <= members.len() {
+            let split = if position == members.len() {
+                true
+            } else {
+                let word = &words[members[position]];
+                let gap = word.rect.x0 - band.x1;
+                let tolerance = band.height().max(word.rect.height()).max(6.0);
+                let contiguous = gap >= -tolerance && gap <= 2.0 * tolerance;
+                let word_baseline = word_baseline(word);
+                let same_baseline = first_baseline != 0.0
+                    && word_baseline != 0.0
+                    && (first_baseline - word_baseline).abs() <= 0.25;
+                let equation_number =
+                    same_baseline && gap >= 0.0 && gap <= 12.0 * tolerance;
+                !(contiguous || equation_number)
+            };
+            if split {
+                let indices = members[start..position].to_vec();
+                let rect = indices
+                    .iter()
+                    .map(|&index| words[index].rect)
+                    .reduce(|a, b| a.union(&b))
+                    .expect("a line segment is non-empty");
+                lines.push(Line { indices, rect });
+                if position < members.len() {
+                    start = position;
+                    band = words[members[position]].rect;
+                    first_baseline = word_baseline(&words[members[position]]);
+                }
+            } else {
+                band = band.union(&words[members[position]].rect);
+            }
+            position += 1;
+        }
     }
+    lines.extend(tall);
+    lines.sort_by(|a, b| {
+        a.rect
+            .y0
+            .partial_cmp(&b.rect.y0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                a.rect
+                    .x0
+                    .partial_cmp(&b.rect.x0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
     lines
 }
 
-fn same_line(a: &Rect, b: &Rect) -> bool {
+fn vertical_same(a: &Rect, b: &Rect) -> bool {
     let overlap = (a.y1.min(b.y1) - a.y0.max(b.y0)).max(0.0);
     let shortest = a.height().min(b.height()).max(f32::EPSILON);
-    if overlap / shortest >= 0.3 {
+    if overlap / shortest >= 0.5 {
         return true;
     }
     let a_center = a.y0 + a.height() / 2.0;
     let b_center = b.y0 + b.height() / 2.0;
-    (a_center - b_center).abs() <= 0.6 * a.height().max(b.height()).max(f32::EPSILON)
+    (a_center - b_center).abs() <= 0.35 * a.height().max(b.height()).max(f32::EPSILON)
+}
+
+fn overlap_area(a: &Rect, b: &Rect) -> f32 {
+    let width = (a.x1.min(b.x1) - a.x0.max(b.x0)).max(0.0);
+    let height = (a.y1.min(b.y1) - a.y0.max(b.y0)).max(0.0);
+    width * height
 }
 
 fn column_edges(words: &[Word], lines: &[Line]) -> (f32, f32) {
@@ -463,18 +628,28 @@ fn column_edges(words: &[Word], lines: &[Line]) -> (f32, f32) {
     if long_lines.is_empty() {
         return (0.0, f32::INFINITY);
     }
-    let left = long_lines
-        .iter()
-        .map(|line| line.rect.x0)
-        .fold(f32::INFINITY, f32::min);
-    let right = long_lines
-        .iter()
-        .map(|line| line.rect.x1)
-        .fold(f32::NEG_INFINITY, f32::max);
+    let mut lefts: Vec<f32> = long_lines.iter().map(|line| line.rect.x0).collect();
+    let mut rights: Vec<f32> = long_lines.iter().map(|line| line.rect.x1).collect();
+    lefts.sort_by(f32::total_cmp);
+    rights.sort_by(f32::total_cmp);
+    // Use a robust band rather than min/max: a running header or a stray
+    // caption line at the page edge must not shift the column edge.
+    let inset = if long_lines.len() >= 4 {
+        (long_lines.len() / 10).max(1)
+    } else {
+        0
+    };
+    let left = lefts[inset];
+    let right = rights[rights.len() - 1 - inset];
     (left, right)
 }
 
-fn line_metrics(line: &Line, words: &[Word], thresholds: &FormulaThresholds) -> LineMetrics {
+fn line_metrics(
+    line: &Line,
+    words: &[Word],
+    thresholds: &FormulaThresholds,
+    body_size: f32,
+) -> LineMetrics {
     let median_baseline = median(
         &line
             .indices
@@ -486,6 +661,9 @@ fn line_metrics(line: &Line, words: &[Word], thresholds: &FormulaThresholds) -> 
     let mut tokens = Vec::with_capacity(line.indices.len());
     let mut math_symbols = 0usize;
     let mut operators = 0usize;
+    let mut math_tokens = 0usize;
+    let mut prose_words = 0usize;
+    let mut glyphs = 0usize;
     let mut math_font = false;
     let mut shifted_symbols = 0usize;
     let mut lower_run = 0usize;
@@ -493,10 +671,11 @@ fn line_metrics(line: &Line, words: &[Word], thresholds: &FormulaThresholds) -> 
 
     for &index in &line.indices {
         let word = &words[index];
-        let shifted = word_shifted(word, median_baseline, thresholds);
+        let shifted = word_shifted(word, median_baseline, thresholds, body_size);
         let word_symbols = math_symbol_count(word);
         math_symbols += word_symbols;
         operators += operator_count(word);
+        glyphs += glyph_count(word);
         math_font |= word.style.math_font;
         if shifted {
             shifted_symbols += word_symbols.max(1);
@@ -511,8 +690,24 @@ fn line_metrics(line: &Line, words: &[Word], thresholds: &FormulaThresholds) -> 
         } else {
             lower_run = 0;
         }
+        let is_math_token = has_math && !is_identifier;
+        let is_prose_token = !has_math
+            && !is_identifier
+            && is_lowercase_prose_word(&word.text)
+            && word
+                .text
+                .trim_matches(|ch: char| !ch.is_alphanumeric())
+                .chars()
+                .count()
+                >= 3;
+        if is_math_token {
+            math_tokens += 1;
+        }
+        if is_prose_token {
+            prose_words += 1;
+        }
         tokens.push(TokenMetrics {
-            is_math: has_math && !is_identifier,
+            is_math: is_math_token,
             is_prose: !has_math
                 && !is_identifier
                 && is_lowercase_prose_word(&word.text)
@@ -531,17 +726,37 @@ fn line_metrics(line: &Line, words: &[Word], thresholds: &FormulaThresholds) -> 
         tokens,
         math_symbols,
         operators,
+        math_tokens,
+        prose_words,
+        glyphs,
         math_font,
         shifted_symbols,
         sentence_like: max_lower_run >= thresholds.sentence_prose_run,
     }
 }
 
-fn display_candidate(metrics: &LineMetrics) -> bool {
+fn display_candidate(metrics: &LineMetrics, thresholds: &FormulaThresholds) -> bool {
     if metrics.sentence_like {
         return false;
     }
-    metrics.math_font || metrics.operators >= 1 || metrics.math_symbols >= 2
+    if metrics.math_font {
+        return true;
+    }
+    // A lone operator in prose or a heading ("Bits + Context") is not a
+    // display formula; require enough math tokens or symbol density.
+    let density_ok = metrics.math_symbols >= 1
+        && metrics.glyphs > 0
+        && metrics.math_symbols as f32 / metrics.glyphs as f32
+            >= thresholds.display_symbol_density
+        && metrics.operators >= 1;
+    let token_ok = metrics.math_tokens >= 2
+        && metrics.operators >= 1
+        && metrics.prose_words <= 2;
+    density_ok || token_ok
+}
+
+fn companion_candidate(metrics: &LineMetrics) -> bool {
+    !metrics.sentence_like && metrics.prose_words == 0 && (1..=8).contains(&metrics.glyphs)
 }
 
 fn group_metrics(
@@ -549,10 +764,13 @@ fn group_metrics(
     words: &[Word],
     line_metrics: &[LineMetrics],
     thresholds: &FormulaThresholds,
+    body_size: f32,
 ) -> GroupMetrics {
     let mut glyphs = 0usize;
     let mut math_symbols = 0usize;
     let mut operators = 0usize;
+    let mut math_tokens = 0usize;
+    let mut prose_words = 0usize;
     let mut math_font = false;
     for &token in tokens {
         let word = &words[token];
@@ -574,9 +792,17 @@ fn group_metrics(
     for &token in tokens {
         let word = &words[token];
         let shifted_word = word_has_script_char(word)
-            || (word_baseline(word) - median_baseline).abs()
-                > thresholds.baseline_shift_factor * word_font_size(word).max(1.0);
+            || (word_font_size(word) <= body_size * 1.6
+                && (word_baseline(word) - median_baseline).abs()
+                    > thresholds.baseline_shift_factor * word_font_size(word).max(1.0));
+        let is_identifier = is_identifier_like(&word.text);
         let has_math = word.style.math_font || math_symbol_count(word) > 0 || shifted_word;
+        if has_math && !is_identifier {
+            math_tokens += 1;
+        }
+        if !has_math && !is_identifier && is_lowercase_prose_word(&word.text) {
+            prose_words += 1;
+        }
         if has_math {
             lower_run = 0;
         } else if is_no_math_lowercase_word(&word.text) {
@@ -589,6 +815,8 @@ fn group_metrics(
     GroupMetrics {
         math_symbols,
         operators,
+        math_tokens,
+        prose_words,
         glyphs,
         math_font,
         shifted,
@@ -640,6 +868,16 @@ fn horizontally_aligned(a: &Rect, b: &Rect, body_size: f32) -> bool {
     if overlap > 0.0 {
         return true;
     }
+    let horizontal_gap = if a.x1 < b.x0 {
+        b.x0 - a.x1
+    } else if b.x1 < a.x0 {
+        a.x0 - b.x1
+    } else {
+        0.0
+    };
+    if horizontal_gap <= body_size * 2.0 {
+        return true;
+    }
     let a_center = a.x0 + a.width() / 2.0;
     let b_center = b.x0 + b.width() / 2.0;
     (a_center - b_center).abs() <= body_size * 2.0
@@ -677,9 +915,19 @@ fn word_baseline(word: &Word) -> f32 {
     }
 }
 
-fn word_shifted(word: &Word, median_baseline: f32, thresholds: &FormulaThresholds) -> bool {
+fn word_shifted(
+    word: &Word,
+    median_baseline: f32,
+    thresholds: &FormulaThresholds,
+    body_size: f32,
+) -> bool {
     if word_has_script_char(word) {
         return true;
+    }
+    // A drop cap or display initial is much larger than body text; its lower
+    // baseline is typography, not a math script.
+    if word_font_size(word) > body_size * 1.6 {
+        return false;
     }
     (word_baseline(word) - median_baseline).abs()
         > thresholds.baseline_shift_factor * word_font_size(word).max(1.0)
@@ -857,4 +1105,41 @@ fn clamp_rect(rect: Rect, page_size: (f32, f32)) -> Rect {
         rect.x1.min(page_size.0),
         rect.y1.min(page_size.1),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formula_inside_figure_is_dropped_but_words_stay_absorbed() {
+        let segment = FormulaSegment {
+            rect: Rect::new(10.0, 10.0, 40.0, 20.0),
+            display: false,
+            absorbed: vec![TextBlock {
+                id: 0,
+                rect: Rect::new(10.0, 10.0, 40.0, 20.0),
+                text: "x_i".to_owned(),
+                kind: BlockKind::Prose,
+                translation: None,
+            }],
+        };
+        let outside = FormulaSegment {
+            rect: Rect::new(200.0, 200.0, 240.0, 220.0),
+            display: true,
+            absorbed: vec![TextBlock {
+                id: 0,
+                rect: Rect::new(200.0, 200.0, 240.0, 220.0),
+                text: "a = b".to_owned(),
+                kind: BlockKind::Prose,
+                translation: None,
+            }],
+        };
+        let figure = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let (kept, absorbed) = separate_figure_formulas(vec![segment, outside], &[figure]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].absorbed[0].text, "a = b");
+        assert_eq!(absorbed.len(), 1);
+        assert_eq!(absorbed[0].text, "x_i");
+    }
 }
