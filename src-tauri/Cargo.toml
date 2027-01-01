@@ -1,6 +1,6 @@
 [package]
 name = "s2e-app"
-version = "2.2.4"
+version = "2.2.5"
 description = "Desktop review editor for score2ebook"
 edition = "2024"
 rust-version = "1.92"
