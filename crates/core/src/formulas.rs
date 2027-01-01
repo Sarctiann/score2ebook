@@ -431,6 +431,7 @@ struct LineMetrics {
     math_tokens: usize,
     prose_words: usize,
     glyphs: usize,
+    digits: usize,
     math_font: bool,
     shifted_symbols: usize,
     sentence_like: bool,
@@ -664,6 +665,7 @@ fn line_metrics(
     let mut math_tokens = 0usize;
     let mut prose_words = 0usize;
     let mut glyphs = 0usize;
+    let mut digits = 0usize;
     let mut math_font = false;
     let mut shifted_symbols = 0usize;
     let mut lower_run = 0usize;
@@ -676,6 +678,11 @@ fn line_metrics(
         math_symbols += word_symbols;
         operators += operator_count(word);
         glyphs += glyph_count(word);
+        digits += word
+            .text
+            .chars()
+            .filter(|ch| ch.is_ascii_digit())
+            .count();
         math_font |= word.style.math_font;
         if shifted {
             shifted_symbols += word_symbols.max(1);
@@ -733,6 +740,7 @@ fn line_metrics(
         math_tokens,
         prose_words,
         glyphs,
+        digits,
         math_font,
         shifted_symbols,
         sentence_like: max_lower_run >= thresholds.sentence_prose_run,
@@ -760,13 +768,18 @@ fn display_candidate(metrics: &LineMetrics, thresholds: &FormulaThresholds) -> b
 }
 
 fn companion_candidate(metrics: &LineMetrics) -> bool {
-    // A stacked fraction numerator can hold several short numeric terms
-    // (e.g. two multi-digit numbers above two fractions); keep it wide enough
-    // to absorb the whole line, still bounded by the alignment and gap checks.
-    const MAX_COMPANION_GLYPHS: usize = 16;
-    !metrics.sentence_like
-        && metrics.prose_words == 0
-        && (1..=MAX_COMPANION_GLYPHS).contains(&metrics.glyphs)
+    if metrics.sentence_like || metrics.prose_words != 0 {
+        return false;
+    }
+    // A short non-signal line rides along with a stacked display formula.
+    let short = (1..=8).contains(&metrics.glyphs);
+    // A stacked fraction numerator can hold several numeric terms (e.g. two
+    // multi-digit numbers above two fractions). Allow a wider line only when
+    // digits dominate; labels like "Stage cmovXX rA, rB" must not ride along.
+    let numeric = (1..=16).contains(&metrics.glyphs)
+        && metrics.digits >= 4
+        && metrics.digits * 2 >= metrics.glyphs;
+    short || numeric
 }
 
 fn group_metrics(

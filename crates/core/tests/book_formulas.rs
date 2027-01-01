@@ -594,6 +594,53 @@ fn stacked_fraction_absorbs_multi_digit_numerators() {
 }
 
 #[test]
+fn table_label_row_does_not_ride_along_with_a_formula_line() {
+    let mut words = layout_line(
+        "Opening prose line sets the column edges for the page layout here",
+        40.0,
+        50.0,
+        |_, _| WordStyle::default(),
+    );
+    for (text, x, y, width) in [
+        ("Stage", 150.0_f32, 100.0_f32, 25.0_f32),
+        ("cmovXX", 180.0, 100.0, 30.0),
+        ("rA,", 215.0, 100.0, 15.0),
+        ("rB", 233.0, 100.0, 10.0),
+        ("valE", 180.0, 112.0, 20.0),
+        ("←0", 205.0, 112.0, 10.0),
+        ("+", 220.0, 112.0, 6.0),
+        ("valA", 230.0, 112.0, 20.0),
+    ] {
+        words.push(sized(text, x, y, width, 10.0, WordStyle::default()));
+    }
+    words.extend(layout_line(
+        "Closing prose line sets the column edges for the page layout here",
+        40.0,
+        160.0,
+        |_, _| WordStyle::default(),
+    ));
+    let detection = detect_formulas(&words, PAGE, BODY, &[]);
+    let absorbed: String = detection
+        .formulas
+        .iter()
+        .flat_map(|formula| formula.absorbed.iter())
+        .map(|block| block.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        !absorbed.contains("Stage") && !absorbed.contains("cmovXX"),
+        "{absorbed}"
+    );
+    assert!(
+        detection
+            .remaining_words
+            .iter()
+            .any(|word| word.text == "Stage"),
+        "table label was absorbed"
+    );
+}
+
+#[test]
 fn stacked_fraction_keeps_its_numerator_in_one_display_formula() {
     let mut words = layout_line(
         "Opening prose line sets the column edges for the page layout here",
