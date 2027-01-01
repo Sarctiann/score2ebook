@@ -691,8 +691,11 @@ fn line_metrics(
             lower_run = 0;
         }
         let is_math_token = has_math && !is_identifier;
+        // A mixed numeric term such as `20k` or `1,000k` is math notation,
+        // not a prose word, even though it contains a lowercase letter.
         let is_prose_token = !has_math
             && !is_identifier
+            && !contains_digit(&word.text)
             && is_lowercase_prose_word(&word.text)
             && word
                 .text
@@ -710,6 +713,7 @@ fn line_metrics(
             is_math: is_math_token,
             is_prose: !has_math
                 && !is_identifier
+                && !contains_digit(&word.text)
                 && is_lowercase_prose_word(&word.text)
                 && word
                     .text
@@ -756,7 +760,13 @@ fn display_candidate(metrics: &LineMetrics, thresholds: &FormulaThresholds) -> b
 }
 
 fn companion_candidate(metrics: &LineMetrics) -> bool {
-    !metrics.sentence_like && metrics.prose_words == 0 && (1..=8).contains(&metrics.glyphs)
+    // A stacked fraction numerator can hold several short numeric terms
+    // (e.g. two multi-digit numbers above two fractions); keep it wide enough
+    // to absorb the whole line, still bounded by the alignment and gap checks.
+    const MAX_COMPANION_GLYPHS: usize = 16;
+    !metrics.sentence_like
+        && metrics.prose_words == 0
+        && (1..=MAX_COMPANION_GLYPHS).contains(&metrics.glyphs)
 }
 
 fn group_metrics(
@@ -800,7 +810,11 @@ fn group_metrics(
         if has_math && !is_identifier {
             math_tokens += 1;
         }
-        if !has_math && !is_identifier && is_lowercase_prose_word(&word.text) {
+        if !has_math
+            && !is_identifier
+            && !contains_digit(&word.text)
+            && is_lowercase_prose_word(&word.text)
+        {
             prose_words += 1;
         }
         if has_math {
@@ -1048,6 +1062,10 @@ fn is_script_char(ch: char) -> bool {
 
 fn word_has_script_char(word: &Word) -> bool {
     word.text.chars().any(is_script_char)
+}
+
+fn contains_digit(text: &str) -> bool {
+    text.chars().any(|ch| ch.is_ascii_digit())
 }
 
 fn is_lowercase_prose_word(text: &str) -> bool {

@@ -545,6 +545,55 @@ fn numbered_code_listing_becomes_code_block_and_never_a_formula() {
 }
 
 #[test]
+fn stacked_fraction_absorbs_multi_digit_numerators() {
+    let mut words = layout_line(
+        "Opening prose line sets the column edges for the page layout here",
+        40.0,
+        50.0,
+        |_, _| WordStyle::default(),
+    );
+    for (text, x, y, width) in [
+        ("1,000", 205.0_f32, 88.0_f32, 27.0_f32),
+        ("1,000k", 250.0, 88.0, 32.0),
+        ("300", 195.0, 100.0, 15.0),
+        ("+", 212.0, 100.0, 6.0),
+        ("20", 220.0, 100.0, 10.0),
+        ("=", 238.0, 100.0, 6.0),
+        ("300", 250.0, 100.0, 15.0),
+        ("+", 267.0, 100.0, 6.0),
+        ("20k", 275.0, 100.0, 15.0),
+    ] {
+        words.push(sized(text, x, y, width, 10.0, WordStyle::default()));
+    }
+    words.extend(layout_line(
+        "Closing prose line sets the column edges for the page layout here",
+        40.0,
+        150.0,
+        |_, _| WordStyle::default(),
+    ));
+    let detection = detect_formulas(&words, PAGE, BODY, &[]);
+    let display: Vec<&score2ebook_core::formulas::FormulaSegment> =
+        detection.formulas.iter().filter(|f| f.display).collect();
+    assert_eq!(display.len(), 1, "{:?}", detection.formulas);
+    let absorbed: String = display[0]
+        .absorbed
+        .iter()
+        .map(|block| block.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(absorbed.contains("1,000"), "{absorbed}");
+    assert!(absorbed.contains("1,000k"), "{absorbed}");
+    assert!(
+        detection
+            .remaining_words
+            .iter()
+            .all(|word| word.text != "1,000" && word.text != "1,000k"),
+        "numerator leaked into prose"
+    );
+    assert!(display[0].rect.y0 <= 88.0, "{:?}", display[0].rect);
+}
+
+#[test]
 fn stacked_fraction_keeps_its_numerator_in_one_display_formula() {
     let mut words = layout_line(
         "Opening prose line sets the column edges for the page layout here",
