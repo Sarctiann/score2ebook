@@ -576,6 +576,57 @@ pub fn reabsorb(page: &mut Page) {
     page.absorbed = dropped;
 }
 
+/// Book-mode reabsorption after a structural edit.
+///
+/// Figures and formula crops own the blocks whose centre falls inside them;
+/// captions, running headers and code listings stay text. Unlike the music
+/// pass, a kept formula does not give its glyphs back to the page, and a
+/// caption near a figure is never swallowed by it.
+pub fn reabsorb_book(page: &mut Page) {
+    let mut blocks = std::mem::take(&mut page.text);
+    blocks.extend(std::mem::take(&mut page.absorbed));
+    let order = order(&blocks, &page.columns);
+    let blocks: Vec<_> = order
+        .into_iter()
+        .map(|index| blocks[index].clone())
+        .collect();
+    let (kept, dropped) = absorb_book_owned(blocks, &page.regions);
+    page.text = kept;
+    page.absorbed_blocks = dropped.len() as u32;
+    page.absorbed = dropped;
+}
+
+/// Reabsorbs with the music or book ownership rules for the project mode.
+pub fn reabsorb_for(page: &mut Page, book: bool) {
+    if book {
+        reabsorb_book(page);
+    } else {
+        reabsorb(page);
+    }
+}
+
+fn absorb_book_owned(blocks: Vec<TextBlock>, regions: &[Region]) -> (Vec<TextBlock>, Vec<TextBlock>) {
+    let mut kept = Vec::new();
+    let mut dropped = Vec::new();
+    for block in blocks {
+        let protected = matches!(
+            block.kind,
+            BlockKind::Caption | BlockKind::RunningHeader | BlockKind::Code
+        );
+        let owned = !protected
+            && regions.iter().any(|region| {
+                matches!(region.kind, RegionKind::Figure | RegionKind::Formula)
+                    && centre_inside(region.rect, block.rect)
+            });
+        if owned {
+            dropped.push(block);
+        } else {
+            kept.push(block);
+        }
+    }
+    (kept, dropped)
+}
+
 fn belongs_to_score(block: &TextBlock, regions: &[Region]) -> bool {
     let (cx, cy) = block.rect.centre();
 

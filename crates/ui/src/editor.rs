@@ -28,8 +28,8 @@ use score2ebook_core::pipeline::{
     build_epub, cbz_pages, figure_alt, render_all, render_page_crops,
 };
 use score2ebook_core::project::{
-    is_language_tag, PageHistory, Project, Settings, TranslationInfo, TranslationStatus,
-    UiSettings, PROJECT_VERSION,
+    is_language_tag, DetectionMode, PageHistory, Project, Settings, TranslationInfo,
+    TranslationStatus, UiSettings, PROJECT_VERSION,
 };
 use score2ebook_core::series::{MergeConflict, MergeOptions, SeriesInfo, SplitOptions};
 use score2ebook_core::recent::ViewStore;
@@ -37,7 +37,7 @@ use score2ebook_core::render::Image;
 use score2ebook_core::review::{page_severity, severity};
 use score2ebook_core::scan;
 use score2ebook_core::selection::PageSelection;
-use score2ebook_core::textflow::{prune_flow, reabsorb, resolve_flow, FlowItem};
+use score2ebook_core::textflow::{prune_flow, reabsorb_for, resolve_flow, FlowItem};
 use serde_json::json;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -906,12 +906,13 @@ impl Editor {
                 }
             }
         }
+        let book = self.settings.detection_mode == DetectionMode::Book;
         let (focus, before) = {
             let Ok(page) = self.page_mut(index) else {
                 return Response::text(404, "page not loaded");
             };
             let before = page.clone();
-            match score2ebook_core::edit::apply(page, &edit) {
+            match score2ebook_core::edit::apply_for(page, &edit, book) {
                 Ok(focus) => (focus, before),
                 Err(error) => return Response::text(400, format!("{error:#}")),
             }
@@ -955,7 +956,8 @@ impl Editor {
             page.clone()
         };
         let mut next = before.clone();
-        let group = match score2ebook_core::textbox::regroup(&self.pdf, &mut next, rect) {
+        let book = self.settings.detection_mode == DetectionMode::Book;
+        let group = match score2ebook_core::textbox::regroup_for(&self.pdf, &mut next, rect, book) {
             Ok(group) => group,
             Err(error) => return Response::text(400, format!("{error:#}")),
         };
@@ -1254,6 +1256,7 @@ impl Editor {
             Err(error) => return Response::text(400, format!("invalid regions: {error}")),
         };
 
+        let book = self.settings.detection_mode == DetectionMode::Book;
         let (saved, before) = {
             let Ok(page) = self.page_mut(index) else {
                 return Response::text(404, "page not loaded");
@@ -1327,7 +1330,7 @@ impl Editor {
             // A region owns the text it covers: rebuild the split from the kept
             // and absorbed blocks so a new figure takes effect and a removed one
             // gives its text back.
-            reabsorb(page);
+            reabsorb_for(page, book);
             prune_flow(page);
 
             (page.regions.clone(), before)

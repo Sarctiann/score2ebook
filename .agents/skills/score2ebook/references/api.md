@@ -168,6 +168,13 @@ is `null` or `{version: 1, blocks: [{block, original, repaired, rules}]}`, where
   pixels use the normal crop route.
 - Figures are `figure` regions with diagram labels absorbed and an adjacent
   `caption` block kept in `page.text` and copied to `region.caption`.
+- Structural edits and `PUT /api/page/{index}/regions` use the project mode's
+  ownership rules: in book mode a `figure` or `formula` region owns the text
+  blocks whose centre falls inside its rectangle, while captions, running
+  headers and code listings stay text. A kept formula region keeps its absorbed
+  glyphs; only a removed region releases them. `PUT /api/page/{index}/regions`
+  can adjust an existing region's rectangle (for example to cover a clipped
+  formula or figure) and reabsorbs the newly covered blocks.
 - `page.text_repair` records missing-space and ligature repairs with the block
   id, original text, repaired text and rules. The source PDF bytes never change,
   and rerunning repair is idempotent. There is no HTTP restore route; write the

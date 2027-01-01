@@ -135,8 +135,10 @@ and technical books. Detection produces three element groups: Text (headings,
 prose, lists, captions and `Code` listings), legible regions (`Formula` image
 crops with no generated LaTeX), and Figures (with captions and absorbed labels),
 plus per-page `text_repair` audit records. Code and formulas are never
-translated, and `<<traducción>>` stays only for text trapped inside images. Load
-`score2ebook-book` for the book workflow.
+translated, and `<<traducción>>` stays only for text trapped inside images.
+Structural edits in book mode keep each figure/formula's owned text and never
+release a kept formula's absorbed glyphs. Load `score2ebook-book` for the book
+workflow.
 
 Clients without MCP skills support can keep using the existing installer as a
 fallback: `s2e --get-skills` writes the same portable skill files to

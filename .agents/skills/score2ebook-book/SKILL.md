@@ -61,7 +61,13 @@ A detected book page separates its content into three groups:
    their words are in `absorbed`, not `page.text`.
 6. `Code` blocks preserve line breaks and indentation and render as preformatted
    monospace text. Keep code verbatim; it is not translated and not repaired.
-7. When `page.text_repair` is present, inspect each entry's `block`, `original`,
+7. Structural edits in a book project keep the book ownership rules: figures
+   and formulas own the text blocks whose centre falls inside them, captions,
+   running headers and code stay text, and a kept formula keeps its absorbed
+   glyphs. Removing one false region never releases another formula's glyphs.
+   Replacing the region array (`PUT /api/page/{index}/regions`) can grow a
+   clipped figure or formula rectangle so its labels are absorbed cleanly.
+8. When `page.text_repair` is present, inspect each entry's `block`, `original`,
    `repaired` and `rules`. Repair never modifies the source PDF bytes; use the
    audit record (and `restore_original` through core/API workflows) instead of
    silently rewriting extraction.

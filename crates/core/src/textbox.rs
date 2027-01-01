@@ -70,6 +70,11 @@ pub struct Group {
 /// left alone: `resolve_flow` merges the group among the surviving items.
 /// A box with no text anywhere becomes one empty block so the user can type it.
 pub fn regroup(pdf: &PdfDoc, page: &mut Page, rect: Rect) -> Result<Group> {
+    regroup_for(pdf, page, rect, false)
+}
+
+/// Regroups with the absorption rules of the project's detection mode.
+pub fn regroup_for(pdf: &PdfDoc, page: &mut Page, rect: Rect, book: bool) -> Result<Group> {
     validate_rect(page, rect)?;
 
     let text = std::mem::take(&mut page.text);
@@ -212,7 +217,7 @@ pub fn regroup(pdf: &PdfDoc, page: &mut Page, rect: Rect) -> Result<Group> {
     });
     page.text = kept_text;
     page.absorbed = kept_absorbed;
-    textflow::reabsorb(page);
+    textflow::reabsorb_for(page, book);
     textflow::prune_flow(page);
 
     let in_text = page.text.iter().any(|block| block.id == next_id);

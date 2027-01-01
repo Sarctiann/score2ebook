@@ -101,16 +101,23 @@ pub enum Edit {
 
 /// Applies one edit and reports the item to select afterwards.
 pub fn apply(page: &mut Page, edit: &Edit) -> Result<Option<ItemFocus>> {
+    apply_for(page, edit, false)
+}
+
+/// Applies one edit with the ownership rules of the project's detection mode.
+pub fn apply_for(page: &mut Page, edit: &Edit, book: bool) -> Result<Option<ItemFocus>> {
     let focus = match edit {
         Edit::Merge {
             kind: ItemKind::Region,
             ids,
-        } => Some(ItemFocus::region(merge_regions(page, ids[0], ids[1])?)),
+        } => Some(ItemFocus::region(merge_regions_in(
+            page, ids[0], ids[1], book,
+        )?)),
         Edit::Merge {
             kind: ItemKind::Text,
             ids,
         } => {
-            let id = merge_text_blocks(page, ids[0], ids[1])?;
+            let id = merge_text_blocks_in(page, ids[0], ids[1], book)?;
             // The union may have reached into a score, in which case the block
             // just left the text: nothing to select.
             page.text
@@ -124,7 +131,7 @@ pub fn apply(page: &mut Page, edit: &Edit) -> Result<Option<ItemFocus>> {
             axis,
             at,
         } => {
-            split_region(page, *id, *axis, *at)?;
+            split_region_in(page, *id, *axis, *at, book)?;
             Some(ItemFocus::region(*id))
         }
         Edit::Split {
@@ -133,7 +140,7 @@ pub fn apply(page: &mut Page, edit: &Edit) -> Result<Option<ItemFocus>> {
             axis,
             at,
         } => {
-            split_text_block(page, *id, *axis, *at)?;
+            split_text_block_in(page, *id, *axis, *at, book)?;
             page.text
                 .iter()
                 .any(|block| block.id == *id)
@@ -143,11 +150,13 @@ pub fn apply(page: &mut Page, edit: &Edit) -> Result<Option<ItemFocus>> {
             id,
             kind: Some(kind),
         } => {
-            set_region_kind(page, *id, *kind)?;
+            set_region_kind_in(page, *id, *kind, book)?;
             Some(ItemFocus::region(*id))
         }
-        Edit::Region { id, kind: None } => region_to_text(page, *id)?.map(ItemFocus::text),
-        Edit::Figure { block } => Some(ItemFocus::region(block_to_figure(page, *block)?)),
+        Edit::Region { id, kind: None } => {
+            region_to_text_in(page, *id, book)?.map(ItemFocus::text)
+        }
+        Edit::Figure { block } => Some(ItemFocus::region(block_to_figure_in(page, *block, book)?)),
         Edit::SetKind { block, kind } => {
             set_block_kind(page, *block, *kind)?;
             Some(ItemFocus::text(*block))
@@ -299,6 +308,10 @@ pub fn set_text(page: &mut Page, texts: &[String]) -> Result<()> {
 /// page, so a saved flow that mentioned either block still resolves; the text
 /// is concatenated in reading order.
 pub fn merge_text_blocks(page: &mut Page, a: u32, b: u32) -> Result<u32> {
+    merge_text_blocks_in(page, a, b, false)
+}
+
+fn merge_text_blocks_in(page: &mut Page, a: u32, b: u32, book: bool) -> Result<u32> {
     let first = position_of_text(page, a)?;
     let second = position_of_text(page, b)?;
     if first == second {
@@ -317,7 +330,7 @@ pub fn merge_text_blocks(page: &mut Page, a: u32, b: u32) -> Result<u32> {
     replace_flow(page, &text_ref(dropped_id), &[text_ref(kept_id)]);
 
     // The union can reach into a score: let absorption see the new box.
-    textflow::reabsorb(page);
+    textflow::reabsorb_for(page, book);
     textflow::prune_flow(page);
     Ok(kept_id)
 }
@@ -328,6 +341,10 @@ pub fn merge_text_blocks(page: &mut Page, a: u32, b: u32) -> Result<u32> {
 /// both halves and the caption of whichever half had one. The crop is then
 /// rendered from the union by everyone downstream.
 pub fn merge_regions(page: &mut Page, a: u32, b: u32) -> Result<u32> {
+    merge_regions_in(page, a, b, false)
+}
+
+fn merge_regions_in(page: &mut Page, a: u32, b: u32, book: bool) -> Result<u32> {
     let first = position_of_region(page, a)?;
     let second = position_of_region(page, b)?;
     if first == second {
@@ -360,7 +377,7 @@ pub fn merge_regions(page: &mut Page, a: u32, b: u32) -> Result<u32> {
 
     replace_flow(page, &region_ref(dropped_id), &[region_ref(kept_id)]);
 
-    textflow::reabsorb(page);
+    textflow::reabsorb_for(page, book);
     textflow::prune_flow(page);
     Ok(kept_id)
 }
@@ -368,6 +385,10 @@ pub fn merge_regions(page: &mut Page, a: u32, b: u32) -> Result<u32> {
 /// Cuts one region in two along a line. Both halves keep the region's kind and
 /// angle; the systems go to the half that holds their centre.
 pub fn split_region(page: &mut Page, id: u32, axis: Axis, at: f32) -> Result<()> {
+    split_region_in(page, id, axis, at, false)
+}
+
+fn split_region_in(page: &mut Page, id: u32, axis: Axis, at: f32, book: bool) -> Result<()> {
     let position = position_of_region(page, id)?;
     let original = page.regions[position].clone();
     let (first_rect, second_rect) = cut(original.rect, axis, at)?;
@@ -410,7 +431,7 @@ pub fn split_region(page: &mut Page, id: u32, axis: Axis, at: f32) -> Result<()>
     page.regions.insert(position + 1, second);
 
     replace_flow(page, &region_ref(id), &[region_ref(id), region_ref(new_id)]);
-    textflow::reabsorb(page);
+    textflow::reabsorb_for(page, book);
     textflow::prune_flow(page);
     Ok(())
 }
@@ -422,6 +443,10 @@ pub fn split_region(page: &mut Page, id: u32, axis: Axis, at: f32) -> Result<()>
 /// one. Detection stores a block's text without its per-word geometry, so this
 /// is the best a boundary can do; the halves stay editable afterwards.
 pub fn split_text_block(page: &mut Page, id: u32, axis: Axis, at: f32) -> Result<()> {
+    split_text_block_in(page, id, axis, at, false)
+}
+
+fn split_text_block_in(page: &mut Page, id: u32, axis: Axis, at: f32, book: bool) -> Result<()> {
     let position = position_of_text(page, id)?;
     let original = page.text[position].clone();
     let (first_rect, second_rect) = cut(original.rect, axis, at)?;
@@ -449,7 +474,7 @@ pub fn split_text_block(page: &mut Page, id: u32, axis: Axis, at: f32) -> Result
     page.text.insert(position + 1, second);
 
     replace_flow(page, &text_ref(id), &[text_ref(id), text_ref(new_id)]);
-    textflow::reabsorb(page);
+    textflow::reabsorb_for(page, book);
     textflow::prune_flow(page);
     Ok(())
 }
@@ -461,12 +486,16 @@ pub fn split_text_block(page: &mut Page, id: u32, axis: Axis, at: f32) -> Result
 /// caption a figure swallowed comes back as text when the region becomes a
 /// score, and the other way round.
 pub fn set_region_kind(page: &mut Page, id: u32, kind: RegionKind) -> Result<()> {
+    set_region_kind_in(page, id, kind, false)
+}
+
+fn set_region_kind_in(page: &mut Page, id: u32, kind: RegionKind, book: bool) -> Result<()> {
     let position = position_of_region(page, id)?;
     if page.regions[position].kind != kind {
         page.regions[position].kind = kind;
         page.regions[position].source = RegionSource::Edited;
     }
-    textflow::reabsorb(page);
+    textflow::reabsorb_for(page, book);
     textflow::prune_flow(page);
     Ok(())
 }
@@ -474,12 +503,16 @@ pub fn set_region_kind(page: &mut Page, id: u32, kind: RegionKind) -> Result<()>
 /// Turns a region back into text: the crop leaves the book and the blocks it
 /// absorbed return to the page, at the region's place in the flow.
 pub fn region_to_text(page: &mut Page, id: u32) -> Result<Option<u32>> {
+    region_to_text_in(page, id, false)
+}
+
+fn region_to_text_in(page: &mut Page, id: u32, book: bool) -> Result<Option<u32>> {
     let position = position_of_region(page, id)?;
     page.regions.remove(position);
 
     let absorbed: std::collections::HashSet<u32> =
         page.absorbed.iter().map(|block| block.id).collect();
-    textflow::reabsorb(page);
+    textflow::reabsorb_for(page, book);
     let released: Vec<u32> = page
         .text
         .iter()
@@ -508,6 +541,10 @@ pub fn set_block_kind(page: &mut Page, id: u32, kind: BlockKind) -> Result<()> {
 /// text flow: its pixels and its glyphs now belong to the image, which is what
 /// keeps a diagram's labels inside the diagram.
 pub fn block_to_figure(page: &mut Page, block: u32) -> Result<u32> {
+    block_to_figure_in(page, block, false)
+}
+
+fn block_to_figure_in(page: &mut Page, block: u32, book: bool) -> Result<u32> {
     let position = position_of_text(page, block)?;
     let rect = page.text[position].rect;
     let id = next_region_id(page);
@@ -522,7 +559,7 @@ pub fn block_to_figure(page: &mut Page, block: u32) -> Result<u32> {
         math: None,
     });
 
-    textflow::reabsorb(page);
+    textflow::reabsorb_for(page, book);
     replace_flow(page, &text_ref(block), &[region_ref(id)]);
     textflow::prune_flow(page);
     Ok(id)
