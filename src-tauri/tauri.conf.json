@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "s2eUI",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "identifier": "com.sarciann.s2eui",
   "build": {
     "frontendDist": "../web-dist"
